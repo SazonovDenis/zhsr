@@ -1,26 +1,25 @@
 import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 
 import type { TrainCard, TrainChange, TrainWagon } from '@/api/trains'
-import { attachWagons, cancelChangePlan, detachWagons, editTrainChange, seqWagons } from '@/api/trains'
+import { cancelChangePlan, editTrainChange, seqWagons } from '@/api/trains'
 import { openDialog } from '@/shared/components/dialog/openDialog'
 import { isSeq, isWaiting } from '@/shared/trains/trainJournal'
 import type { AttachChoice } from './attach'
 import { changeBody, loadStopGroups } from './attach'
-import AttachWagonsDialog from './AttachWagonsDialog.vue'
 import ChangeEditDialog from './ChangeEditDialog.vue'
 import ChangeUndoDialog from './ChangeUndoDialog.vue'
 import { confirmCancelByWarnings } from './confirmByWarnings'
-import DetachWagonsDialog from './DetachWagonsDialog.vue'
 import MarkChangeDialog from './MarkChangeDialog.vue'
 import TrainWagonSeqDialog from './TrainWagonSeqDialog.vue'
 
 /**
- * Действия над составом поезда — одни и те же на экране поезда и на экране прицепки и отцепки в рейсе: прицепить,
+ * Действия над составом поезда на экране поезда: прицепить,
  * отцепить вагоны (из меню вагона — с этим вагоном), сменить порядок вагонов, отметить план, отменить план, исправить запись журнала, удалить
- * ошибочный факт. Окна открываются здесь; запрос прицепки и отцепки выполняет окно: ошибка остаётся в окне. Проверки и
+ * ошибочный факт. Прицепка и отцепка — отдельные экраны (TrainCouplingPage), остальное — окна, они открываются здесь. Проверки и
  * права — на сервере.
  *
- * @param o.card    поезд: на экране поезда — уже загруженный, в формировании рейса — загружается к действию
+ * @param o.card    поезд
  * @param o.at      плановое время по умолчанию, ISO
  * @param o.trip    рейс, остановки которого предлагаются для плана первыми; null — вне рейса
  * @param o.inProgress у записи журнала рейс в статусе «выполняется»: отметка спрашивает ответственных
@@ -36,6 +35,7 @@ export function useTrainActions(o: {
   failed: (e: unknown) => void
 }) {
   const running = ref(false)
+  const router = useRouter()
 
   async function run(work: () => Promise<TrainCard | null>) {
     running.value = true
@@ -49,57 +49,40 @@ export function useTrainActions(o: {
     }
   }
 
-  /** Прицепить вагоны: окно выбора вагонов, места и позиции. */
-  async function attach() {
+  /** Открыть экран прицепки или отцепки поезда. */
+  async function openCoupling(kind: 'attach' | 'detach', at: string, extra: Record<string, string> = {}) {
     let card: TrainCard
-    let groups
     try {
       card = await o.card()
-      groups = await loadStopGroups(card)
     } catch (e) {
       o.failed(e)
       return
     }
-    const done = await openDialog<TrainCard>(AttachWagonsDialog, {
-      card,
-      groups,
-      station: card.station,
-      at: o.at(),
-      trip: o.trip(),
-      submit: (choice: AttachChoice) => attachWagons(card.id, changeBody(choice.wagons, choice)),
+    const trip = o.trip()
+    await router.push({
+      name: 'train-coupling',
+      params: { id: String(card.id), kind },
+      query: { at, ...(trip === null ? {} : { trip: String(trip) }), ...extra },
     })
-    if (done) await o.changed(done)
   }
 
+  /** Прицепить вагоны: экран выбора вагонов, места, позиции и ответственных. */
+  const attach = () => openCoupling('attach', o.at())
+
   /**
-   * Отцепить вагоны: окно выбора вагонов состава, места и времени. Из меню вагона — с этим вагоном, уже отмеченным.
+   * Отцепить вагоны: экран выбора вагонов состава, места, времени и ответственных. Из меню вагона — с этим вагоном, уже
+   * отмеченным.
    *
    * @param wagon       вагон из меню; null — кнопка «Отцепить вагоны»
-   * @param factAllowed вагон в поезде по факту: окно открывается фактом; иначе — планом
-   * @param plan        окно сразу планом
-   * @param at          плановое время по умолчанию, ISO; null — как у экрана
+   * @param factAllowed вагон в поезде по факту: экран открывается фактом; иначе — планом
+   * @param plan        экран сразу планом
+   * @param at          плановое время по умолчанию, ISO; null — как у экрана поезда
    */
-  async function detach(wagon: TrainWagon | null = null, factAllowed = true, plan = false, at: string | null = null) {
-    let card: TrainCard
-    let groups
-    try {
-      card = await o.card()
-      groups = await loadStopGroups(card)
-    } catch (e) {
-      o.failed(e)
-      return
-    }
-    const done = await openDialog<TrainCard>(DetachWagonsDialog, {
-      card,
-      groups,
-      at: at ?? o.at(),
-      trip: o.trip(),
-      wagon: wagon?.wagon ?? null,
-      plan: plan || !factAllowed,
-      submit: (choice: AttachChoice) => detachWagons(card.id, changeBody(choice.wagons, choice)),
+  const detach = (wagon: TrainWagon | null = null, factAllowed = true, plan = false, at: string | null = null) =>
+    openCoupling('detach', at ?? o.at(), {
+      ...(wagon ? { wagon: String(wagon.wagon) } : {}),
+      ...(plan || !factAllowed ? { plan: '1' } : {}),
     })
-    if (done) await o.changed(done)
-  }
 
   /** Сменить порядок вагонов: окно с составом, местом и временем. */
   async function seq() {

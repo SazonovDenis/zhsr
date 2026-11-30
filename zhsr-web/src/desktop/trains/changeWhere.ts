@@ -7,8 +7,8 @@ import type { ChoiceItem } from '@/shared/components/choice/choice'
 import { dictManager } from '@/shared/dict/DictManager'
 import { formatDateTime, isoDateTime } from '@/shared/format'
 import { currentComposition, expectedAt } from '@/shared/trains/trainJournal'
+import { tripOptionItem } from '@/shared/trips/tripOptionItem'
 import { tripRefDatedText } from '@/shared/trips/tripRefText'
-import { tripOptionItem } from '../trips/tripOptionItem'
 import type { AttachStop, ChangeChoice, StopGroup } from './attach'
 
 const INPUT_FORMAT = 'YYYY-MM-DDTHH:mm'
@@ -116,9 +116,9 @@ export function useChangeWhere(o: {
     text: stopText(s),
     data: { station: dictManager.getValue('Station', s.station), time: formatDateTime(s.time) },
   }))
-  // рейс — богатым видом, как в фильтре «Рейс» списка вагонов; выбранный — с плановым отправлением
+  // значения TripCbList
   const tripChoices: ChoiceItem[] = planGroups.map((g) =>
-    g.option ? tripOptionItem(g.option, true) : { id: g.trip.id, text: tripRefDatedText(g.trip) },
+    g.option ? tripOptionItem(g.option) : { id: g.trip.id, text: tripRefDatedText(g.trip) },
   )
 
   /** Рейс плана; null — вне рейса. */

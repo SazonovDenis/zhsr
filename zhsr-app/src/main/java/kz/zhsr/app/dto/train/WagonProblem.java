@@ -19,6 +19,8 @@ public class WagonProblem {
     private WagonRef wagon;
     /** константы WagonProblemType */
     private int wagonProblemType;
+    /** уровень пункта готовности - константы ReadinessLevel */
+    private int readinessLevel;
 
     /** когда нужен вагон: начало промежутка, в котором нужен вагон */
     private OffsetDateTime needDt;
@@ -31,6 +33,17 @@ public class WagonProblem {
     private Long station;
     /** на какой станции вагон нужен */
     private Long needStation;
+
+    /** почему вагон окажется в этом расположении - константы WagonLocationCause; null - вид "в другом поезде" */
+    private Integer causeType;
+    /** время прибытия или отцепки; у текущего расположения "в рейсе" - прибытие этого рейса по плану; null - нет */
+    private OffsetDateTime causeDt;
+    /** прибывающий рейс; у текущего расположения "в рейсе" - этот рейс */
+    private TripRef causeTrip;
+    /** поезд запланированной отцепки */
+    private TrainRef causeTrain;
+    /** станция прибытия рейса, в котором вагон сейчас; null - вагон не в рейсе или станция не задана */
+    private Long causeStation;
 
     /** другой поезд */
     private TrainRef train;

@@ -28,9 +28,8 @@
 
         <template v-else-if="fill.checkObject.value !== null">
           <FormField label="Рейс" class="check-fill__field">
-            <CbList
+            <TripCbList
               v-model="tripChoice"
-              single
               placeholder="Выберите рейс"
               :values="tripChoices"
               :source="fill.tripLoad"
@@ -155,6 +154,8 @@ import SoftLink from '@/shared/components/form/SoftLink.vue'
 import TextInput from '@/shared/components/form/TextInput.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
 import { dictManager } from '@/shared/dict/DictManager'
+import TripCbList from '@/shared/trips/TripCbList.vue'
+import { tripOptionItem } from '@/shared/trips/tripOptionItem'
 import { shownError } from '@/shared/errors'
 import PhotoPicker from '@/shared/requests/PhotoPicker.vue'
 import { isMe, loadCurrentUser, userName } from '@/shared/user'
@@ -192,9 +193,7 @@ const templateChoice = computed({
   get: () => fill.templateId.value,
   set: (v: ChoiceModel) => (fill.templateId.value = typeof v === 'number' ? v : null),
 })
-const tripChoices = computed<ChoiceItem[]>(() =>
-  fill.trips.value.map((trip) => ({ id: trip.id, text: `${trip.trainNumber} • ${trip.name}` })),
-)
+const tripChoices = computed<ChoiceItem[]>(() => fill.trips.value.map(tripOptionItem))
 const tripChoice = computed({
   get: () => fill.trip.value,
   set: (v: ChoiceModel) => (fill.trip.value = typeof v === 'number' ? v : null),

@@ -24,9 +24,7 @@
       </template>
     </div>
     <!-- подпись — как подпись состава справа -->
-    <div class="train-journal__head">
-      <span class="train-journal__title">{{ t('Журнал отцепок и прицепок') }}</span>
-    </div>
+    <GroupTitle>{{ t('Журнал отцепок и прицепок') }}</GroupTitle>
 
     <div class="train-journal__box">
       <!-- заголовки колонок — как у таблиц; колонки — как у записи журнала -->
@@ -88,6 +86,7 @@ import type { TrainCard, TrainChange } from '@/api/trains'
 import { t } from '@/boot/i18n'
 import CbSegment from '@/shared/components/choice/CbSegment.vue'
 import type { ChoiceItem } from '@/shared/components/choice/choice'
+import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import RowMenu from '@/shared/components/table/RowMenu.vue'
 import { arrowTarget } from '@/shared/composables/listArrows'
 import type { JournalMark as Mark } from '@/shared/trains/trainJournal'
@@ -303,19 +302,6 @@ watch([side, pastMode, period], scrollToNow)
   flex-direction: column;
   gap: 0.6rem;
   min-height: 0;
-}
-
-// как подпись состава справа (TrainMomentView)
-.train-journal__head {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0.6rem;
-}
-
-.train-journal__title {
-  font-size: 0.9rem;
-  font-weight: 600;
 }
 
 .train-journal__modes {

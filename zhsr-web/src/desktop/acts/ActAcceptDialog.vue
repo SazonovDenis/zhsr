@@ -21,13 +21,11 @@ import FormDialog from '@/shared/components/dialog/FormDialog.vue'
 import FormField from '@/shared/components/form/FormField.vue'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
-import type { ResponsibleChoice } from '@/shared/wagons/responsible'
-import { responsibleChoice, responsibleUsrs } from '@/shared/wagons/responsible'
 import ResponsiblePicker from '@/shared/wagons/ResponsiblePicker.vue'
 
 /**
  * Приём всех вагонов акта (Ф-АКТ-02): ответственные за вагоны — назначенные актом, их можно сменить на сотрудников
- * депо станции или «не назначен». Открывается через openDialog, результат — акт после приёма.
+ * депо станции или снять всех. Открывается через openDialog, результат — акт после приёма.
  */
 const props = defineProps<{ act: Transfer }>()
 
@@ -36,7 +34,7 @@ const emit = defineEmits<{ done: [act: Transfer] }>()
 
 // ответственные, назначенные актом: одни на все вагоны акта
 const current = props.act.wagons[0]?.usrs ?? []
-const responsible = ref<ResponsibleChoice>(responsibleChoice(current))
+const responsible = ref<number[]>(current.map((u) => u.id))
 const running = ref(false)
 const error = ref<ShownError | null>(null)
 
@@ -44,7 +42,7 @@ async function save() {
   error.value = null
   running.value = true
   try {
-    emit('done', await acceptTransfer(props.act.id, responsibleUsrs(responsible.value)))
+    emit('done', await acceptTransfer(props.act.id, responsible.value))
   } catch (e) {
     error.value = shownError(e)
   } finally {

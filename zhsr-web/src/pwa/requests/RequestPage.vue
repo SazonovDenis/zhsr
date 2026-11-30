@@ -50,7 +50,7 @@
       </TextPhotos>
 
       <section class="card__section q-pt-md q-px-sm q-pb-none">
-        <div class="card__section-title">{{ t('Атрибуты заявки') }}</div>
+        <GroupTitle class="card__section-head">{{ t('Атрибуты заявки') }}</GroupTitle>
         <div class="card__attrs">
           <span>{{ t('Вагон') }}</span>
           <span>
@@ -112,10 +112,15 @@
       </section>
 
       <section class="card__section q-pt-md q-px-sm q-pb-none">
-        <div class="card__section-head">
-          <span class="card__section-title">{{ t('История') }}</span>
-          <SoftLink text="Добавить примечание" :disabled="card.noteBlocked.value" @click="noteOpen = true" />
-        </div>
+        <GroupTitle class="card__section-head">
+          <span>{{ t('История') }}</span>
+          <SoftLink
+            text="Добавить примечание"
+            class="q-ml-auto"
+            :disabled="card.noteBlocked.value"
+            @click="noteOpen = true"
+          />
+        </GroupTitle>
         <div v-if="card.stale.value" class="card__stale">{{ t('История недоступна без связи') }}</div>
         <RequestHistory :nodes="tree.nodes" :status="historyStatus" :pending="pendingPhotos" large>
           <template #pending="{ node, all, caption }">
@@ -276,6 +281,7 @@ import DictBadge from '@/shared/components/DictBadge.vue'
 import { bus } from '@/shared/bus'
 import { provideBusy } from '@/shared/busy'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
+import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import NoteInput from '@/shared/components/form/NoteInput.vue'
 import SoftLink from '@/shared/components/form/SoftLink.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
@@ -542,22 +548,9 @@ function goBack() {
   margin-bottom: -0.5rem;
 }
 
-.card__section > .card__section-title,
 .card__section-head {
   // отступ под подписью группы — на треть меньше промежутка между блоками (0.8rem)
   margin-bottom: calc(-0.8rem / 3);
-}
-
-.card__section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.card__section-title {
-  color: $zs-text-muted;
-  font-size: 0.9rem;
-  font-weight: 600;
 }
 
 .card__attrs {

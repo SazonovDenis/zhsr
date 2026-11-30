@@ -107,22 +107,22 @@
       </TextPhotos>
 
       <div class="request-panel__section">
-        <div class="request-panel__section-head">
-          <span class="request-panel__section-title">{{ t('История') }}</span>
+        <GroupTitle class="request-panel__section-head">
+          <span>{{ t('История') }}</span>
           <q-btn
             unelevated
             outline
             dense
             no-caps
             color="primary"
-            class="zs-soft-border"
+            class="q-ml-auto zs-soft-border"
             padding="0.1rem 0.6rem"
             :disable="card.blocked.value"
             @click="addNote"
           >
             {{ t('Добавить примечание') }}
           </q-btn>
-        </div>
+        </GroupTitle>
         <RequestHistory :nodes="tree.nodes" :status="r.requestStatusType" />
       </div>
     </template>
@@ -141,6 +141,7 @@ import DictBadge from '@/shared/components/DictBadge.vue'
 import { provideBusy } from '@/shared/busy'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
+import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import SoftLink from '@/shared/components/form/SoftLink.vue'
 import { dictManager } from '@/shared/dict/DictManager'
 import { placeText } from '@/shared/wagonPlace'
@@ -293,12 +294,6 @@ defineExpose({ ready, onAction, edit, assign, addNote })
   font-size: 0.8rem;
 }
 
-.request-panel__section-title {
-  color: $zs-text-muted;
-  font-size: 0.9rem;
-  font-weight: 600;
-}
-
 .request-panel__buttons {
   display: flex;
   flex-wrap: wrap;
@@ -331,8 +326,5 @@ defineExpose({ ready, onAction, edit, assign, addNote })
 .request-panel__section-head {
   // отступ под подписью группы — на треть меньше промежутка между блоками (0.8rem)
   margin-bottom: calc(-0.8rem / 3);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
 }
 </style>

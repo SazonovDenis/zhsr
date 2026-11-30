@@ -2,7 +2,7 @@
   <!-- Единый корень — без него группа кнопок и кнопка «...» попадают в DOM родителя как два независимых узла, и любой
        внешний flex/grid растягивает и позиционирует их порознь -->
   <div class="period-picker q-pa-none" :class="{ 'period-picker--touch': isMobile }">
-    <span v-if="label" class="period-picker__label q-my-none q-mr-sm q-ml-md">{{ t(label) }}</span>
+    <FieldLabel v-if="label" class="period-picker__label q-my-none q-mr-sm q-ml-md">{{ t(label) }}</FieldLabel>
 
     <!-- поля ввода нет — ряд как переключатель: одна остановка Tab, внутри стрелки, пробел и Backspace
          (v-roving-buttons); «...» Tab пропускает -->
@@ -179,6 +179,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 
 import type { HistoryDialog } from '@/shared/components/dialog/dialogHistory'
 import { dialogHistory } from '@/shared/components/dialog/dialogHistory'
+import FieldLabel from '@/shared/components/form/FieldLabel.vue'
 import { vRovingButtons } from '@/shared/composables/rovingButtons'
 import { isMobile } from '@/shared/device'
 
@@ -799,8 +800,6 @@ function formatDateHeader(dateStr: string | null): string {
 .period-picker__label {
   display: flex;
   align-items: center;
-  color: $zs-text-muted;
-  font-size: 0.8rem;
   white-space: nowrap;
 }
 

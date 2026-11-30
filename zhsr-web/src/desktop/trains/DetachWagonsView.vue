@@ -1,34 +1,35 @@
 <template>
-  <FormDialog
-    v-model:show="show"
-    min-height="xl"
+  <CouplingFrame
     title="Отцепить вагоны"
+    :train-name="card.name"
     ok-text="Отцепить"
-    width="70rem"
     hint="Фактом отцепляются вагоны, которые сейчас в поезде; планом — вагоны ожидаемого состава на время отцепки. Вагоны за отцепленными сдвигаются вперёд. Отцепка в рейсе ставит вагоны на станцию остановки. Отцепка снимает вагоны с проводников в рейсах поезда в статусе «План»."
     :running="running"
     :error="error"
+    :problems="problemRows"
+    :note="responsible.note.value"
+    :back="back"
     @ok="save"
   >
-    <template v-if="problemRows.length > 0" #warnings>
-      <WagonProblemList :rows="problemRows" strip />
+    <template #fields>
+      <ChangeWhereFields
+        ref="fields"
+        column
+        :card="card"
+        :groups="groups"
+        :station="card.station"
+        :at="at"
+        :trip="trip"
+        :plan="plan"
+      />
     </template>
-    <ChangeWhereFields
-      ref="fields"
-      :card="card"
-      :groups="groups"
-      :station="card.station"
-      :at="at"
-      :trip="trip"
-      :plan="plan"
-    />
 
     <!-- фильтр и список вагонов — с небольшим отступом, меньше промежутка тела диалога -->
     <div class="detach-wagons__list">
-      <FilterBar class="detach-wagons__filter">
-        <template #right>{{ t('Отмечено: {n}', { n: picked.size }) }}</template>
-      </FilterBar>
-
+      <GroupTitle class="q-mb-sm">
+        <span>{{ t('Выбор вагонов') }}</span>
+        <span class="zs-sub text-weight-regular q-ml-auto">{{ t('Отмечено: {n}', { n: picked.size }) }}</span>
+      </GroupTitle>
       <DataTable
         space-pick
         :columns="columns"
@@ -44,7 +45,17 @@
       <!-- отмеченные вагоны: что будет мешать их планам, если отцепить -->
       <ErrorBox v-if="problemsError" :error="problemsError" />
     </div>
-  </FormDialog>
+
+    <template #right>
+      <CouplingResponsibles
+        v-model="responsible.choice.value"
+        :reason="responsible.reason.value"
+        :station="fields?.targetStation ?? null"
+        :trip="responsible.trip.value"
+        :crew-only="responsible.crewOnly.value"
+      />
+    </template>
+  </CouplingFrame>
 </template>
 
 <script setup lang="ts">
@@ -56,8 +67,7 @@ import { fetchWagons } from '@/api/wagons'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
-import FormDialog from '@/shared/components/dialog/FormDialog.vue'
-import FilterBar from '@/shared/components/FilterBar.vue'
+import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import DataTable from '@/shared/components/table/DataTable.vue'
 import { defineColumns } from '@/shared/components/table/types'
 import type { ShownError } from '@/shared/errors'
@@ -65,15 +75,15 @@ import { formError, shownError } from '@/shared/errors'
 import { TrainWagonChangeType } from '@/shared/constants/TrainWagonChange'
 import { currentComposition, expectedAt } from '@/shared/trains/trainJournal'
 import { useWagonProblems } from '@/shared/trains/useWagonProblems'
-import WagonProblemList from '@/shared/trains/WagonProblemList.vue'
 import CellTripWagonPick from '../trips/cells/CellTripWagonPick.vue'
 import { WAGON_PICK } from '../trips/wagonPick'
-import CellWagonLocation from '../wagons/cells/CellWagonLocation.vue'
 import CellWagonLocationAt from '../wagons/cells/CellWagonLocationAt.vue'
-import CellWagonState from '../wagons/cells/CellWagonState.vue'
-import CellWagonType from '../wagons/cells/CellWagonType.vue'
+import { locationAtColumn, locationColumn, pickColumn, stateColumn, wagonColumn } from '../wagons/compositionColumns'
 import type { AttachChoice, StopGroup } from './attach'
 import ChangeWhereFields from './ChangeWhereFields.vue'
+import CouplingFrame from './CouplingFrame.vue'
+import CouplingResponsibles from './CouplingResponsibles.vue'
+import { useCouplingResponsible } from './couplingResponsible'
 
 /** Вагон состава для выбора: строка списка вагонов (расположение сейчас и на момент) и позиция. */
 interface PickRow extends WagonRow {
@@ -82,12 +92,12 @@ interface PickRow extends WagonRow {
 }
 
 /**
- * Диалог «Отцепить вагоны» (Ф-ПОЕ-02) — отцепка нескольких вагонов фактом или планом, размером и видом как «Прицепить
+ * Экран «Отцепить вагоны» (Ф-ПОЕ-02), справа — ответственные за вагоны: отцепка нескольких вагонов фактом или планом, видом как «Прицепить
  * вагоны»: где и когда — по тому, где поезд (ChangeWhereFields), ниже — вагоны состава с отметкой выбора и колонками
- * «№», «Номер», «Тип», «Расположение», «Состояние», «Расположение на момент» (как в «Прицепить вагоны»; данные — GET /wagons по
+ * отметка, «Вагон», «Расположение», «Состояние», «Расположение на момент» (как в «Прицепить вагоны»; данные — GET /wagons по
  * номерам вагонов поезда на момент отцепки). Факт — вагоны текущего состава, план — ожидаемого состава на плановое
- * время (раньше последнего факта поезда — состав по факту). «Фактом» не блокируется. Из меню вагона окно открывается с
- * этим вагоном, уже отмеченным (wagon). Открывается через openDialog, результат — поезд после отцепки.
+ * время (раньше последнего факта поезда — состав по факту). «Фактом» не блокируется. Из меню вагона экран открывается с
+ * этим вагоном, уже отмеченным (wagon). Показывает TrainCouplingPage; после отцепки — событие done с поездом.
  *
  * @prop card   поезд
  * @prop groups рейсы поезда с остановками (loadStopGroups)
@@ -95,7 +105,7 @@ interface PickRow extends WagonRow {
  * @prop trip   рейс, предложенный для плана первым; null — вне рейса
  * @prop wagon  id вагона, отмеченного при открытии; null — ни одного
  * @prop plan   открыть сразу планом
- * @prop submit отцепить по выбору окна: поезд после отцепки; ошибку окно показывает у себя и не закрывается
+ * @prop submit отцепить по выбору окна: поезд после отцепки; ошибку экран показывает у себя
  */
 const props = withDefaults(
   defineProps<{
@@ -106,17 +116,18 @@ const props = withDefaults(
     wagon?: number | null
     plan?: boolean
     submit: (choice: AttachChoice) => Promise<TrainCard>
+    back: () => void
   }>(),
   { trip: null, wagon: null, plan: false },
 )
 
-const show = defineModel<boolean>('show', { default: false })
 const emit = defineEmits<{ done: [card: TrainCard] }>()
 // ожидание диалога: спиннер на таблице
 const busy = provideBusy()
 
 const fields = useTemplateRef<InstanceType<typeof ChangeWhereFields>>('fields')
 const error = ref<ShownError | null>(null)
+const responsible = useCouplingResponsible(() => fields.value, false)
 const loadError = ref<ShownError | null>(null)
 const running = ref(false)
 // отмеченные вагоны — по номеру
@@ -190,14 +201,13 @@ provide(WAGON_PICK, {
   fit: () => ({ block: '', warn: '' }),
 })
 
-// колонки и их ширины — как в «Прицепить вагоны»
+// колонки и их ширины — общие с составом поезда (compositionColumns)
 const columns = defineColumns<PickRow>([
-  { field: 'seq', title: '№', width: '3rem' },
-  { field: 'number', title: 'Номер', width: '13rem', cell: CellTripWagonPick },
-  { field: 'wagonType', title: 'Тип', width: 'minmax(min-content, 0.67fr)', cell: CellWagonType },
-  { field: 'locationType', title: 'Расположение', cell: CellWagonLocation },
-  { field: 'wagonStatusType', title: 'Состояние', cell: CellWagonState },
-  { field: 'locationAt', title: 'Расположение на момент', cell: CellWagonLocationAt },
+  pickColumn<PickRow>(CellTripWagonPick),
+  wagonColumn<PickRow>(),
+  locationColumn<PickRow>(),
+  stateColumn<PickRow>(),
+  locationAtColumn<PickRow>(CellWagonLocationAt),
 ])
 
 async function save() {
@@ -213,7 +223,7 @@ async function save() {
   error.value = null
   running.value = true
   try {
-    emit('done', await props.submit({ ...choice, wagons: [...picked.value] }))
+    emit('done', await props.submit({ ...choice, wagons: [...picked.value], responsibleUsrs: responsible.usrs() }))
   } catch (e) {
     error.value = shownError(e)
   } finally {
@@ -223,7 +233,7 @@ async function save() {
 </script>
 
 <style scoped lang="scss">
-// фильтр и список вагонов — одним блоком на свободную высоту окна, между ними — небольшой отступ
+// фильтр и список вагонов — одним блоком на свободную высоту экрана, между ними — небольшой отступ
 .detach-wagons__list {
   display: flex;
   flex: 1 1 0;
@@ -231,11 +241,7 @@ async function save() {
   min-height: 0;
 }
 
-.detach-wagons__filter {
-  margin-bottom: 0.4rem;
-}
-
-// таблица занимает свободную высоту окна
+// таблица занимает свободную высоту экрана
 .detach-wagons__table {
   flex: 1 1 0;
   min-height: 0;

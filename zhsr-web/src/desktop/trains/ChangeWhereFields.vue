@@ -1,6 +1,6 @@
 <template>
   <!-- две строки, поля строк друг под другом не выравниваются: 1 — вид и рейс; 2 — станция, позиция, время, основания -->
-  <div class="change-where">
+  <div class="change-where" :class="{ 'change-where--column': column }">
     <div class="change-where__row">
       <FormField :label="trainWagonSeq ? 'Смена порядка' : w.attach ? 'Прицепка' : 'Отцепка'">
         <CbSegment v-model="w.state.mode" single required :values="modes" />
@@ -13,24 +13,18 @@
           disabled
           no-clear
           :values="[{ id: fact.trip.id, text: tripRefDatedText(fact.trip) }]"
-          style="width: 36rem"
+          :style="widthOf('36rem')"
         />
       </FormField>
       <!-- рейсы поезда в статусе «план» — богатым видом, как фильтр «Рейс» списка вагонов; пусто — вне рейса -->
       <FormField v-if="w.state.mode === 'plan'" label="В рейсе">
-        <CbList
+        <TripCbList
           v-model="w.state.trip"
-          single
           placeholder="вне рейса"
           :values="w.tripChoices"
           :disabled="w.tripLocked"
-          style="width: 36rem"
-        >
-          <template #option="{ item }">
-            <TripOptionView v-if="item.data" :trip="tripOptionOf(item)" class="trip-option--list" />
-            <CbOption v-else :item="item" />
-          </template>
-        </CbList>
+          :style="widthOf('36rem')"
+        />
       </FormField>
     </div>
 
@@ -44,11 +38,11 @@
           no-clear
           :values="dictChoices('Station')"
           :source="dictSource('Station')"
-          style="width: 14rem"
+          :style="widthOf('14rem')"
         />
       </FormField>
       <FormField v-else-if="stopList" label="Станция">
-        <CbList v-model="stopModel" single no-clear :values="stopList" style="width: 18rem">
+        <CbList v-model="stopModel" single no-clear :values="stopList" :style="widthOf('18rem')">
           <template #option="{ item }"><StopOption :item="item" /></template>
         </CbList>
       </FormField>
@@ -60,7 +54,7 @@
           placeholder="Станция"
           :values="dictChoices('Station')"
           :source="dictSource('Station')"
-          style="width: 14rem"
+          :style="widthOf('14rem')"
         />
       </FormField>
       <!-- станция вагонов, которую не меняют, — неактивным полем -->
@@ -72,12 +66,12 @@
           no-clear
           :values="dictChoices('Station')"
           :source="dictSource('Station')"
-          style="width: 14rem"
+          :style="widthOf('14rem')"
         />
       </FormField>
       <!-- позиция — по составу на момент прицепки: текущему по факту или ожидаемому по плану -->
       <FormField v-if="w.attach" label="Позиция в поезде">
-        <CbList v-model="seqModel" single no-clear :disabled="!!fact" :values="seqChoices" style="width: 14rem" />
+        <CbList v-model="seqModel" single no-clear :disabled="!!fact" :values="seqChoices" :style="widthOf('14rem')" />
       </FormField>
       <FormField v-if="w.state.mode === 'fact'" :label="factLabel">
         <DatePicker v-model="factTimeModel" with-time :disabled="!!fact" :date-text="factLabel" />
@@ -100,15 +94,13 @@ import type { TrainCard, TrainChange } from '@/api/trains'
 import { t } from '@/boot/i18n'
 import type { ChoiceItem, ChoiceModel } from '@/shared/components/choice/choice'
 import CbList from '@/shared/components/choice/CbList.vue'
-import CbOption from '@/shared/components/choice/CbOption.vue'
 import CbSegment from '@/shared/components/choice/CbSegment.vue'
 import FormField from '@/shared/components/form/FormField.vue'
 import NoteInput from '@/shared/components/form/NoteInput.vue'
 import DatePicker from '@/shared/components/period/DatePicker.vue'
 import { dictChoices, dictSource } from '@/shared/dict/dictChoices'
+import TripCbList from '@/shared/trips/TripCbList.vue'
 import { tripRefDatedText } from '@/shared/trips/tripRefText'
-import { tripOptionOf } from '../trips/tripOptionItem'
-import TripOptionView from '../trips/TripOptionView.vue'
 import type { StopGroup } from './attach'
 import type { ChangeInitial } from './changeWhere'
 import { useChangeWhere } from './changeWhere'
@@ -140,9 +132,23 @@ const props = withDefaults(
     initial?: ChangeInitial | null
     trainWagonSeq?: boolean
     fact?: TrainChange | null
+    /** поля столбиком во всю ширину родителя */
+    column?: boolean
   }>(),
-  { factAllowed: true, attach: false, trip: null, plan: false, initial: null, trainWagonSeq: false, fact: null },
+  {
+    factAllowed: true,
+    attach: false,
+    trip: null,
+    plan: false,
+    initial: null,
+    trainWagonSeq: false,
+    fact: null,
+    column: false,
+  },
 )
+
+/** Ширина поля выбора: в строке — своя, в столбике — во всю ширину. */
+const widthOf = (width: string) => ({ width: props.column ? '100%' : width })
 
 const w = useChangeWhere(props)
 defineExpose(w)
@@ -205,5 +211,21 @@ const stopModel = computed<ChoiceModel>({
 
 .change-where__note {
   width: 24rem;
+}
+
+.change-where--column .change-where__row {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+}
+
+// в столбике у полей нет минимального размера: они сжимаются до ширины колонки
+.change-where--column,
+.change-where--column :deep(*) {
+  min-width: 0;
+}
+
+.change-where--column .change-where__note {
+  width: 100%;
 }
 </style>

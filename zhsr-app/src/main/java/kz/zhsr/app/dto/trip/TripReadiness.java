@@ -32,6 +32,8 @@ public class TripReadiness extends Ref {
     private boolean lnp;
     /** назначен ПЭМ */
     private boolean pem;
+    /** в бригаде есть хотя бы один проводник */
+    private boolean conductors;
     /** номера вагонов, у которых не выполнена норма проводников (TripNorm) */
     private List<String> normNotOk = List.of();
 

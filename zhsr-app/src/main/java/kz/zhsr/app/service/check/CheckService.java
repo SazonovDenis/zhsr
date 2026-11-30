@@ -115,39 +115,29 @@ public class CheckService {
     }
 
     /**
-     * Проверки по фильтру (Ф-ЧЕК-04): сотрудник видит проверки, которые провёл сам, и по своим вагонам и рейсу
-     * ({@link CheckRights#scope}); роли из {@link CheckRights#SEE_ALL} и администратор - все.
+     * Проверки по фильтру (Ф-ЧЕК-04): любой сотрудник видит все.
      */
     public List<CheckListRow> list(CheckListFilter filter, ListSort sort) throws Exception {
-        CurrentUser user = currentUserService.get();
-        SqlQuery q = CheckSql.list(filter, user.id(), CheckRights.seesAll(user), CheckRights.scope(user), sort);
+        currentUserService.get();
+        SqlQuery q = CheckSql.list(filter, sort);
         List<CheckListRow> res = db.loadSql(q.sql(), q.params(), CheckListRow.class);
         refResolver.resolve(res);
         return res;
     }
 
     /**
-     * Запрос нашёл строку.
-     */
-    private boolean visible(SqlQuery q) throws Exception {
-        return db.loadSqlRec(q.sql(), q.params()) != null;
-    }
-
-    /**
-     * Карточка проверки: значения, фото, все пункты шаблона (и отключённые) и варианты ответа.
+     * Карточка проверки: значения, фото, все пункты шаблона (и отключённые) и варианты ответа. Открывает любой
+     * сотрудник.
      *
-     * @throws ApiException 404 - проверки нет или она не видна сотруднику
+     * @throws ApiException 404 - проверки нет
      */
     public CheckListDetail detail(long id) throws Exception {
-        CurrentUser user = currentUserService.get();
+        currentUserService.get();
         CheckListDetail res = db.loadSqlRec(CheckSql.one(), Map.of("id", id), CheckListDetail.class);
         if (res == null) {
             throw ApiException.notFound("Проверка не найдена");
         }
         DbRec own = db.loadRec("check_list", id, true);
-        if (!CheckRights.seesAll(user) && !visible(CheckSql.visibleOne(id, user.id(), CheckRights.scope(user)))) {
-            throw ApiException.notFound("Проверка не найдена");
-        }
         res.setItems(CheckAdminService.sortedItems(db.loadList("check_list_template_item",
                 Map.of("check_list_template", own.getLong("check_list_template")), CheckItemRow.class)));
         List<CheckListValueRow> values = db.loadList("check_list_value", Map.of("check_list", id),

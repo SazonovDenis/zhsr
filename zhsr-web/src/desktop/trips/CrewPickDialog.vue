@@ -43,10 +43,10 @@
 
     <!-- проводники: подпись — как подписи полей, справа бледным — сколько назначено; отступ до таблицы — как у поля -->
     <div class="crew-pick__conductors">
-      <div class="crew-pick__caption row items-center justify-between">
+      <FieldLabel class="row items-center justify-between">
         <span>{{ t('Проводники') }}</span>
         <span class="crew-pick__count">{{ t('Назначено проводников в рейс: {n}', { n: selected.length }) }}</span>
-      </div>
+      </FieldLabel>
       <div v-if="conductorReason" class="zs-sub">{{ conductorReason }}</div>
       <!-- таблица, как в списке сотрудников; клик по строке отмечает или снимает -->
       <DataTable
@@ -74,6 +74,7 @@ import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
 import CbList from '@/shared/components/choice/CbList.vue'
 import FormDialog from '@/shared/components/dialog/FormDialog.vue'
+import FieldLabel from '@/shared/components/form/FieldLabel.vue'
 import FormField from '@/shared/components/form/FormField.vue'
 import FormSection from '@/shared/components/form/FormSection.vue'
 import DataTable from '@/shared/components/table/DataTable.vue'
@@ -244,13 +245,6 @@ async function save() {
 .crew-pick__value {
   color: $zs-text;
   font-size: var(--zs-control-font-size);
-}
-
-// как подпись поля (FormField)
-.crew-pick__caption {
-  color: $zs-text-muted;
-  font-size: 0.8rem;
-  font-weight: 500;
 }
 
 // блок проводников занимает свободную высоту окна; подпись над таблицей — с отступом, как у поля (FormField)

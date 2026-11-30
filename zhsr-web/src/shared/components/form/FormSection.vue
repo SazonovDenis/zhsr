@@ -1,6 +1,6 @@
 <template>
   <section class="form-section" :class="{ 'form-section--divided': divided }">
-    <div v-if="title" class="form-section__title">{{ t(title) }}</div>
+    <GroupTitle v-if="title" class="form-section__title">{{ t(title) }}</GroupTitle>
     <div class="form-section__body" :style="{ gridTemplateColumns: columns }">
       <slot />
     </div>
@@ -9,6 +9,7 @@
 
 <script setup lang="ts">
 import { t } from '@/boot/i18n'
+import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 
 /**
  * Раздел формы: заголовок прописными буквами и поля сеткой. columns — колонки сетки CSS grid, по умолчанию одна.
@@ -36,9 +37,6 @@ withDefaults(defineProps<{ title?: string; columns?: string; divided?: boolean }
 .form-section__title {
   // отступ под подписью группы — на треть меньше промежутка между блоками (0.8rem)
   margin-bottom: calc(-0.8rem / 3);
-  color: $zs-text-muted;
-  font-size: 0.9rem;
-  font-weight: 600;
 }
 
 .form-section__body {

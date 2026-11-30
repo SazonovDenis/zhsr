@@ -19,7 +19,7 @@
           <CbList v-model="templateChoice" single placeholder="Выберите шаблон описи" :values="templateChoices" />
         </FormField>
         <FormField label="Вагон">
-          <RequestWagonField v-model="wagonId" @pick="onWagon" />
+          <RequestWagonField v-model="wagonId" :initial="initialWagon" @pick="onWagon" />
         </FormField>
       </div>
 
@@ -140,6 +140,10 @@ const fill = useEquipFill(busy)
 const route = useRoute()
 /** исправляемая опись; null — новая опись */
 const editId = route.query.edit ? Number(route.query.edit) : null
+/** вагон из перехода «Провести» (?wagon=id&number=номер&wagonType=id); нет — null */
+const initialWagon = route.query.wagon
+  ? { id: Number(route.query.wagon), number: String(route.query.number), wagonType: Number(route.query.wagonType) }
+  : null
 // id выбранного вагона: очистка в поле вагона снимает вагон описи
 const wagonId = computed({
   get: () => fill.wagon.value?.id ?? null,
@@ -203,7 +207,10 @@ async function init() {
     return
   }
   await fill.loadTemplates()
-  if (editId === null) return
+  if (editId === null) {
+    if (initialWagon) fill.wagon.value = initialWagon
+    return
+  }
   try {
     fill.startEdit(await busy.run(fetchEquipList(editId)))
   } catch (e) {

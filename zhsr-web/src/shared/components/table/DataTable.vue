@@ -37,7 +37,11 @@
           <div
             :key="keyOf(item)"
             class="data-table__row"
-            :class="{ 'data-table__row--selected': isSelected(item), 'data-table__row--struck': struck?.(item) }"
+            :class="{
+              'data-table__row--selected': isSelected(item),
+              'data-table__row--struck': struck?.(item),
+              'data-table__row--muted': muted?.(item),
+            }"
             role="row"
             @click.capture="spacePick && (selected = keyOf(item))"
             @click="onRowClick($event, item)"
@@ -131,6 +135,7 @@ import type { Column, RowKey, RowMenuItem, TableSort } from './types'
  *   сортировка по ней по возрастанию.
  * - Выбранная строка (v-model:selected) подсвечивается, а при смене выбора прокручивается в видимую область.
  * - Таблица получает фокус (щелчок, Tab, focus()); стрелки вверх и вниз переводят выбор на соседнюю строку.
+ * - Строка может быть бледной (muted).
  * - Строка может быть зачёркнута (struck): значения перечёркнуты, например у отключённой записи.
  * - Подвал: строка по колонкам (column.footer) и свободный слот footer под таблицей.
  * - Меню строки (rowMenu): в конце строки — полупрозрачные три точки, по ним и по правой кнопке мыши открывается меню
@@ -146,6 +151,8 @@ const props = withDefaults(
     rowKey: (keyof Row & string) | ((row: Row) => RowKey)
     /** строка показывается зачёркнутой: например, отключённая запись; null — зачёркнутых строк нет */
     struck?: ((row: Row) => boolean) | null
+    /** строка показывается бледной: например, вагон, которого нет в составе; null — бледных строк нет */
+    muted?: ((row: Row) => boolean) | null
     sort?: TableSort | null
     loading?: boolean
     /** текст на русском, когда строк нет; переводится при показе */
@@ -163,6 +170,7 @@ const props = withDefaults(
   }>(),
   {
     struck: null,
+    muted: null,
     sort: null,
     loading: false,
     empty: 'Нет данных',
@@ -502,6 +510,10 @@ watch(selected, async (key) => {
 .data-table__cell {
   min-width: 0;
   border-bottom: 0.0625rem solid $zs-border-row;
+}
+
+.data-table__row--muted .data-table__cell {
+  opacity: 0.55;
 }
 
 .data-table__row--struck .data-table__cell {

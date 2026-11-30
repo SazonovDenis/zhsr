@@ -2,50 +2,30 @@
   <SidePanel
     :empty="trip ? '' : 'Выберите рейс в списке'"
     :title="trip?.name ?? ''"
-    :subtitle="trip ? t('№ {train}', { train: trip.trainNumber }) : ''"
+    :edit-reason="trip && editAction ? editAction.reason : null"
     @close="emit('close')"
+    @edit="editAction?.run()"
   >
     <template v-if="trip">
-      <TripFields :trip="trip" />
-      <!-- «Редактировать» — кнопкой, под ней переходы в другие окна мягкими ссылками -->
-      <div v-if="editAction" class="q-mt-md">
-        <q-btn
-          unelevated
-          outline
-          no-caps
-          color="primary"
-          class="zs-soft-border"
-          :disable="!!editAction.reason"
-          :title="editAction.reason || undefined"
-          @click="editAction.run()"
-        >
-          {{ t(editAction.label) }}
-        </q-btn>
-      </div>
-      <div class="trip-panel__links q-mt-md">
-        <SoftLink
-          v-for="l in links"
-          :key="l.label"
-          :text="l.label"
-          :disabled="!!l.reason"
-          :title="l.reason || undefined"
-          @click="l.run()"
-        />
-      </div>
-
+      <TripFields
+        :trip="trip"
+        :form-reason="formAction?.reason ?? ''"
+        :wagon-types="wagonTypes"
+        @form="formAction?.run()"
+      />
       <ErrorBox v-if="error" :error="error" :retry="load" class="q-mt-md" />
 
       <!-- поездная бригада: ЛНП, ПЭМ, проводники; «Изменить» — диалог «Поездная бригада» -->
       <div class="trip-panel__section q-mt-md">
-        <div class="trip-panel__head">
-          <span class="trip-panel__caption">{{ t('Поездная бригада') }}</span>
+        <GroupTitle>
+          <span>{{ t('Поездная бригада') }}</span>
           <SoftLink
             text="Изменить"
             :disabled="!!crewReason || !crew"
             :title="crewReason || undefined"
             @click="editCrew"
           />
-        </div>
+        </GroupTitle>
         <template v-if="crew">
           <div class="trip-panel__list">
             <template v-for="m in crewMembers" :key="m.usr.id">
@@ -59,15 +39,15 @@
 
       <!-- ответственные за вагоны: на рейс или после рейса; «Изменить» — диалог ответственных -->
       <div class="trip-panel__section q-mt-md">
-        <div class="trip-panel__head">
-          <span class="trip-panel__caption">{{ t('Ответственные') }}</span>
+        <GroupTitle>
+          <span>{{ t('Ответственные') }}</span>
           <SoftLink
             text="Изменить"
             :disabled="!!respReason"
             :title="respReason || undefined"
             @click="editResponsibles"
           />
-        </div>
+        </GroupTitle>
         <!-- переключатель «На рейс» / «После рейса» — строкой ниже подписи -->
         <div>
           <CbSegment v-model="layer" single required :values="layers" />
@@ -100,6 +80,7 @@ import type { ChoiceItem } from '@/shared/components/choice/choice'
 import CbSegment from '@/shared/components/choice/CbSegment.vue'
 import { openDialog } from '@/shared/components/dialog/openDialog'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
+import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import SoftLink from '@/shared/components/form/SoftLink.vue'
 import UserName from '@/shared/components/UserName.vue'
 import { CrewDuty, RoleType, TripStatus } from '@/shared/constants/systemDicts'
@@ -112,13 +93,13 @@ import { tripRefDatedText } from '@/shared/trips/tripRefText'
 import { currentUser, hasRole, loadCurrentUser } from '@/shared/user'
 import SidePanel from '../frame/SidePanel.vue'
 import CrewPickDialog from './CrewPickDialog.vue'
-import { NAV_ACTIONS, useTripActions } from './tripActions'
+import { useTripActions } from './tripActions'
 import TripFields from './TripFields.vue'
 import TripResponsiblesDialog from './TripResponsiblesDialog.vue'
 
 /**
- * Правая панель списка рейсов: заголовок — маршрут, атрибуты рейса (TripFields), кнопка «Редактировать», переходы
- * мягкими ссылками («Формирование поезда» и другие). Ниже — «Поездная бригада» — сотрудники с должностью; «Изменить» —
+ * Правая панель списка рейсов: заголовок — маршрут, атрибуты рейса (TripFields), карандаш «Редактировать» после заголовка; у поезда —
+ * ссылка «Формирование поезда». Ниже — «Поездная бригада» — сотрудники с должностью; «Изменить» —
  * диалог «Поездная бригада» (CrewPickDialog). Затем «Ответственные»: подпись и «Изменить», строкой ниже —
  * переключатель «На рейс» / «После рейса», под ним подпись «Ответственные с …» и строки «ФИО — вагон N», номера
  * вагонов — колонкой; «Изменить» — диалог ответственных (TripResponsiblesDialog). Готовность к отправлению — колонкой таблицы. Событие changed — рейс изменился.
@@ -130,9 +111,13 @@ const emit = defineEmits<{ close: []; changed: [] }>()
 const { actionsOf } = useTripActions(() => emit('changed'))
 
 const EDIT = 'Редактировать'
+const FORM = 'Формирование поезда'
 const actions = computed(() => (props.trip ? actionsOf(props.trip) : []))
-/** Переходы в другие окна; reason — почему недоступно сейчас. */
-const links = computed(() => actions.value.filter((a) => NAV_ACTIONS.includes(a.label)))
+const formAction = computed(() => actions.value.find((a) => a.label === FORM))
+/** Типы вагонов, которые едут в поезде рейса; без поезда и пока рейс не загружен — null. */
+const wagonTypes = computed(() =>
+  props.trip?.train && crew.value ? crew.value.wagons.filter((w) => w.riding).map((w) => w.wagonType) : null,
+)
 const editAction = computed(() => actions.value.find((a) => a.label === EDIT))
 
 const crew = shallowRef<TripCrew | null>(null)
@@ -167,7 +152,7 @@ async function loadCrew() {
 async function load() {
   error.value = null
   try {
-    await Promise.all([loadCrew(), loadResp(), dictManager.prepareDict('Station')])
+    await Promise.all([loadCrew(), loadResp(), dictManager.prepareDicts('Station', 'WagonType')])
   } catch (e) {
     error.value = shownError(e)
   }
@@ -275,30 +260,11 @@ onMounted(() => void loadCurrentUser())
 </script>
 
 <style scoped lang="scss">
-.trip-panel__links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.2rem;
-}
-
 .trip-panel__section {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   font-size: 0.8rem;
-}
-
-.trip-panel__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1rem;
-}
-
-.trip-panel__caption {
-  color: $zs-text-muted;
-  font-size: 0.9rem;
-  font-weight: 600;
 }
 
 // ФИО — каждое своей строкой, вторая колонка (вагон, должность) — вровень

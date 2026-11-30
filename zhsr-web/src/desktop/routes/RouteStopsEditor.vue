@@ -4,12 +4,12 @@
     <!-- заголовок и строки — одна общая сетка: колонки заголовка всегда совпадают с полями строк -->
     <div v-if="stops.length > 0" class="stops-editor__table">
       <span />
-      <span class="stops-editor__head">{{ t('Станция') }}</span>
-      <span class="stops-editor__head stops-editor__right">{{ t('Расстояние') }}</span>
-      <span class="stops-editor__head stops-editor__right q-pr-md">{{ t('В пути') }}</span>
-      <span class="stops-editor__head">{{ t('Время прибытия') }}</span>
-      <span class="stops-editor__head">{{ t('Стоянка, мин') }}</span>
-      <span class="stops-editor__head">{{ t('Время отправления') }}</span>
+      <FieldLabel class="stops-editor__head">{{ t('Станция') }}</FieldLabel>
+      <FieldLabel class="stops-editor__head stops-editor__right">{{ t('Расстояние') }}</FieldLabel>
+      <FieldLabel class="stops-editor__head stops-editor__right q-pr-md">{{ t('В пути') }}</FieldLabel>
+      <FieldLabel class="stops-editor__head">{{ t('Время прибытия') }}</FieldLabel>
+      <FieldLabel class="stops-editor__head">{{ t('Стоянка, мин') }}</FieldLabel>
+      <FieldLabel class="stops-editor__head">{{ t('Время отправления') }}</FieldLabel>
       <span />
 
       <template v-for="(stop, index) in stops" :key="index">
@@ -137,6 +137,7 @@ import { fetchNextStations, recalcStops } from '@/api/routes'
 import { t } from '@/boot/i18n'
 import type { ChoiceItem, ChoiceModel } from '@/shared/components/choice/choice'
 import CbList from '@/shared/components/choice/CbList.vue'
+import FieldLabel from '@/shared/components/form/FieldLabel.vue'
 import TextInput from '@/shared/components/form/TextInput.vue'
 import TimeInput from '@/shared/components/form/TimeInput.vue'
 import { dictManager } from '@/shared/dict/DictManager'
@@ -392,9 +393,6 @@ function remove(index: number) {
 // заголовки в две строки и в одну — по нижнему краю, вплотную к полям
 .stops-editor__head {
   align-self: end;
-  color: $zs-text-muted;
-  font-size: 0.8rem;
-  font-weight: 500;
 }
 
 .stops-editor__right {

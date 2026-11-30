@@ -11,6 +11,7 @@ import java.util.List;
  * @param id      id рейса: только этот рейс
  * @param depot   id депо: маршрут рейса идёт через станцию этого депо
  * @param route   id маршрута
+ * @param train   id поезда: рейсы этого поезда
  * @param station id станции, через которую идёт маршрут рейса
  * @param from    начало периода, включительно: рейс не закончился к этому времени (плановое отправление плюс длительность
  *                не раньше from) или ещё выполняется; ISO с часовым поясом
@@ -18,7 +19,7 @@ import java.util.List;
  * @param states  id состояния рейса (trip_status_type)
  * @param wagon   часть номера вагона: вагон в составе рейса; остальные фильтры не отменяет
  */
-public record TripFilter(Long id, Long depot, Long route, Long station,
+public record TripFilter(Long id, Long depot, Long route, Long train, Long station,
                          @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime from,
                          @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime to,
                          List<Long> states, String wagon) {

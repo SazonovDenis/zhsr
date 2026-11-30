@@ -4,7 +4,7 @@
       <!-- выбор языка — в рамке формы, справа от названия -->
       <div class="login-page__brand q-mb-sm">
         <SvgIcon name="logo" size="2.1rem" />
-        <span class="login-page__title">{{ t('Жолсерік') }}</span>
+        <span class="login-page__title">Jolserik</span>
         <LanguageSwitcher
           class="login-page__lang q-ml-auto"
           icon-size="1.3rem"

@@ -18,6 +18,7 @@
     <template v-else>
       <span class="journal-item__time">{{ hideTime ? '' : wrap(formatDateTime(change.dt)) }}</span>
       <span class="journal-item__main">
+        <span v-if="change.overdue" class="journal-item__overdue">{{ t('план просрочен') }}</span>
         <span class="journal-item__what">
           <ChangeTitle :change="change" />
         </span>
@@ -33,7 +34,6 @@
           /></span>
           {{ t('от {date}', { date: formatDateTime(change.trip.plannedDt) }) }}
         </span>
-        <span v-if="change.overdue" class="journal-item__overdue">{{ t('план просрочен') }}</span>
         <span v-if="change.comment" class="journal-item__muted">{{ change.comment }}</span>
       </span>
     </template>
@@ -63,9 +63,9 @@ import { deviationText, isWaiting } from '@/shared/trains/trainJournal'
 import SoftLink from '@/shared/components/form/SoftLink.vue'
 
 /**
- * Запись журнала поезда: время, «Прицепка вагона 12345 на 3» или «Отцепка вагона 12345» (слово вида — зелёным или
+ * Запись журнала поезда: время, у просроченного плана «план просрочен», «Прицепка вагона 12345 на 3» или «Отцепка вагона 12345» (слово вида — зелёным или
  * красным, остальное — обычным цветом), под ней отклонение от плана серым, затем где («Станция: Астана», в рейсе ниже
- * строкой — «Рейс: 655/656 от 22.12 12:45», номер — мягкой ссылкой, событие trip), просрочка, основания серым. Без
+ * строкой — «Рейс: 655/656 от 22.12 12:45», номер — мягкой ссылкой, событие trip), основания серым. Без
  * записи (change null) — строка «Текущее состояние» с текущим временем, которое идёт само. hideTime — время то же, что
  * у записи выше: не показывается. Клик выбирает запись, три точки и правая кнопка — меню действий. Справочник Station
  * готовит страница.

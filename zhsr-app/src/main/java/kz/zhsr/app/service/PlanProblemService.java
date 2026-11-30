@@ -69,7 +69,7 @@ public class PlanProblemService {
     }
 
     private List<PlanProblem> trips(OffsetDateTime to) throws Exception {
-        List<TripOption> trips = listService.tripOptions(new TripFilter(null, null, null, null, null, to,
+        List<TripOption> trips = listService.tripOptions(new TripFilter(null, null, null, null, null, null, to,
                 List.of(TripStatus.PLANNED, TripStatus.IN_PROGRESS), null), new ListSort(null, false));
         List<TripReadiness> readiness = trips.stream().map(t -> new TripReadiness(t.getId())).toList();
         refResolver.resolve(readiness);

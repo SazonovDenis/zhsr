@@ -1,6 +1,6 @@
 <template>
   <div class="cb-segment" :class="{ 'cb-segment--touch': isMobile }">
-    <span v-if="label" class="cb-segment__label q-my-none q-mr-sm q-ml-md">{{ t(label) }}</span>
+    <FieldLabel v-if="label" class="cb-segment__label q-my-none q-mr-sm q-ml-md">{{ t(label) }}</FieldLabel>
 
     <!-- варианты грузятся или не загрузились — на месте кнопок -->
     <ChoiceSourceState v-if="source && (source.loading || source.error)" :source="source" />
@@ -40,6 +40,7 @@
 
 <script setup lang="ts">
 import { t } from '@/boot/i18n'
+import FieldLabel from '@/shared/components/form/FieldLabel.vue'
 import { isMobile } from '@/shared/device'
 import type { ChoiceItem } from './choice'
 import { displayOf, isDisabled } from './choice'
@@ -96,8 +97,6 @@ const { visibleValues, hiddenValues, isSelected, onButtonClick, onMenuPick, tabS
 .cb-segment__label {
   display: flex;
   align-items: center;
-  color: $zs-text-muted;
-  font-size: 0.8rem;
   white-space: nowrap;
 }
 

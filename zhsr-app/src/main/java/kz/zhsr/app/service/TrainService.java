@@ -17,7 +17,10 @@ import kz.zhsr.app.constants.TrainWagonChangeType;
 import kz.zhsr.app.constants.TrainWagonKind;
 import kz.zhsr.app.constants.TrainWagonPlanStatus;
 import kz.zhsr.app.constants.TripStatus;
+import kz.zhsr.app.constants.WagonResponsiblePlanStatus;
+import kz.zhsr.app.constants.WagonResponsibleTripPoint;
 import kz.zhsr.app.constants.WagonStatus;
+import kz.zhsr.app.dto.wagon.ResponsibleCandidate;
 import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.dto.ref.TrainRef;
 import kz.zhsr.app.dto.ref.TripRef;
@@ -108,7 +111,8 @@ public class TrainService {
      *                        рейс, у которого стоянка на этой остановке ближе всего ко времени time; null - вне рейса
      * @param seq             прицепка: позиция первого вагона, с 1; null или больше числа вагонов - в конец
      * @param comment         основания, примечания; может быть пусто
-     * @param responsibleUsrs ответственные за вагоны - у факта в рейсе в статусе «выполняется»; пусто - не назначены
+     * @param responsibleUsrs ответственные за вагоны: у факта в рейсе в статусе «выполняется» - пусто, если не назначены;
+     *                        у плана в рейсе - выбранные заранее: пусто - «не назначен», null - не выбраны
      */
     public record ChangeBody(List<Long> wagons, boolean fact, OffsetDateTime time, Long station,
                              Long routeStation, Integer seq, String comment, List<Long> responsibleUsrs) {
@@ -627,6 +631,8 @@ public class TrainService {
                     db.insertRec("train_wagon_change", changeValues(id, wagon.getLong("id"),
                             TrainWagonChangeType.ATTACH, TrainWagonKind.PLAN, time, seq + i, place, null, me,
                             body.comment()));
+                    setPlanResponsibles(id, wagon.getLong("id"), TrainWagonChangeType.ATTACH, place, time,
+                            body.responsibleUsrs());
                 }
             }
             if (body.fact()) {
@@ -680,10 +686,11 @@ public class TrainService {
                             "change_type", TrainWagonChangeType.DETACH)) != null) {
                         throw ApiException.conflict("У вагона " + number + " уже запланирована отцепка");
                     }
-                    Place p = place.trip() == null && place.station() == 0 ? stationOf(wagon) : place;
+                    Place p = place.trip() == null && place.station() == 0 ? currentStationOf(wagon, time) : place;
                     db.insertRec("train_wagon_change", changeValues(id, wagonId, TrainWagonChangeType.DETACH,
                             TrainWagonKind.PLAN, time, null, p, null, me, body.comment()));
                     tripResponsibleService.releasePlanned(id, wagonId, time);
+                    setPlanResponsibles(id, wagonId, TrainWagonChangeType.DETACH, p, time, body.responsibleUsrs());
                 }
             }
             if (body.fact()) {
@@ -725,7 +732,7 @@ public class TrainService {
             List<Long> composition = composition(id, body.fact(), time);
             requireNewOrder(composition, order);
             Place where = place.trip() == null && place.station() == 0
-                    ? stationOf(requireWagon(composition.get(0))) : place;
+                    ? currentStationOf(requireWagon(composition.get(0)), time) : place;
             if (body.fact()) {
                 insertSeqFact(id, order, time, where, null, body.comment(), me);
                 trainJournal.applyFact(id, time);
@@ -776,7 +783,7 @@ public class TrainService {
         if (reorder) {
             return markOrder(plan, place, time, body.comment(), me);
         }
-        if (place.inProgress()) {
+        if (place.trip() != null) {
             responsibleService.check(body.responsibleUsrs(), place.station(), place.trip().getLong("id"));
         }
         DbRec wagon = db.loadRec("wagon", plan.getLong("wagon"));
@@ -851,6 +858,9 @@ public class TrainService {
         long wagonId = wagon.getLong("id");
         boolean attach = change.getInt("change_type") == TrainWagonChangeType.ATTACH;
         try {
+            // выбор ответственных прежнего места снимается; новый записывается после изменения плана
+            switchPlanResponsibles(change, old, WagonResponsiblePlanStatus.WAITING,
+                    WagonResponsiblePlanStatus.CANCELLED);
             // проверки - по ожидаемому составу без исправляемого плана: он на время проверок отменён
             journalStore.update(code, Map.of("id", changeId, "plan_status", TrainWagonPlanStatus.CANCELLED));
             trainJournal.rebuildPlan(train);
@@ -870,7 +880,7 @@ public class TrainService {
                             + " в поезде по плану уже нет");
                 }
                 if (place.trip() == null && place.station() == 0) {
-                    where = stationOf(wagon);
+                    where = currentStationOf(wagon, time);
                 }
             }
             Map<String, Object> values = new HashMap<>();
@@ -886,6 +896,7 @@ public class TrainService {
             if (!attach) {
                 tripResponsibleService.releasePlanned(train, wagonId, time);
             }
+            setPlanResponsibles(train, wagonId, change.getInt("change_type"), where, time, body.responsibleUsrs());
             trainJournal.rebuildPlan(train);
             requireConsistent(train, wagon, change.getInt("change_type"), time);
         } catch (ApiException e) {
@@ -916,6 +927,8 @@ public class TrainService {
             throw ApiException.forbidden("План отменяет планировщик вагонов или начальник поезда рейса");
         }
         try {
+            switchPlanResponsibles(plan, place, WagonResponsiblePlanStatus.WAITING,
+                    WagonResponsiblePlanStatus.CANCELLED);
             journalStore.update(code, Map.of("id", changeId, "plan_status", TrainWagonPlanStatus.CANCELLED));
             trainJournal.rebuildPlan(train);
             if (TrainJournalStore.isType(plan, TrainWagonChangeType.ATTACH)) {
@@ -1060,10 +1073,15 @@ public class TrainService {
             db.deleteRec("train_wagon_change", changeId);
             if (opened != null) {
                 wagonJournal.undo(opened);
+            } else if (change.get("wagon_responsible") != null || change.get("closed_wagon_responsible") != null) {
+                // отцепка на станции отправления меняла только ответственных
+                wagonJournal.unassign(wagon, new WagonJournal.Responsibles(change.getLong("wagon_responsible"),
+                        change.getLong("closed_wagon_responsible")));
             }
             Long plan = change.getLong("plan");
             if (plan != null) {
                 db.updateRec("train_wagon_change", Map.of("id", plan, "plan_status", TrainWagonPlanStatus.WAITING));
+                switchPlanResponsibles(plan, WagonResponsiblePlanStatus.DONE, WagonResponsiblePlanStatus.WAITING);
             }
             trainJournal.applyFact(train, dt);
             trainJournal.rebuildPlan(train);
@@ -1118,7 +1136,7 @@ public class TrainService {
             List<Long> composition = composition(train, false, time);
             requireNewOrder(composition, order);
             Place where = place.trip() == null && place.station() == 0
-                    ? stationOf(requireWagon(composition.get(0))) : place;
+                    ? currentStationOf(requireWagon(composition.get(0)), time) : place;
             Map<String, Object> values = new HashMap<>();
             values.put("id", id);
             values.put("plan_status", TrainWagonPlanStatus.WAITING);
@@ -1264,6 +1282,7 @@ public class TrainService {
                 requireDetachStation(wagon, place, time);
             }
         }
+        boolean marked = plan != null;
         // факт без плана отрабатывает ожидающий план того же вида у вагона - того же рейса или уже наступивший (не
         // позже факта): план не остаётся просроченным; будущий план другого рейса или вне рейса остаётся ожидающим
         if (plan == null) {
@@ -1276,6 +1295,13 @@ public class TrainService {
                 plan = waiting.getLong("id");
                 db.updateRec("train_wagon_change", Map.of("id", plan, "plan_status", TrainWagonPlanStatus.DONE));
             }
+        }
+        // до отправления отметка отцепки на станции отправления назначает вагону выбранных; читается до отработки выбора
+        List<Long> afterDetach = plan != null && !attach && !place.inProgress()
+                ? departureDetachResponsibles(plan, marked ? responsibles : null) : null;
+        // выбор ответственных плана отработан - до изменения журналов вагона: отцепка отменяет ожидающий план на прибытие
+        if (plan != null) {
+            switchPlanResponsibles(plan, WagonResponsiblePlanStatus.WAITING, WagonResponsiblePlanStatus.DONE);
         }
         Map<String, Object> values = changeValues(train, wagonId, type, TrainWagonKind.FACT, time, seq, place, plan, me,
                 comment);
@@ -1293,6 +1319,13 @@ public class TrainService {
                 putOpened(values, wagonJournal.move(wagonId, time, LocationType.STATION, place.station(), null,
                         WagonStatus.IN_IDLE, responsibles));
             }
+        }
+        if (afterDetach != null
+                && !WagonJournal.sameUsrs(afterDetach, wagonJournal.currentUsrs(List.of(wagonId)).get(wagonId))) {
+            Long planTrip = db.loadRec("train_wagon_change", plan).getLong("trip");
+            WagonJournal.Responsibles changed = wagonJournal.assign(wagonId, time, afterDetach, planTrip, null);
+            values.put("wagon_responsible", changed.opened());
+            values.put("closed_wagon_responsible", changed.closed());
         }
         db.insertRec("train_wagon_change", values);
         if (!attach) {
@@ -1448,15 +1481,45 @@ public class TrainService {
                 stops.size(), stopTime);
     }
 
-    /** Место отцепки или смены порядка вне рейса: станция расположения вагона. */
-    private Place stationOf(DbRec wagon) throws Exception {
+    /**
+     * Место планового изменения состава вне рейса без выбранной станции: станция, где вагон сейчас.
+     *
+     * @param time плановое время изменения
+     */
+    private Place currentStationOf(DbRec wagon, OffsetDateTime time) throws Exception {
         DbRec rec = db.loadSqlRec(stationSql(), Map.of("wagon", wagon.getLong("id")));
         Long station = rec == null ? null : rec.getLong("station");
         if (station == null) {
-            throw ApiException.conflict("Вагон " + wagon.getString("number")
-                    + " в рейсе: изменение состава оформляется в рейсе");
+            throw ApiException.conflict("Вагон " + wagon.getString("number") + " сейчас в "
+                    + tripStayText(wagon.getLong("id"), OffsetDateTime.now())
+                    + ". Для изменения состава вне рейса на " + format(time)
+                    + " станция берётся по текущему расположению вагона, а у вагона в рейсе станции нет: "
+                    + "выберите остановку маршрута рейса");
         }
         return new Place(null, false, null, station, -1, 0, null);
+    }
+
+    /**
+     * Рейс, в котором вагон был на время по журналу расположения, и период пребывания вагона в этом рейсе - для
+     * сообщения об отказе. Записи на это время нет - берётся текущая запись журнала.
+     */
+    private String tripStayText(long wagon, OffsetDateTime time) throws Exception {
+        List<DbRec> journal = db.loadList("wagon_location", Map.of("wagon", wagon));
+        DbRec stay = journal.stream()
+                .filter(r -> !r.getDateTimeTZ("dbeg").isAfter(time)
+                        && (r.getDateTimeTZ("dend") == null || r.getDateTimeTZ("dend").isAfter(time)))
+                .findFirst()
+                .or(() -> journal.stream().filter(r -> r.getDateTimeTZ("dend") == null).findFirst())
+                .orElse(null);
+        Long tripId = stay == null ? null : stay.getLong("trip");
+        if (tripId == null) {
+            return "рейсе";
+        }
+        TripRef trip = new TripRef(tripId);
+        refResolver.resolve(List.of(trip));
+        OffsetDateTime end = stay.getDateTimeTZ("dend");
+        return "рейсе " + trip.getTrainNumber() + " " + trip.getName() + " (с " + format(stay.getDateTimeTZ("dbeg"))
+                + (end == null ? ", рейс для вагона не закончен)" : " по " + format(end) + ")");
     }
 
     private static String stationSql() {
@@ -1520,14 +1583,20 @@ public class TrainService {
         return rec == null ? null : rec.getLong("station");
     }
 
-    /** Место вне рейса - станция, на которой вагон был на время. */
+    /** Место отцепки вне рейса - станция, на которой вагон был на время отцепки. */
     private Place stationOf(DbRec wagon, OffsetDateTime time) throws Exception {
         Long station = stationAt(wagon.getLong("id"), time);
         if (station == null) {
-            throw ApiException.conflict("Вагон " + wagon.getString("number")
-                    + " в рейсе: изменение состава оформляется в рейсе");
+            throw detachOnTrip(wagon, time);
         }
         return new Place(null, false, null, station, -1, 0, null);
+    }
+
+    /** Отказ в отцепке вне рейса: на время отцепки вагон был в рейсе. */
+    private ApiException detachOnTrip(DbRec wagon, OffsetDateTime time) throws Exception {
+        return ApiException.conflict("Вагон " + wagon.getString("number") + ": отцепка вне рейса на " + format(time)
+                + " невозможна - в это время вагон был в " + tripStayText(wagon.getLong("id"), time)
+                + ". Укажите время, когда вагон не был в рейсе, или оформите отцепку в этом рейсе");
     }
 
     /**
@@ -1536,8 +1605,11 @@ public class TrainService {
      */
     private void requireDetachStation(DbRec wagon, Place place, OffsetDateTime time) throws Exception {
         Long station = stationAt(wagon.getLong("id"), time);
-        if (station == null || station != place.station()) {
-            String where = station == null ? "в рейсе" : "на станции " + db.loadRec("station", station).getString("name");
+        if (station == null) {
+            throw detachOnTrip(wagon, time);
+        }
+        if (station != place.station()) {
+            String where = "на станции " + db.loadRec("station", station).getString("name");
             throw ApiException.conflict("Вагон " + wagon.getString("number") + " на " + format(time) + " " + where
                     + ": отцепить его можно только там, где он был");
         }
@@ -1852,9 +1924,148 @@ public class TrainService {
                     && c.getPlanStatus() == TrainWagonPlanStatus.CANCELLED;
             // вернуть можно только план с плановым временем в будущем
             c.setCanRestore(cancelled && c.getDt().isAfter(now) && canCancelPlan(me, place));
+            if (waiting && holdsResponsibles(rec, place)) {
+                List<Long> chosen = wagonJournal.waitingPlanUsrs(rec.getLong("wagon"), trip,
+                        responsiblePoint(rec.getInt("change_type")));
+                if (chosen != null) {
+                    c.setResponsibleChosen(true);
+                    c.setResponsibleUsrs(chosen.stream().map(UserRef::new).toList());
+                }
+            }
         }
         refResolver.resolve(res);
         return res;
+    }
+
+    // --- ответственные, выбранные заранее у плана в рейсе
+    //
+    // Хранятся планом ответственных вагона (wagon_responsible, слой "план") на рейс плана: у прицепки - на стадию
+    // "отправление", у отцепки - на стадию "прибытие" (с поездом вагон не доедет, и отметка прибытия этот план не
+    // обрабатывает). Нет плана - не выбирали, план без сотрудников - "ответственный не назначен". У прицепки на станции
+    // отправления это обычный план на рейс: его отрабатывает отметка отправления. У прицепки в пути вагона на
+    // отправлении в поезде нет, и отметка отправления этот план не трогает.
+
+    /** Стадия рейса, на которую записан выбор у плана вида changeType. */
+    private static int responsiblePoint(int changeType) {
+        return changeType == TrainWagonChangeType.ATTACH ? WagonResponsibleTripPoint.DEPARTURE
+                : WagonResponsibleTripPoint.ARRIVAL;
+    }
+
+    /** Остановка routeStation - станция отправления рейса: первая остановка маршрута. */
+    private boolean isDepartureStop(DbRec trip, Long routeStation) throws Exception {
+        return db.loadList("route_station", Map.of("route", trip.getLong("route"), "have_stop", true)).stream()
+                .min(Comparator.comparingInt(r -> r.getInt("seq")))
+                .map(r -> r.getLong("id").equals(routeStation))
+                .orElse(true);
+    }
+
+    /**
+     * Принадлежит ли выбору плана план ответственных своей стадии: на станции отправления - у рейса в статусе "план"; у
+     * прицепки в пути - если вагона нет в поезде на отправлении (иначе на стадии "отправление" - его план на рейс).
+     */
+    private boolean holdsResponsibles(long train, long wagon, int changeType, Place place) throws Exception {
+        if (place.trip() == null) {
+            return false;
+        }
+        boolean planned = place.trip().getLong("trip_status_type") == TripStatus.PLANNED;
+        if (isDepartureStop(place.trip(), place.routeStation())) {
+            return planned;
+        }
+        return changeType != TrainWagonChangeType.ATTACH || !planned
+                || trainJournal.at(train, TrainWagonKind.PLAN, place.trip().getDateTimeTZ("planned_dt")).stream()
+                .noneMatch(r -> r.getLong("wagon") == wagon);
+    }
+
+    /** То же по записи плана прицепки или отцепки (train_wagon_change). */
+    private boolean holdsResponsibles(DbRec change, Place place) throws Exception {
+        return !TrainJournalStore.isSeq(change) && holdsResponsibles(change.getLong("train"),
+                change.getLong("wagon"), change.getInt("change_type"), place);
+    }
+
+    /**
+     * Записать выбранных заранее ответственных плана в рейсе; у плана вне рейса прицепка и отцепка ответственных не
+     * меняют.
+     *
+     * @param time плановое время прицепки или отцепки
+     * @param usrs ответственные; пусто - "не назначен", null - не выбраны
+     * @throws ApiException 400 - сотрудника нельзя назначить; 409 - у прицепки в пути вагон на отправлении уже в поезде
+     */
+    private void setPlanResponsibles(long train, long wagon, int changeType, Place place, OffsetDateTime time,
+                                     List<Long> usrs) throws Exception {
+        if (place.trip() == null) {
+            return;
+        }
+        boolean departure = isDepartureStop(place.trip(), place.routeStation());
+        if (!holdsResponsibles(train, wagon, changeType, place)) {
+            if (usrs != null && !departure) {
+                throw ApiException.conflict("Вагон на отправлении рейса уже в поезде: ответственных для прицепки в пути "
+                        + "выбирают при отметке выполнения");
+            }
+            return;
+        }
+        long trip = place.trip().getLong("id");
+        if (usrs == null) {
+            wagonJournal.cancelPlan(wagon, trip, responsiblePoint(changeType));
+            return;
+        }
+        if (departure && changeType == TrainWagonChangeType.ATTACH) {
+            requireCrew(usrs, trip);
+        } else {
+            responsibleService.check(usrs, place.station(), trip);
+        }
+        wagonJournal.setPlan(wagon, trip, responsiblePoint(changeType), time, usrs);
+    }
+
+    /** На рейс ответственных выбирают только из бригады рейса. */
+    private void requireCrew(List<Long> usrs, long trip) throws Exception {
+        Set<Long> crew = responsibleService.candidates(null, trip, List.of()).stream()
+                .filter(c -> c.getCrewDutyType() != null)
+                .map(ResponsibleCandidate::getId)
+                .collect(Collectors.toSet());
+        if (!crew.containsAll(usrs)) {
+            throw ApiException.badRequest("На рейс ответственных выбирают из бригады рейса");
+        }
+    }
+
+    /**
+     * Кто станет ответственным за вагон при отцепке на станции отправления до отправления: выбранные при отметке, а без
+     * них - выбранные в плане; не выбирали или план plan другой - null: ответственные не меняются.
+     *
+     * @param plan  запись плана (train_wagon_change.id)
+     * @param marked выбранные при отметке; null - не выбраны
+     */
+    private List<Long> departureDetachResponsibles(long plan, List<Long> marked) throws Exception {
+        DbRec change = db.loadRec("train_wagon_change", plan);
+        if (change.get("trip") == null || change.getInt("change_type") != TrainWagonChangeType.DETACH) {
+            return null;
+        }
+        long trip = change.getLong("trip");
+        DbRec t = db.loadSqlRec(TrainSql.trip(), Map.of("id", trip));
+        if (!isDepartureStop(t, change.getLong("route_station"))) {
+            return null;
+        }
+        return marked != null ? marked
+                : wagonJournal.waitingPlanUsrs(change.getLong("wagon"), trip, WagonResponsibleTripPoint.ARRIVAL);
+    }
+
+    /** То же по id записи плана прицепки или отцепки (train_wagon_change). */
+    private void switchPlanResponsibles(long plan, int status, int newStatus) throws Exception {
+        DbRec change = db.loadRec("train_wagon_change", plan);
+        // у прицепки на станции отправления это план на рейс: его отрабатывает отметка отправления
+        if (change.get("trip") != null && !(change.getInt("change_type") == TrainWagonChangeType.ATTACH
+                && isDepartureStop(db.loadSqlRec(TrainSql.trip(), Map.of("id", change.getLong("trip"))),
+                change.getLong("route_station")))) {
+            switchPlanResponsibles(change, placeOf(change.getLong("trip"), change.getLong("route_station"),
+                    new HashMap<>()), status, newStatus);
+        }
+    }
+
+    /** Перевести выбор плана change из статуса status в newStatus (WagonResponsiblePlanStatus); выбора нет - ничего. */
+    private void switchPlanResponsibles(DbRec change, Place place, int status, int newStatus) throws Exception {
+        if (holdsResponsibles(change, place)) {
+            wagonJournal.switchPlan(change.getLong("wagon"), place.trip().getLong("id"),
+                    responsiblePoint(change.getInt("change_type")), status, newStatus);
+        }
     }
 
     /** Ключ записи журнала в картах: id двух таблиц независимы. */

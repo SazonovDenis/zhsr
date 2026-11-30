@@ -943,7 +943,8 @@ public class TripService {
     }
 
     private TripRow row(long id) throws Exception {
-        return listService.trips(new TripFilter(id, null, null, null, null, null, null, null), new ListSort(null, false)).get(0);
+        TripFilter filter = new TripFilter(id, null, null, null, null, null, null, null, null);
+        return listService.trips(filter, new ListSort(null, false)).get(0);
     }
 
     private void requirePlanner() {
@@ -970,7 +971,7 @@ public class TripService {
      */
     private void requireVisible(long id) throws Exception {
         Visibility.Access access = visibility.access(currentUserService.get(), null);
-        SqlQuery q = ListSql.trips(new TripFilter(id, null, null, null, null, null, null, null), access,
+        SqlQuery q = ListSql.trips(new TripFilter(id, null, null, null, null, null, null, null, null), access,
                 new ListSort(null, false));
         if (db.loadSql(q.sql(), q.params()).isEmpty()) {
             throw ApiException.notFound("Рейс не найден");

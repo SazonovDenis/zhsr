@@ -1,6 +1,6 @@
 <template>
   <div class="cell-trip-readiness">
-    <ReadinessChip v-for="item in items" :key="item.key" :ok="item.ok" :title="item.title">
+    <ReadinessChip v-for="item in items" :key="item.key" :level="item.level" :title="item.title">
       {{ item.text }}
     </ReadinessChip>
   </div>
@@ -13,14 +13,16 @@ import type { TripRow } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import ReadinessChip from '@/shared/components/ReadinessChip.vue'
 import type { CellProps } from '@/shared/components/table/types'
+import { ReadinessLevel } from '@/shared/constants/ReadinessLevel'
 import { TripStatus } from '@/shared/constants/systemDicts'
 import { WagonProblemType } from '@/shared/constants/WagonProblemType'
 import { formatWagons } from '@/shared/format'
 import { wagonProblemText } from '@/shared/trains/wagonProblemText'
 
 /**
- * Готовность рейса к отправлению: пункты цветными чипами — выполнен (зелёный) или не выполнен (красный, с причиной и
- * числом вагонов); разное состояние — разными плашками (например, «Нет ПЭМ» и «Назначен ЛНП»), одинаковое — одной.
+ * Готовность рейса к отправлению: пункты цветными чипами трёх уровней (ReadinessLevel) — выполнен (зелёный), проблема
+ * (жёлтый) или неустранимая проблема (красный: не назначен поезд, в нём нет вагонов, вагон на другой станции, нет ЛНП,
+ * ПЭМ или ни одного проводника), невыполненный — с причиной и числом вагонов; разное состояние — разными плашками (например, «Нет ПЭМ» и «Назначен ЛНП»), одинаковое — одной.
  * Данные пунктов присылает сервер (TripReadiness) у рейсов в статусе «План» и «Выполняется», тексты строит ячейка: у
  * выполняющегося рейса пункта о том, где вагоны, нет, из неготовностей вагонов — только занятость в другом поезде. У
  * рейсов в других статусах ячейка пустая. Справочники Station, Depot, Yard и LocationKind готовит владелец таблицы.
@@ -35,7 +37,8 @@ const PROBLEM_CHIPS = [
 
 interface Item {
   key: string
-  ok: boolean
+  /** константы ReadinessLevel */
+  level: number
   text: string
   /** подсказка плашки: неготовности вагонов построчно */
   title?: string | undefined
@@ -46,48 +49,56 @@ const items = computed<Item[]>(() => {
   if (!r) return []
   const inTrip = props.row.tripStatusType === TripStatus.IN_PROGRESS
   const res: Item[] = []
-  const add = (key: string, ok: boolean, text: string, title?: string) => res.push({ key, ok, text, title })
+  const add = (key: string, level: number, text: string, title?: string) => res.push({ key, level, text, title })
+  const { OK, PROBLEM, CRITICAL } = ReadinessLevel
 
   // поезд и планы до отправления: не назначенный поезд — красной плашкой, назначенный — без плашки; не выполненные и
   // выполненные планы — своими плашками
-  if (!r.train) add('train', false, t('Поезд не назначен'))
+  if (!r.train) add('train', CRITICAL, t('Поезд не назначен'))
   else {
     if (r.pending.length)
-      add('pending', false, t('Не выполнены планы: {wagons}', { wagons: formatWagons(r.pending.length) }))
-    if (r.done.length) add('done', true, t('Выполнены планы: {wagons}', { wagons: formatWagons(r.done.length) }))
+      add('pending', PROBLEM, t('Не выполнены планы: {wagons}', { wagons: formatWagons(r.pending.length) }))
+    if (r.done.length) add('done', OK, t('Выполнены планы: {wagons}', { wagons: formatWagons(r.done.length) }))
   }
 
-  if (!inTrip && r.riding === 0) add('wagons', false, t('В поезде нет вагонов'))
+  if (!inTrip && r.riding === 0) add('wagons', CRITICAL, t('В поезде нет вагонов'))
   // неготовность вагонов тремя видами: плашка с числом вагонов, подробности — в подсказке
   for (const [type, label] of PROBLEM_CHIPS) {
     const list = r.problems.filter((p) => p.wagonProblemType === type)
     if (!list.length) continue
     const count = new Set(list.map((p) => p.wagon.id)).size
-    add(`problem${type}`, false, t(label, { wagons: formatWagons(count) }), list.map(wagonProblemText).join('\n'))
+    // уровень неготовности одного вида одинаков — задаёт сервер
+    add(
+      `problem${type}`,
+      list[0]!.readinessLevel,
+      t(label, { wagons: formatWagons(count) }),
+      list.map(wagonProblemText).join('\n'),
+    )
   }
   // расположение проверяется только до отправления
-  if (!inTrip && r.riding > 0 && !r.problems.length) add('wagons', true, t('Вагоны на станции'))
+  if (!inTrip && r.riding > 0 && !r.problems.length) add('wagons', OK, t('Вагоны на станции'))
 
   // ПЭМ и ЛНП: одинаковое состояние — одной плашкой, разное — двумя плашками своего цвета
-  if (r.pem && r.lnp) add('chief', true, t('Назначены ПЭМ и ЛНП'))
-  else if (!r.pem && !r.lnp) add('chief', false, t('Нет ПЭМ и ЛНП'))
+  if (r.pem && r.lnp) add('chief', OK, t('Назначены ПЭМ и ЛНП'))
+  else if (!r.pem && !r.lnp) add('chief', CRITICAL, t('Нет ПЭМ и ЛНП'))
   else {
-    add('pem', r.pem, r.pem ? t('Назначен ПЭМ') : t('Нет ПЭМ'))
-    add('lnp', r.lnp, r.lnp ? t('Назначен ЛНП') : t('Нет ЛНП'))
+    add('pem', r.pem ? OK : CRITICAL, r.pem ? t('Назначен ПЭМ') : t('Нет ПЭМ'))
+    add('lnp', r.lnp ? OK : CRITICAL, r.lnp ? t('Назначен ЛНП') : t('Нет ЛНП'))
   }
 
-  // без вагонов проводников не за кем закрепить: норма не выполнена
-  if (r.riding === 0) add('norm', false, t('Проводники не назначены'))
+  // нет ни одного проводника — неустранимая проблема; без вагонов их не за кем закрепить: норма не выполнена
+  if (!r.conductors) add('norm', CRITICAL, t('Проводники не назначены'))
+  else if (r.riding === 0) add('norm', PROBLEM, t('Проводники не назначены'))
   else if (r.normNotOk.length)
-    add('norm', false, t('Проводники не по норме: {wagons}', { wagons: formatWagons(r.normNotOk.length) }))
-  else add('norm', true, t('Проводники по норме'))
+    add('norm', PROBLEM, t('Проводники не по норме: {wagons}', { wagons: formatWagons(r.normNotOk.length) }))
+  else add('norm', OK, t('Проводники по норме'))
 
   // экипировка: вагоны без описей и недостача по последним описям едущих вагонов; без вагонов пункта нет
   if (r.riding > 0) {
     if (r.equipNoList.length)
-      add('equipNoList', false, t('Опись не проводилась: {wagons}', { wagons: formatWagons(r.equipNoList.length) }))
-    if (r.equipShortage) add('equip', false, t('Недостача по {n} позициям', r.equipShortage))
-    else if (!r.equipNoList.length) add('equip', true, t('Вагон экипирован'))
+      add('equipNoList', PROBLEM, t('Опись не проводилась: {wagons}', { wagons: formatWagons(r.equipNoList.length) }))
+    if (r.equipShortage) add('equip', PROBLEM, t('Недостача по {n} позициям', r.equipShortage))
+    else if (!r.equipNoList.length) add('equip', OK, t('Вагон экипирован'))
   }
   return res
 })

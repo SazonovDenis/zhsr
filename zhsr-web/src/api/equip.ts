@@ -184,8 +184,9 @@ export interface EquipListShortage {
 }
 
 /** Последние описи вагонов по шаблонам с недостачей; вагона без описей в ответе нет. */
-export async function fetchEquipShortages(wagons: number[]): Promise<EquipListShortage[]> {
-  const params = { wagons: wagons.join(',') }
+export async function fetchEquipShortages(wagons: number[], at: string | null = null): Promise<EquipListShortage[]> {
+  // at — только описи, завершённые не позже этого момента
+  const params = { wagons: wagons.join(','), at }
   return (await http.get<EquipListShortage[]>('/equip-lists/shortages', { params })).data
 }
 

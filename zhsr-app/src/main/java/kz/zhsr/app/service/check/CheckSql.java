@@ -4,10 +4,7 @@ import kz.zhsr.app.dto.check.CheckListFilter;
 import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.service.SqlQuery;
 import kz.zhsr.app.service.SqlWhere;
-import kz.zhsr.app.service.TripWagonSql;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -45,16 +42,9 @@ final class CheckSql {
 
     /**
      * Проверки по фильтру (Ф-ЧЕК-04); по умолчанию сначала новые.
-     *
-     * @param me      сотрудник
-     * @param seesAll сотрудник видит все проверки; false - по scope
-     * @param scope   что видно, кроме своих (CheckRights.scope)
      */
-    static SqlQuery list(CheckListFilter filter, long me, boolean seesAll, CheckRights.ListScope scope, ListSort sort) {
+    static SqlQuery list(CheckListFilter filter, ListSort sort) {
         SqlWhere where = new SqlWhere();
-        if (!seesAll) {
-            visible(where, me, scope);
-        }
         if (filter.template() != null) {
             where.add("check_list.check_list_template = :template", "template", filter.template());
         }
@@ -71,37 +61,6 @@ final class CheckSql {
             where.add("check_list.created_dt < :toNext", "toNext", filter.to().plusDays(1));
         }
         return where.query(SELECT, sort.orderBy(SORT, "check_list.created_dt desc, check_list.id desc"));
-    }
-
-    /**
-     * Условие видимости строки check_list сотруднику, который видит не все (CheckRights.seesAll): проведена им самим, по его
-     * вагону или по вагону и рейсу его рейса (CheckRights.scope).
-     */
-    static void visible(SqlWhere where, long me, CheckRights.ListScope scope) {
-        List<String> any = new ArrayList<>();
-        any.add("check_list.created_by_usr = :me");
-        where.param("me", me);
-        if (!scope.wagons().isEmpty()) {
-            any.add("check_list.wagon = any(:myWagons)");
-            where.param("myWagons", scope.wagons());
-        }
-        if (scope.trip() != null) {
-            any.add("check_list.wagon in " + TripWagonSql.wagonsOf("myTrip"));
-            any.add("check_list.trip = :myTrip");
-            where.param("myTrip", scope.trip());
-            TripWagonSql.PARAMS.forEach(where::param);
-        }
-        where.add("(" + String.join(" or ", any) + ")");
-    }
-
-    /**
-     * Видна ли check_list сотруднику (как в списке). Параметры - в запросе.
-     */
-    static SqlQuery visibleOne(long id, long me, CheckRights.ListScope scope) {
-        SqlWhere where = new SqlWhere();
-        where.add("check_list.id = :id", "id", id);
-        visible(where, me, scope);
-        return where.query("select check_list.id from check_list\n", "");
     }
 
     /**

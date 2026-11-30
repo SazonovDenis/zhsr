@@ -92,6 +92,11 @@ export function compositionAfter(card: TrainCard, c: TrainChange): MomentWagon[]
   return compose(card, c, true)
 }
 
+/** Состав перед записью журнала c — с записями того же момента выше неё, как {@link compositionAfter}. */
+export function compositionBefore(card: TrainCard, c: TrainChange): MomentWagon[] {
+  return compose(card, c, false)
+}
+
 /** Вагоны, у которых смена порядка c меняет позицию, — id. */
 export function movedBySeq(card: TrainCard, c: TrainChange): Set<number> {
   const before = compose(card, c, false).map((m) => m.wagon.wagon)

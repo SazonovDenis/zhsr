@@ -184,7 +184,11 @@ import { displayOf, effectiveOf, isDisabled, labelOf, modelIds, modelOf, nextEna
  *
  * disabled: поле недоступно — показано бледным, список не открывается.
  *
- * noClear (single): крестика сброса в поле нет — значение только выбирают другое, не стирают крестиком.
+ * noClear (single): крестика сброса в поле нет — значение только выбирают другое, не стирают.
+ *
+ * Delete и Backspace при закрытом списке и при открытом с пустым поиском, а в single при закрытом списке также
+ * вырезание и удаление мышью: поле пустеет и открывается список. Выбор при этом очищается, как крестиком; с noClear
+ * значение остаётся, пока не выбрано другое. С набранным текстом поиска они правят этот текст.
  *
  * focus() — поставить фокус в поле ввода, например после выбора, от которого зависят варианты.
  *
@@ -453,6 +457,12 @@ function onSingleInput(e: Event) {
     return
   }
   const event = e as InputEvent
+  // вырезание и удаление мышью идут мимо клавиш, а действуют так же
+  if (event.inputType?.startsWith('delete')) {
+    clearByKey()
+    openDropdown()
+    return
+  }
   openDropdown()
   query.value = event.inputType === 'insertText' && event.data ? event.data : text
 }
@@ -643,11 +653,25 @@ function clearAll() {
 
 // --- клавиатура ---
 
+/** Очистка выбора удалением текста; без noClear и только если есть что снимать. */
+function clearByKey() {
+  if (!props.noClear && !props.disabled && selected.value.some((s) => !isDisabled(s))) clearAll()
+}
+
 function onKeydown(e: KeyboardEvent) {
   const items = filtered.value
   const stop = () => {
     e.preventDefault()
     e.stopPropagation()
+  }
+
+  // при открытом списке с набранным текстом клавиши правят этот текст
+  if ((e.key === 'Delete' || e.key === 'Backspace') && !(isOpen.value && query.value)) {
+    stop()
+    // автоповтор не очищает: зажатой клавишей стирают текст поиска, и выбор при этом должен остаться
+    if (!e.repeat) clearByKey()
+    if (!isOpen.value) openDropdown()
+    return
   }
 
   if (!isOpen.value) {

@@ -266,6 +266,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                     .toList());
             rec.put("lnp", members.values().stream().anyMatch(m -> m.getCrewDutyType() == CrewDuty.LNP));
             rec.put("pem", members.values().stream().anyMatch(m -> m.getCrewDutyType() == CrewDuty.PEM));
+            rec.put("conductors", members.values().stream().anyMatch(m -> m.getCrewDutyType() == CrewDuty.CONDUCTOR));
             // позиции с недостачей: по каждому шаблону - в последней описи каждого едущего вагона
             Set<Long> shortItems = new HashSet<>();
             for (Long wagon : ridingIds) {
@@ -291,6 +292,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
         ref.setProblems((List<WagonProblem>) rec.get("problems"));
         ref.setLnp(rec.getBoolean("lnp"));
         ref.setPem(rec.getBoolean("pem"));
+        ref.setConductors(rec.getBoolean("conductors"));
         ref.setEquipNoList((List<String>) rec.get("equip_no_list"));
         ref.setEquipShortage(rec.getInt("equip_shortage"));
         ref.setNormNotOk((List<String>) rec.get("norm_not_ok"));

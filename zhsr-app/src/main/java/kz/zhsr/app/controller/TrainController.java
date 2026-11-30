@@ -4,10 +4,12 @@ import kz.zhsr.app.dto.analytics.GeoChart;
 import kz.zhsr.app.dto.train.PlanProblem;
 import kz.zhsr.app.dto.train.TrainCard;
 import kz.zhsr.app.dto.train.TrainFilter;
+import kz.zhsr.app.dto.train.TrainMoment;
 import kz.zhsr.app.dto.train.TrainOption;
 import kz.zhsr.app.dto.train.TrainRow;
 import kz.zhsr.app.dto.train.WagonBusy;
 import kz.zhsr.app.service.PlanProblemService;
+import kz.zhsr.app.service.TrainMomentService;
 import kz.zhsr.app.service.TrainService;
 import kz.zhsr.app.service.analytics.GeoService;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -34,7 +36,11 @@ public class TrainController {
 
     private final GeoService geoService;
 
-    public TrainController(TrainService trainService, PlanProblemService planProblemService, GeoService geoService) {
+    private final TrainMomentService trainMomentService;
+
+    public TrainController(TrainService trainService, PlanProblemService planProblemService, GeoService geoService,
+                           TrainMomentService trainMomentService) {
+        this.trainMomentService = trainMomentService;
         this.geoService = geoService;
         this.trainService = trainService;
         this.planProblemService = planProblemService;
@@ -81,6 +87,15 @@ public class TrainController {
     @GetMapping("/trains/{id}")
     public TrainCard card(@PathVariable long id) throws Exception {
         return trainService.card(id);
+    }
+
+    /** Расположение, состояние и ответственные вагонов состава на момент. */
+    @GetMapping("/trains/{id}/moment")
+    public TrainMoment moment(@PathVariable long id,
+                              @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime at,
+                              @RequestParam boolean plan, @RequestParam List<Long> wagons,
+                              @RequestParam(required = false) Long trip) throws Exception {
+        return trainMomentService.moment(id, at, plan, wagons, trip);
     }
 
     /** Данные карты поезда. */

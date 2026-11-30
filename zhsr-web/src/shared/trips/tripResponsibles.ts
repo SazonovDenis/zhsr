@@ -1,7 +1,7 @@
 import type { TripResponsibles, WagonUsrs } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import { CrewDuty } from '@/shared/constants/systemDicts'
-import { conductorWagonsError } from '@/shared/trips/crewNorm'
+import { conductorWagonsError, conductorWagonsProblems, problemsText } from '@/shared/trips/crewNorm'
 import { userName } from '@/shared/user'
 
 /** Черновик ответственных: вагон (wagon.id) — id сотрудников. */
@@ -36,7 +36,12 @@ export function draftConductorError(data: TripResponsibles, draft: ResponsiblesD
   return isConductor(data, usr) ? conductorWagonsError(draftPositions(data, draft, usr)) : ''
 }
 
-/** Предупреждение кандидату на вагон wagon: что будет нарушено, если назначить его на этот вагон; ничего — пусто. */
+/**
+ * Предупреждение сотруднику в выборе на вагон wagon; нарушений нет — пусто. Уже выбран на этот вагон — что нарушено,
+ * не выбран — что будет нарушено, если его выбрать. У выбранного после каждого
+ * нарушения в скобках — номера его вагонов без этого: у несоседних — тех, что не идут подряд с этим, у «больше двух» —
+ * всех.
+ */
 export function candidateWagonWarning(
   data: TripResponsibles,
   draft: ResponsiblesDraft,
@@ -45,8 +50,22 @@ export function candidateWagonWarning(
 ): string {
   if (!isConductor(data, usr)) return ''
   const positions = data.wagons.flatMap((w, i) => (w.wagon.id === wagon || draft[w.wagon.id]?.includes(usr) ? [i] : []))
-  if (!conductorWagonsError(positions)) return ''
-  return positions.length > 2 ? t('с этим вагоном — больше двух вагонов') : t('с этим вагоном — несоседние вагоны')
+  if (draft[wagon]?.includes(usr)) {
+    const at = data.wagons.findIndex((w) => w.wagon.id === wagon)
+    const numbers = (list: number[]) => list.map((i) => data.wagons[i]!.wagon.number)
+    // подряд с этим вагоном: все позиции между ними — тоже вагоны сотрудника
+    const inRow = (i: number) =>
+      positions.filter((p) => p >= Math.min(i, at) && p <= Math.max(i, at)).length === Math.abs(i - at) + 1
+    return conductorWagonsError(positions, {
+      apart: numbers(positions.filter((i) => !inRow(i))),
+      many: numbers(positions.filter((i) => i !== at)),
+    })
+  }
+  const { apart, many } = conductorWagonsProblems(positions)
+  return problemsText([
+    ...(apart ? [t('окажется не в соседнем вагоне')] : []),
+    ...(many ? [t('будет больше двух вагонов')] : []),
+  ])
 }
 
 /** Все нарушения черновика строками «ФИО: нарушение (номера вагонов)»; wagon — только у проводников этого вагона. */

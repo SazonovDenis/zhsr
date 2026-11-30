@@ -4,7 +4,9 @@
     :title="route ? t('Маршрут № {train}', { train: route.trainNumber }) : ''"
     :subtitle="route?.name ?? ''"
     :scroll="false"
+    :edit-reason="route ? editReason : null"
     @close="emit('close')"
+    @edit="emit('edit')"
   >
     <template v-if="route">
       <SidePanelFields>
@@ -28,8 +30,7 @@
 
       <!-- остановки — списком или на карте (переключатель); прокручиваются только они, атрибуты над ними на месте -->
       <section class="route-panel__stops q-pt-md q-px-lg q-pb-none">
-        <!-- под чертой: переключатель слева, «Редактировать» справа; без прав кнопка видна, но неактивна, причина во
-             всплывающей подсказке -->
+        <!-- под чертой: переключатель -->
         <div class="route-panel__head">
           <div class="route-panel__tabs" role="tablist">
             <button
@@ -45,12 +46,6 @@
               {{ t(tab.label) }}
             </button>
           </div>
-          <SoftLink
-            text="Редактировать"
-            :disabled="!!editReason"
-            :title="editReason || undefined"
-            @click="emit('edit')"
-          />
         </div>
         <!-- станции маршрута — из карточки маршрута: грузятся при выборе строки -->
         <LoadSpinner v-if="loading" />
@@ -84,7 +79,6 @@ import { dictManager } from '@/shared/dict/DictManager'
 import RouteMap from '@/shared/components/map/RouteMap.vue'
 import { RoleType } from '@/shared/constants/systemDicts'
 import { roleReason } from '@/shared/roleReason'
-import SoftLink from '@/shared/components/form/SoftLink.vue'
 import SidePanel from '../frame/SidePanel.vue'
 import SidePanelFields from '../frame/SidePanelFields.vue'
 import RouteStops from './RouteStops.vue'

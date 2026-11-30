@@ -88,18 +88,18 @@ export interface UserPickGroup {
 
 /**
  * Окно выбора сотрудника — одно для всех назначений на десктопе (исполнитель заявки, ответственный за вагоны):
- * «Не назначен» и сотрудники строками «Списка ФИО» (UserOption), выбор нажатием, применение основной кнопкой или
+ * «Не назначен» (при выборе одного) и сотрудники строками «Списка ФИО» (UserOption), выбор нажатием, применение основной кнопкой или
  * двойным кликом; «Назначить себя» — сразу назначить текущего пользователя, если он есть в списке. load — загрузить
  * сотрудников по порядку показа (ошибка — в окне); current — назначенный сейчас: он в списке, даже если load его не
  * вернул. Выбор сохраняет само окно через save: спиннер на кнопке, ошибка — в окне, окно остаётся открытым; удалось —
  * окно закрывается событием done с id сотрудника (null — не назначен). Открывается через openDialog.
  *
- * multiple — выбор нескольких сотрудников: подсвечено может быть несколько, нажатие подсвечивает или снимает; current — назначенные сейчас (массив), «Не назначен» снимает
- * отмеченных, отметка сотрудника снимает «Не назначен»; «Назначить себя» отмечает текущего пользователя, не сохраняя;
+ * multiple — выбор нескольких сотрудников: подсвечено может быть несколько, нажатие подсвечивает или снимает; current — назначенные сейчас (массив); строки «Не назначен» нет:
+ * никого не отмечено — не назначен; «Назначить себя» отмечает текущего пользователя, не сохраняя;
  * сохраняет основная кнопка: save получает массив id (пусто — не назначен), done — { usrs }.
  *
  * groups — группы сотрудников: при двух группах и больше над списком переключатель, список показывает строки load
- * выбранной группы (сначала — первой). «Не назначен» и назначенные сейчас, которых load не вернул, видны в любой
+ * выбранной группы (сначала — первой). Назначенные сейчас, которых load не вернул, видны в любой
  * группе; отмеченные в другой группе остаются отмеченными.
  */
 const props = withDefaults(
@@ -141,10 +141,10 @@ const pickedMany = ref<number[]>(currentList.value.map((u) => u.id))
 // другой выбор — ошибка прошлого сохранения уже не о нём
 watch([picked, pickedMany], () => (saveError.value = null), { deep: true })
 
-/** Отмечен ли вариант; multiple: «Не назначен» — когда не отмечен никто. */
+/** Отмечен ли вариант. */
 function isOn(id: number | null): boolean {
   if (!props.multiple) return picked.value === id
-  return id === null ? pickedMany.value.length === 0 : pickedMany.value.includes(id)
+  return id !== null && pickedMany.value.includes(id)
 }
 
 /** Нажатие на вариант: выбрать; multiple — отметить или снять. */
@@ -153,11 +153,10 @@ function pick(id: number | null) {
     picked.value = id
     return
   }
-  if (id === null) pickedMany.value = []
-  else
-    pickedMany.value = pickedMany.value.includes(id)
-      ? pickedMany.value.filter((u) => u !== id)
-      : [...pickedMany.value, id]
+  if (id === null) return
+  pickedMany.value = pickedMany.value.includes(id)
+    ? pickedMany.value.filter((u) => u !== id)
+    : [...pickedMany.value, id]
 }
 
 /** Стрелки вверх и вниз — выбор соседнего варианта; multiple — только фокус, отмечает пробел. */
@@ -177,13 +176,15 @@ const options = computed<(Omit<UserPickRow, 'id'> & { id: number | null })[]>(()
     if (!rows.value.some((u) => u.id === current.id) && !list.some((u) => u.id === current.id))
       list.unshift({ id: current.id, name: current.name, me: isMe(current) })
   }
-  return [{ id: null, name: t('Не назначен') }, ...list]
+  // выбирают нескольких — отдельной строки «Не назначен» нет: никого не отметили — не назначен
+  return props.multiple ? list : [{ id: null, name: t('Не назначен') }, ...list]
 })
 
 /** Пояснение показанной группы без сотрудников; пусто — не показывать. */
 const emptyText = computed(() => {
   const g = props.groups.find((x) => x.id === group.value)
-  return g?.empty && !rows.value.some(g.filter) ? g.empty : ''
+  if (g?.empty && !rows.value.some(g.filter)) return g.empty
+  return !loading.value && !options.value.length ? 'Некого назначить' : ''
 })
 
 void props

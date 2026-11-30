@@ -20,20 +20,29 @@
         :values="moments"
         @update:model-value="setMoment($event as Moment)"
       />
-      <!-- у плана время подставлено и не правится -->
-      <fieldset :disabled="kind === 'plan'" class="resp-dialog__time q-pa-none">
-        <DatePicker
-          :model-value="shownTime"
-          with-time
-          date-text="Время изменения"
-          @update:model-value="factTime = $event"
-        />
-      </fieldset>
+      <!-- подпись — снаружи поля даты; у плана время подставлено и не правится -->
+      <div class="row no-wrap items-center">
+        <FieldLabel class="q-mr-sm">{{ t('Назначить с') }}</FieldLabel>
+        <fieldset :disabled="kind === 'plan'" class="resp-dialog__time q-pa-none q-ma-none">
+          <DatePicker
+            :model-value="shownTime"
+            with-time
+            date-text="Назначить ответственных начиная с"
+            @update:model-value="factTime = $event"
+          />
+        </fieldset>
+      </div>
     </div>
     <div v-if="planText" class="zs-sub">{{ planText }}</div>
     <div v-if="data?.readonlyReason" class="zs-sub">{{ data.readonlyReason }}</div>
     <div class="resp-dialog__board column no-wrap">
-      <TripResponsiblesBoard v-if="data" v-model="draft" :data="data" :readonly="!!data.readonlyReason" />
+      <TripResponsiblesBoard
+        v-if="data"
+        v-model="draft"
+        :data="data"
+        :wagon="wagon"
+        :readonly="!!data.readonlyReason"
+      />
     </div>
     <div class="zs-sub">{{ t('Изменено вагонов: {n}', { n: changes.length }) }}</div>
   </FormDialog>
@@ -50,6 +59,7 @@ import { provideBusy } from '@/shared/busy'
 import type { ChoiceItem } from '@/shared/components/choice/choice'
 import CbSegment from '@/shared/components/choice/CbSegment.vue'
 import FormDialog from '@/shared/components/dialog/FormDialog.vue'
+import FieldLabel from '@/shared/components/form/FieldLabel.vue'
 import DatePicker from '@/shared/components/period/DatePicker.vue'
 import { TripStatus } from '@/shared/constants/systemDicts'
 import { TripResponsibleLayer } from '@/shared/constants/TripResponsibleLayer'
@@ -67,11 +77,14 @@ import TripResponsiblesBoard from './TripResponsiblesBoard.vue'
  * отправления, план после рейса — с планового прибытия, его время подставлено и не правится. Факт
  * записывается введённым временем (по умолчанию — сейчас): не в будущем и не раньше чем сутки назад — проверка при
  * сохранении. Доступность по статусу рейса: план на рейс — до отправления, план после рейса — до
- * прибытия, факт — в любом статусе. Ниже — две связанные таблицы
- * ответственных (TripResponsiblesBoard); «Сохранить» записывает изменённые вагоны. after — открыть план после рейса.
- * Нет права — таблицы только для просмотра, причина над ними. Открывается через openDialog, результат — true.
+ * прибытия, факт — в любом статусе. Ниже —
+ * ответственные (TripResponsiblesBoard), wagon — вагон (wagon.id), выбранный при открытии; «Сохранить» записывает изменённые вагоны. after — открыть план после рейса.
+ * Нет права — ответственные только для просмотра, причина над ними. Открывается через openDialog, результат — true.
  */
-const props = withDefaults(defineProps<{ tripId: number; after?: boolean }>(), { after: false })
+const props = withDefaults(defineProps<{ tripId: number; after?: boolean; wagon?: number | null }>(), {
+  after: false,
+  wagon: null,
+})
 
 const show = defineModel<boolean>('show', { default: false })
 const emit = defineEmits<{ done: [saved: boolean] }>()
@@ -162,7 +175,7 @@ async function loadLayer() {
 // рейс — до выбора момента: от статуса зависит, что доступно
 void busy.run(async () => {
   try {
-    const [c] = await Promise.all([fetchTripCrew(props.tripId), dictManager.prepareDict('WagonType')])
+    const [c] = await Promise.all([fetchTripCrew(props.tripId), dictManager.prepareDicts('WagonType', 'CrewDuty')])
     crew.value = c
     if (props.after && canArrival.value) moment.value = 'arrival'
     else if (canDeparture.value) moment.value = 'departure'
@@ -205,11 +218,9 @@ async function save() {
 </script>
 
 <style scoped lang="scss">
-// отступы ряда (q-gutter-md) — как у соседних переключателей; свои поля fieldset убраны
+// свои рамка и поля fieldset убраны
 .resp-dialog__time {
   min-width: 0;
-  margin-right: 0;
-  margin-bottom: 0;
   border: 0;
 
   &:disabled {

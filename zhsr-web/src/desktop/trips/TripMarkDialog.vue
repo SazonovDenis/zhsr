@@ -3,7 +3,7 @@
     v-model:show="show"
     :title="title"
     :ok-text="fix ? 'Сохранить время' : depart ? 'Отметить отправление' : 'Отметить прибытие'"
-    :width="fix ? '35rem' : '50rem'"
+    :width="fix ? '35rem' : '80rem'"
     :min-height="fix ? 'sm' : 'xl'"
     :running="running"
     :error="error"
@@ -20,12 +20,12 @@
     <!-- ответственные за вагоны (Ф-РЕЙ-08): отправление — план на рейс, прибытие — план после рейса (у вагона без плана —
          текущие); правки записываются вместо плана временем отметки. Во всю ширину окна -->
     <div v-if="!fix && responsibles" class="trip-mark__resp q-mt-md">
-      <div class="trip-mark__title q-mb-xs">{{ t('Ответственные за вагоны') }}</div>
-      <TripResponsiblesTable v-model="draft" :data="responsibles" />
+      <GroupTitle class="q-mb-xs">{{ t('Ответственные за вагоны') }}</GroupTitle>
+      <TripResponsiblesBoard v-model="draft" :data="responsibles" />
     </div>
     <!-- прибытие: плановые прицепки и отцепки рейса отмечаются или отменяются до завершения рейса -->
     <div v-if="!depart && !fix && planned.length > 0" class="trip-mark__plans q-mt-md">
-      <div class="trip-mark__title">{{ t('Не отмечены прицепки и отцепки рейса') }}</div>
+      <GroupTitle>{{ t('Не отмечены прицепки и отцепки рейса') }}</GroupTitle>
       <div v-for="c in planned" :key="changeKey(c)" class="trip-mark__plan">
         <span class="zs-mono">{{ changeNumbers(c) }}</span>
         <ChangeLine :change="c" @mark="markPlan" @cancel="cancelPlan" />
@@ -53,6 +53,7 @@ import {
   retimeDeparture,
 } from '@/api/trips'
 import { t } from '@/boot/i18n'
+import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import { TripResponsibleLayer } from '@/shared/constants/TripResponsibleLayer'
 import FormDialog from '@/shared/components/dialog/FormDialog.vue'
 import { openDialog } from '@/shared/components/dialog/openDialog'
@@ -60,6 +61,7 @@ import FormField from '@/shared/components/form/FormField.vue'
 import SoftLink from '@/shared/components/form/SoftLink.vue'
 import FormSection from '@/shared/components/form/FormSection.vue'
 import DatePicker from '@/shared/components/period/DatePicker.vue'
+import { dictManager } from '@/shared/dict/DictManager'
 import { changeKey, changeNumbers, isWaiting } from '@/shared/trains/trainJournal'
 import type { ShownError } from '@/shared/errors'
 import { formError, shownError } from '@/shared/errors'
@@ -68,7 +70,7 @@ import type { ResponsiblesDraft } from '@/shared/trips/tripResponsibles'
 import { currentDraft, draftChanges } from '@/shared/trips/tripResponsibles'
 import ChangeLine from '../trains/ChangeLine.vue'
 import MarkChangeDialog from '../trains/MarkChangeDialog.vue'
-import TripResponsiblesTable from './TripResponsiblesTable.vue'
+import TripResponsiblesBoard from './TripResponsiblesBoard.vue'
 
 /**
  * Диалог отметки отправления (Ф-РЕЙ-03) или прибытия (Ф-РЕЙ-04): фактическое время, по умолчанию — сейчас. fix —
@@ -99,8 +101,11 @@ const error = ref<ShownError | null>(null)
 const responsibles = shallowRef<TripResponsibles | null>(null)
 const draft = ref<ResponsiblesDraft>({})
 if (!props.fix) {
-  fetchTripResponsibles(props.tripId, props.depart ? TripResponsibleLayer.TRIP : TripResponsibleLayer.ARRIVAL)
-    .then((d) => {
+  Promise.all([
+    fetchTripResponsibles(props.tripId, props.depart ? TripResponsibleLayer.TRIP : TripResponsibleLayer.ARRIVAL),
+    dictManager.prepareDicts('WagonType', 'CrewDuty'),
+  ])
+    .then(([d]) => {
       responsibles.value = d
       draft.value = currentDraft(d)
     })
@@ -183,18 +188,12 @@ async function cancel() {
 </script>
 
 <style scoped lang="scss">
-.trip-mark__title {
-  color: $zs-text-muted;
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-
-// таблица ответственных занимает свободную высоту окна
+// ответственные занимают свободную высоту окна
 .trip-mark__resp {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
-  min-height: 10rem;
+  min-height: 18rem;
 }
 
 .trip-mark__plan {

@@ -14,6 +14,7 @@ import { fetchTripCrew, fetchTripOptions } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import type { Busy } from '@/shared/busy'
 import { TripStatus } from '@/shared/constants/systemDicts'
+import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
 import { formError, shownError } from '@/shared/errors'
 import { isoDateTime } from '@/shared/format'
@@ -73,13 +74,18 @@ export function useCheckFill(busy: Busy) {
   // рейсы для проверки сотрудника и рейса: выполняются и запланированы
   const trips = shallowRef<TripOption[]>([])
   const tripLoad = useLoad(async () => {
-    trips.value = await fetchTripOptions({
-      route: null,
-      station: null,
-      from: null,
-      to: null,
-      states: [TripStatus.IN_PROGRESS, TripStatus.PLANNED],
-    })
+    // станции — для строк вариантов (TripCbList)
+    const [, list] = await Promise.all([
+      dictManager.prepareDict('Station'),
+      fetchTripOptions({
+        route: null,
+        station: null,
+        from: null,
+        to: null,
+        states: [TripStatus.IN_PROGRESS, TripStatus.PLANNED],
+      }),
+    ])
+    trips.value = list
   })
   // бригада выбранного рейса — для проверки сотрудника
   const crew = shallowRef<CrewMember[]>([])

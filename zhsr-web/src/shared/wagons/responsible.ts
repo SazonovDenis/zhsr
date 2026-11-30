@@ -5,25 +5,6 @@ import { t } from '@/boot/i18n'
 import { dictManager } from '@/shared/dict/DictManager'
 import { tripRefText } from '@/shared/trips/tripRefText'
 
-/**
- * Ответственные за вагон в форме: id сотрудников (непустой список), NOT_ASSIGNED — явно «ответственный не назначен»,
- * null — ещё не выбраны.
- */
-export type ResponsibleChoice = number[] | typeof NOT_ASSIGNED | null
-
-/** Выбор «ответственный не назначен». */
-export const NOT_ASSIGNED = 'none'
-
-/** Ответственные для запроса: id сотрудников; не назначены (или не выбраны) — пусто. */
-export function responsibleUsrs(choice: ResponsibleChoice): number[] {
-  return Array.isArray(choice) ? choice : []
-}
-
-/** Ответственные из данных — выбор формы: пусто в данных — «не назначен». */
-export function responsibleChoice(usrs: UserRef[]): ResponsibleChoice {
-  return usrs.length > 0 ? usrs.map((u) => u.id) : NOT_ASSIGNED
-}
-
 /** Кого можно назначить ответственным: сотрудник и кто он — член бригады рейса поезда вагонов или сотрудник депо. */
 export interface ResponsibleCandidate extends UserRef {
   /** должность в бригаде рейса — id справочника CrewDuty; null — не в бригаде */

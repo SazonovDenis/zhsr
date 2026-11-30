@@ -6,10 +6,12 @@ import kz.kis.kiscore.utils.UtDb;
 import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.constants.LocationType;
+import kz.zhsr.app.constants.ReadinessLevel;
 import kz.zhsr.app.constants.TrainWagonChangeType;
 import kz.zhsr.app.constants.TrainWagonKind;
 import kz.zhsr.app.constants.TrainWagonPlanStatus;
 import kz.zhsr.app.constants.TripStatus;
+import kz.zhsr.app.constants.WagonLocationCause;
 import kz.zhsr.app.constants.WagonProblemType;
 import kz.zhsr.app.dto.ref.TrainRef;
 import kz.zhsr.app.dto.ref.TripRef;
@@ -74,6 +76,10 @@ public class WagonProblems {
      */
     public record Change(long train, int changeType, boolean fact, OffsetDateTime time, Long station,
                          Long routeStation, Long plan) {
+    }
+
+    /** Последнее перед нужным временем перемещение вагона по планам: прибытие рейса trip или отцепка от train. */
+    private record Move(OffsetDateTime dt, Long trip, Long train) {
     }
 
     /** Потребность одного из будущих планов вагона: рейса или плановой прицепки вне рейса. */
@@ -628,10 +634,13 @@ public class WagonProblems {
         Long locationType = info.getLong("location_type");
         Long place = info.getLong("place");
         Long station = info.getLong("station");
+        Move moved = null;
         // расположение в будущем: последнее по времени событие планов не позже from
         if (need.from().isAfter(now)) {
             OffsetDateTime last = null;
             Long planned = null;
+            Long arrivedTrip = null;
+            Long detachedTrain = null;
             for (Stay stay : data.stays().getOrDefault(need.wagon(), List.of())) {
                 for (DbRec trip : data.trips().getOrDefault(stay.train, List.of())) {
                     OffsetDateTime fin = trip.getDateTimeTZ("fin");
@@ -639,6 +648,7 @@ public class WagonProblems {
                     if (rode && !fin.isAfter(need.from()) && (last == null || fin.isAfter(last))) {
                         last = fin;
                         planned = trip.getLong("arrival_station");
+                        arrivedTrip = trip.getLong("id");
                     }
                 }
             }
@@ -647,12 +657,15 @@ public class WagonProblems {
                 if (!dt.isAfter(need.from()) && (last == null || !dt.isBefore(last))) {
                     last = dt;
                     planned = detach.getLong("station");
+                    detachedTrain = detach.getLong("train");
+                    arrivedTrip = null;
                 }
             }
             if (last != null) {
                 locationType = LocationType.STATION;
                 place = planned;
                 station = planned;
+                moved = new Move(last, arrivedTrip, detachedTrain);
             }
         }
         int type;
@@ -668,13 +681,43 @@ public class WagonProblems {
         p.setPlace(place);
         p.setStation(station);
         p.setNeedStation(need.station());
+        setCause(p, data, moved);
         return p;
+    }
+
+    /** Почему вагон окажется в расположении неготовности p: событие планов moved или текущее расположение. */
+    private static void setCause(WagonProblem p, Data data, Move moved) {
+        if (moved != null) {
+            p.setCauseDt(moved.dt());
+            if (moved.trip() != null) {
+                p.setCauseType(WagonLocationCause.ARRIVAL);
+                p.setCauseTrip(new TripRef(moved.trip()));
+            } else {
+                p.setCauseType(WagonLocationCause.DETACH);
+                p.setCauseTrain(new TrainRef(moved.train()));
+            }
+            return;
+        }
+        p.setCauseType(WagonLocationCause.CURRENT);
+        if (UtCnv.toLong(p.getLocationType()) != LocationType.TRIP || p.getPlace() == null) {
+            return;
+        }
+        p.setCauseTrip(new TripRef(p.getPlace()));
+        data.trips().values().stream().flatMap(List::stream)
+                .filter(t -> t.getLong("id").equals(p.getPlace()))
+                .findFirst()
+                .ifPresent(t -> {
+                    p.setCauseDt(t.getDateTimeTZ("fin"));
+                    p.setCauseStation(t.getLong("arrival_station"));
+                });
     }
 
     private static WagonProblem problem(Need need, int type) {
         WagonProblem p = new WagonProblem();
         p.setWagon(new WagonRef(need.wagon()));
         p.setWagonProblemType(type);
+        // вагон не на той станции к отправлению не успеет; передача на станцию и освобождение из поезда возможны
+        p.setReadinessLevel(type == WagonProblemType.STATION ? ReadinessLevel.CRITICAL : ReadinessLevel.PROBLEM);
         p.setNeedDt(need.from());
         return p;
     }

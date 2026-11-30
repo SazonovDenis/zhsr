@@ -4,7 +4,7 @@
     :class="{ 'cb-button--wrap': wrap, 'cb-button--touch': isMobile }"
     :style="wrap && columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined"
   >
-    <span v-if="label" class="cb-button__label q-mr-xs">{{ t(label) }}</span>
+    <FieldLabel v-if="label" class="cb-button__label q-mr-xs">{{ t(label) }}</FieldLabel>
 
     <!-- варианты грузятся или не загрузились — на месте кнопок -->
     <ChoiceSourceState v-if="source && (source.loading || source.error)" :source="source" />
@@ -45,6 +45,7 @@
 
 <script setup lang="ts">
 import { t } from '@/boot/i18n'
+import FieldLabel from '@/shared/components/form/FieldLabel.vue'
 import { isMobile } from '@/shared/device'
 import type { ChoiceItem } from './choice'
 import { displayOf, isDisabled } from './choice'
@@ -94,8 +95,6 @@ const { visibleValues, hiddenValues, isSelected, onButtonClick, onMenuPick, tabS
 }
 
 .cb-button__label {
-  color: $zs-text-muted;
-  font-size: 0.8rem;
   white-space: nowrap;
 }
 

@@ -22,6 +22,14 @@ export function formatHoursMin(minutes: number): string {
   return noBreak(m === 0 ? t('{h} ч', { h }) : t('{h} ч {m} мин', { h, m }))
 }
 
+/** Длительность в минутах — словами: «34 час 43 мин», «43 мин», «34 час». */
+export function formatHourMin(minutes: number): string {
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  if (h === 0) return noBreak(t('{m} мин', { m }))
+  return noBreak(m === 0 ? t('{h} час', { h }) : t('{h} час {m} мин', { h, m }))
+}
+
 /** Длительность в минутах — часы и минуты: «0:34», «2:32», «19:05». */
 export function formatHm(minutes: number): string {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`

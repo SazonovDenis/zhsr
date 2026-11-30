@@ -4,7 +4,7 @@
     <div class="desktop-menu__brand q-pa-md">
       <!-- знак без фона, вариант для тёмного меню -->
       <SvgIcon name="logo-dark" size="1.6rem" />
-      <span v-if="!collapsed" class="desktop-menu__brand-name">{{ t('Жолсерік') }}</span>
+      <span v-if="!collapsed" class="desktop-menu__brand-name">Jolserik</span>
     </div>
 
     <nav class="desktop-menu__list q-py-none q-px-sm">

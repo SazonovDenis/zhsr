@@ -21,7 +21,7 @@
       <!-- шаг 1: станция и вагоны — список, как выбор вагона заявки, с мультивыбором -->
       <template v-if="step === 0">
         <div class="coupling__field coupling__fixed">
-          <span class="coupling__label">{{ attach ? t('Остановка прицепки') : t('Остановка отцепки') }}</span>
+          <FieldLabel>{{ attach ? t('Остановка прицепки') : t('Остановка отцепки') }}</FieldLabel>
           <CbList
             :model-value="card.stop.value"
             single
@@ -32,10 +32,12 @@
         </div>
         <!-- вагоны — только после выбора станции -->
         <template v-if="card.stop.value">
-          <div class="coupling__label coupling__fixed">
-            {{ attach ? t('Вагоны на станции') : t('Вагоны в поезде') }}
-            <span class="coupling__muted">{{ t('Отмечено: {n}', { n: card.selected.value.length }) }}</span>
-          </div>
+          <GroupTitle class="coupling__fixed">
+            <span>{{ attach ? t('Вагоны на станции') : t('Вагоны в поезде') }}</span>
+            <span class="coupling__muted q-ml-auto text-weight-regular">
+              {{ t('Отмечено: {n}', { n: card.selected.value.length }) }}
+            </span>
+          </GroupTitle>
           <!-- прицепка: поиск по цифрам номера, как «Другой вагон» в выборе вагона заявки -->
           <TextInput
             v-if="attach"
@@ -57,17 +59,17 @@
       <!-- шаг 2: позиция (прицепка), время, основания -->
       <template v-else-if="step === 1">
         <div v-if="attach" class="coupling__field">
-          <span class="coupling__label">{{ t('Позиция в поезде') }}</span>
+          <FieldLabel>{{ t('Позиция в поезде') }}</FieldLabel>
           <CbList v-model="card.seq.value" single no-clear :values="card.seqChoices.value" />
         </div>
-        <label class="coupling__field">
-          <span class="coupling__label">{{ attach ? t('Время прицепки') : t('Время отцепки') }}</span>
+        <div class="coupling__field">
+          <FieldLabel>{{ attach ? t('Время прицепки') : t('Время отцепки') }}</FieldLabel>
           <DatePicker v-model="card.time.value" with-time :date-text="attach ? 'Время прицепки' : 'Время отцепки'" />
-        </label>
-        <label class="coupling__field">
-          <span class="coupling__label">{{ t('Основания, примечания') }}</span>
+        </div>
+        <div class="coupling__field">
+          <FieldLabel>{{ t('Основания, примечания') }}</FieldLabel>
           <NoteInput v-model="card.comment.value" />
-        </label>
+        </div>
       </template>
 
       <!-- шаг 3: ответственные за отмеченные вагоны — видом первого шага экрана «Ответственные за вагоны» -->
@@ -100,6 +102,8 @@ import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
 import CbList from '@/shared/components/choice/CbList.vue'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
+import FieldLabel from '@/shared/components/form/FieldLabel.vue'
+import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import NoteInput from '@/shared/components/form/NoteInput.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
 import DatePicker from '@/shared/components/period/DatePicker.vue'
@@ -256,15 +260,6 @@ async function onAction(key: string) {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-}
-
-.coupling__label {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.8rem;
-  font-size: 0.9rem;
-  font-weight: 600;
 }
 
 .coupling__muted {

@@ -1,7 +1,7 @@
 <template>
   <!-- рейсы ссылкой на состав поезда рейса и статус рейса плашкой -->
   <div v-if="trips.length > 0" class="trip-links">
-    <div class="trip-links__title">{{ t(title) }}</div>
+    <GroupTitle>{{ t(title) }}</GroupTitle>
     <div v-for="tr in trips" :key="tr.trip.id" class="trip-links__trip">
       <button type="button" class="trip-links__link q-pa-none" @click="open(tr.trip.id)">
         {{ tripRefDatedText(tr.trip) }}
@@ -17,6 +17,7 @@ import { useRouter } from 'vue-router'
 import type { TripRef } from '@/api/wagons'
 import { t } from '@/boot/i18n'
 import DictBadge from '@/shared/components/DictBadge.vue'
+import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import { tripRefDatedText } from '@/shared/trips/tripRefText'
 import { openTripTrain } from './openTripTrain'
 
@@ -41,12 +42,6 @@ function open(id: number) {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-}
-
-.trip-links__title {
-  color: $zs-text-muted;
-  font-size: 0.9rem;
-  font-weight: 600;
 }
 
 .trip-links__trip {

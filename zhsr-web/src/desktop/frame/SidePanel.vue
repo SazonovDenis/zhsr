@@ -5,7 +5,24 @@
     <template v-else>
       <div class="side-panel__header q-pt-lg q-px-lg q-pb-md">
         <div class="side-panel__titles">
-          <div class="side-panel__title">{{ title }}</div>
+          <div class="side-panel__title row no-wrap items-start q-gutter-x-md">
+            <span>{{ title }}</span>
+            <!-- кнопка с карандашом — сразу после надписи, у многострочной — вровень с первой строкой; без права неактивна,
+                 причина в подсказке -->
+            <q-btn
+              v-if="editReason !== null"
+              outline
+              padding="none"
+              color="primary"
+              icon="edit"
+              size="sm"
+              class="side-panel__edit"
+              :disable="!!editReason"
+              :title="editReason || t('Редактировать')"
+              :aria-label="t('Редактировать')"
+              @click="emit('edit')"
+            />
+          </div>
           <div v-if="subtitle" class="side-panel__subtitle">{{ subtitle }}</div>
         </div>
         <button v-if="closable" type="button" class="side-panel__close" :title="t('Закрыть')" @click="emit('close')">
@@ -26,6 +43,7 @@ import { t } from '@/boot/i18n'
 /**
  * Оформление правой панели фрейма по макету: заголовок, подзаголовок, крестик закрытия (closable) и тело (слот
  * default).
+ * editReason задан — сразу после заголовка кнопка с карандашом «Редактировать» (событие edit).
  * Пока в списке ничего не выбрано, панель показывает подсказку empty («Выберите вагон в списке») — текст на русском,
  * переводится при показе.
  *
@@ -33,8 +51,17 @@ import { t } from '@/boot/i18n'
  * содержимое: например, только список остановок, а атрибуты над ним стоят на месте.
  */
 withDefaults(
-  defineProps<{ title?: string; subtitle?: string; empty?: string; scroll?: boolean; closable?: boolean }>(),
+  defineProps<{
+    title?: string
+    subtitle?: string
+    empty?: string
+    scroll?: boolean
+    closable?: boolean
+    /** null — карандаша нет; пусто — править можно; иначе — почему нельзя */
+    editReason?: string | null
+  }>(),
   {
+    editReason: null,
     title: '',
     subtitle: '',
     empty: '',
@@ -43,7 +70,7 @@ withDefaults(
   },
 )
 
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; edit: [] }>()
 </script>
 
 <style scoped lang="scss">
@@ -78,6 +105,14 @@ const emit = defineEmits<{ close: [] }>()
 .side-panel__title {
   font-size: 1.3rem;
   font-weight: 700;
+}
+
+// квадратная; скругление и рамка — стандартные квазаровские
+.side-panel__edit {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  min-height: 2rem;
 }
 
 .side-panel__subtitle {

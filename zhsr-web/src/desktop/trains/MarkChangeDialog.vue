@@ -66,6 +66,7 @@
         :station="change.station"
         :trip="change.trip?.id ?? null"
         :wagons="changeWagons(change)"
+        :current="change.responsibleUsrs"
       />
     </FormField>
   </FormDialog>
@@ -93,8 +94,6 @@ import { formatDateTime, isoDateTime } from '@/shared/format'
 import { useWagonProblems } from '@/shared/trains/useWagonProblems'
 import WagonProblemList from '@/shared/trains/WagonProblemList.vue'
 import { changeNumbers, changeWagons, currentComposition, isAttach, isSeq } from '@/shared/trains/trainJournal'
-import type { ResponsibleChoice } from '@/shared/wagons/responsible'
-import { responsibleUsrs } from '@/shared/wagons/responsible'
 import ResponsiblePicker from '@/shared/wagons/ResponsiblePicker.vue'
 
 /**
@@ -111,8 +110,11 @@ const emit = defineEmits<{ done: [train: TrainCard] }>()
 
 const attach = isAttach(props.change)
 const seq = isSeq(props.change)
+// отцепка на станции отправления до отправления (другой план рейса до отправления не отмечают): ответственные по
+// желанию — выбранные станут ответственными за вагон
+const optionalResponsible = !props.inProgress && !!props.change.trip && !attach && !seq
 // прицепка и отцепка в рейсе в пути меняют журналы вагона; смена порядка — нет
-const withResponsible = props.inProgress && !seq
+const withResponsible = (props.inProgress && !seq) || optionalResponsible
 const title = computed(() => {
   if (seq) return t('Отметить смену порядка вагонов')
   return t(attach ? 'Отметить прицепку вагона {n}' : 'Отметить отцепку вагона {n}', { n: props.change.wagon!.number })
@@ -122,7 +124,8 @@ const planTime = date.formatDate(new Date(props.change.dt), 'YYYY-MM-DDTHH:mm')
 const station = ref<number | null>(props.change.station)
 const position = ref<number>(props.change.seq ?? Number.MAX_SAFE_INTEGER)
 const comment = ref(props.change.comment ?? '')
-const responsible = ref<ResponsibleChoice>(null)
+// выбранные в плане подставляются
+const responsible = ref<number[]>(props.change.responsibleUsrs.map((u) => u.id))
 const running = ref(false)
 const error = ref<ShownError | null>(null)
 const card = shallowRef<TrainCard | null>(null)
@@ -174,10 +177,6 @@ async function save() {
     error.value = formError(t('Время не раньше {time}', { time: formatDateTime(last) }))
     return
   }
-  if (withResponsible && responsible.value === null) {
-    error.value = formError(t('Выберите ответственных за вагон'))
-    return
-  }
   const size = card.value ? currentComposition(card.value).length : 0
   error.value = null
   running.value = true
@@ -189,7 +188,11 @@ async function save() {
         station: props.change.trip ? null : station.value,
         seq: attach ? (position.value <= size ? position.value : size + 1) : null,
         comment: comment.value.trim(),
-        responsibleUsrs: responsibleUsrs(responsible.value),
+        // по желанию и ничего не выбирали ни в плане, ни сейчас — null: ответственные не меняются; снятые все — пусто
+        responsibleUsrs:
+          !withResponsible || (optionalResponsible && !responsible.value.length && !props.change.responsibleChosen)
+            ? null
+            : responsible.value,
       }),
     )
   } catch (e) {

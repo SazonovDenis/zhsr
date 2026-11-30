@@ -1,7 +1,7 @@
 <template>
   <!-- Единый корень — без него группа кнопок и «...» попадают в DOM родителя как независимые узлы -->
   <div class="date-picker" :class="{ 'date-picker--disabled': disabled }">
-    <span v-if="label" class="date-picker__label q-my-none q-mr-sm q-ml-md">{{ t(label) }}</span>
+    <FieldLabel v-if="label" class="date-picker__label q-my-none q-mr-sm q-ml-md">{{ t(label) }}</FieldLabel>
 
     <!-- дата — первой: всегда видна и вводится вручную: дд.мм.гггг (с временем — дд.мм.гггг чч:мм).
          Ширина поля постоянная: при наборе не меняется -->
@@ -131,6 +131,7 @@ import { t } from '@/boot/i18n'
 import type { HistoryDialog } from '@/shared/components/dialog/dialogHistory'
 import { dialogHistory } from '@/shared/components/dialog/dialogHistory'
 import { useDialogEdit } from '@/shared/components/dialog/dialogEdit'
+import FieldLabel from '@/shared/components/form/FieldLabel.vue'
 import { SCALE0_MAX_PX, screenScale, screenScaleMin } from '@/shared/screen'
 import type { DatePreset, QuickDate } from './quickDates'
 import DateCalendar from './DateCalendar.vue'
@@ -586,8 +587,6 @@ function apply() {
 .date-picker__label {
   display: flex;
   align-items: center;
-  color: $zs-text-muted;
-  font-size: 0.8rem;
   white-space: nowrap;
 }
 

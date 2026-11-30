@@ -52,8 +52,8 @@
     <!-- шаг 2: с какого времени и итог — кого назначили и кого сняли -->
     <template v-if="data && step === 1">
       <div v-if="!isOnline" class="resp__muted">{{ t('Для действия нужна связь') }}</div>
-      <label class="resp__field">
-        <span class="resp__label">{{ t('Переназначить с') }}</span>
+      <div class="resp__field">
+        <FieldLabel>{{ t('Переназначить с') }}</FieldLabel>
         <!-- у плана время — плановое отправление или прибытие, не правится -->
         <fieldset :disabled="data.plan" class="resp__time q-pa-none q-ma-none">
           <DatePicker
@@ -63,13 +63,13 @@
             @update:model-value="time = $event"
           />
         </fieldset>
-      </label>
+      </div>
       <div v-for="w in warnings" :key="w" class="resp__warn">{{ w }}</div>
       <!-- прокручивается только итог; ФИО — каждое своей строкой, номера вагонов — колонкой -->
       <div class="resp__list resp__list--main q-pa-md">
         <template v-for="g in summary" :key="g.title">
           <div v-if="g.lines.length > 0" class="resp__group">
-            <div class="resp__label">{{ t(g.title) }}</div>
+            <GroupTitle>{{ t(g.title) }}</GroupTitle>
             <div class="resp__pairs">
               <template v-for="l in g.lines" :key="l.key">
                 <span>{{ l.name }}</span>
@@ -105,7 +105,9 @@
           :duty="people.get(option.id)?.duty ?? ''"
           :place="people.get(option.id)?.place ?? ''"
         />
-        <span v-if="userWarning(option.id)" class="resp__warn">{{ userWarning(option.id) }}</span>
+        <span v-if="userWarning(option.id)" :class="pickSelected.includes(option.id) ? 'resp__warn' : 'resp__future'">
+          {{ userWarning(option.id) }}
+        </span>
       </template>
     </PickSheet>
 
@@ -160,6 +162,8 @@ import type { ChoiceItem } from '@/shared/components/choice/choice'
 import CbSegment from '@/shared/components/choice/CbSegment.vue'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
+import FieldLabel from '@/shared/components/form/FieldLabel.vue'
+import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import DatePicker from '@/shared/components/period/DatePicker.vue'
 import type { ShownError } from '@/shared/errors'
 import { formError, shownError } from '@/shared/errors'
@@ -509,6 +513,11 @@ void load()
   font-size: 0.8rem;
 }
 
+.resp__future {
+  color: $zs-text-muted;
+  font-size: 0.8rem;
+}
+
 .resp__row {
   display: flex;
   // предупреждение — своей строкой под строкой вагона или сотрудника
@@ -594,10 +603,5 @@ void load()
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-}
-
-.resp__label {
-  font-size: 0.9rem;
-  font-weight: 600;
 }
 </style>

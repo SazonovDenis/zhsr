@@ -8,6 +8,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -46,6 +47,11 @@ public class TrainChange {
     private UserRef usr;
     /** основания, примечания */
     private String comment;
+    /** у ожидающего плана на остановке в пути: ответственные выбраны заранее - вычисляемое */
+    private boolean responsibleChosen;
+    /** выбранные заранее ответственные (план в wagon_responsible); пусто при responsibleChosen - "не назначен" -
+     * вычисляемое */
+    private List<UserRef> responsibleUsrs = new ArrayList<>();
     /** у факта по плану: плановое время - вычисляемое */
     private OffsetDateTime planDt;
     /** у факта по плану: плановая станция - вычисляемое */

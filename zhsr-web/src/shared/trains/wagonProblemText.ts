@@ -2,6 +2,7 @@ import { date } from 'quasar'
 
 import type { PlanProblem, WagonProblem } from '@/api/trains'
 import { t } from '@/boot/i18n'
+import { WagonLocationCause } from '@/shared/constants/WagonLocationCause'
 import { WagonProblemType } from '@/shared/constants/WagonProblemType'
 import { LocationType } from '@/shared/constants/systemDicts'
 import { dictManager } from '@/shared/dict/DictManager'
@@ -71,6 +72,50 @@ export function planProblemPhrase(row: PlanProblem, p: WagonProblem): Phrase {
       purpose,
     },
   }
+}
+
+/**
+ * Неготовность по расположению развёрнуто, построчно: где вагон окажется (или стоит), когда и за счёт чего, затем где и
+ * когда он нужен. Занятость в другом поезде — одной строкой wagonProblemDetail. Справочники — как у wagonProblemText.
+ */
+export function wagonProblemLines(p: WagonProblem): string[] {
+  if (p.wagonProblemType === WagonProblemType.BUSY) return [wagonProblemDetail(p)]
+  const need = t('Нужен на станции {station} {time}', {
+    station: dictManager.getValue('Station', p.needStation),
+    time: formatDateTime(p.needDt),
+  })
+  return [wagonCauseText(p), need]
+}
+
+/** Где вагон окажется к нужному времени, когда и за счёт чего. */
+function wagonCauseText(p: WagonProblem): string {
+  const station = (id: number | null) => (id === null ? t('не задана') : dictManager.getValue('Station', id))
+  const time = p.causeDt ? formatDateTime(p.causeDt) : ''
+  const trip = p.causeTrip ? tripRefDatedText(p.causeTrip) : ''
+  if (p.causeType === WagonLocationCause.ARRIVAL)
+    return t('Окажется на станции {station}: {time} по плану туда прибывает рейс {trip}', {
+      station: station(p.station),
+      time,
+      trip,
+    })
+  if (p.causeType === WagonLocationCause.DETACH)
+    return t('Окажется на станции {station}: на {time} запланирована отцепка от поезда {train}', {
+      station: station(p.station),
+      time,
+      train: p.causeTrain!.name,
+    })
+  if (p.locationType === LocationType.TRIP)
+    return p.causeDt
+      ? t('Окажется в рейсе: сейчас едет в рейсе {trip}, по плану прибытие {time} на станцию {station}', {
+          trip,
+          time,
+          station: station(p.causeStation),
+        })
+      : t('Окажется в рейсе: сейчас едет в рейсе {trip}', { trip })
+  return t('Сейчас стоит: {place} • {kind}; перемещения вагона до этого времени не запланированы', {
+    place: placeText(p.locationType, p.place),
+    kind: dictManager.getValue('LocationKind', p.locationType),
+  })
 }
 
 /** Подробности неготовности без номера вагона — для ячейки в строке вагона. Справочники — как у wagonProblemText. */

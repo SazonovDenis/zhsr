@@ -1,5 +1,7 @@
 package kz.zhsr.app.controller;
 
+import java.time.OffsetDateTime;
+import org.springframework.format.annotation.DateTimeFormat;
 import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.dto.equip.EquipForm;
 import kz.zhsr.app.dto.equip.EquipItemBody;
@@ -70,8 +72,11 @@ public class EquipController {
     }
 
     @GetMapping("/equip-lists/shortages")
-    public List<EquipListShortage> shortages(@RequestParam List<Long> wagons) throws Exception {
-        return equipService.shortages(wagons);
+    public List<EquipListShortage> shortages(@RequestParam List<Long> wagons,
+                                             @RequestParam(required = false)
+                                             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+                                             OffsetDateTime at) throws Exception {
+        return equipService.shortages(wagons, at);
     }
 
     /** Последняя опись вагона без ограничения видимости; описей нет - пустой ответ. */

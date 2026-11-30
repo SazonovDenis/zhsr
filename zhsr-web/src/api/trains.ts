@@ -54,6 +54,10 @@ export interface TrainChange {
   plan: number | null
   /** кто внёс */
   usr: UserRef
+  /** у плана на остановке в пути: ответственные выбраны заранее */
+  responsibleChosen: boolean
+  /** выбранные заранее ответственные; пусто при responsibleChosen — «не назначен» */
+  responsibleUsrs: UserRef[]
   /** основания, примечания */
   comment: string | null
   /** у факта по плану: плановое время, ISO */
@@ -155,6 +159,39 @@ export interface TrainRow {
   trips: TripRef[]
 }
 
+/** Расположение, состояние и ответственные вагона на момент; поля — как у TrainWagon. */
+export type TrainMomentWagon = Pick<
+  TrainWagon,
+  'wagon' | 'locationType' | 'place' | 'station' | 'trip' | 'responsibleUsrs'
+> & {
+  /** состояние — id справочника WagonState; null — на момент неизвестно */
+  wagonStatusType: number | null
+  /** с какого времени состояние на момент, ISO; null — неизвестно */
+  dbegStatus: string | null
+}
+
+/** Данные вагонов состава на момент. */
+export interface TrainMoment {
+  wagons: TrainMomentWagon[]
+  /** id проводников бригады рейса, у которых на момент категория «старший проводник»; без рейса пусто */
+  seniors: number[]
+}
+
+/**
+ * Расположение, состояние и ответственные вагонов состава на момент at (ISO): plan — ожидаемые по планам, иначе по
+ * факту; trip — рейс, в бригаде которого нужны старшие проводники.
+ */
+export async function fetchTrainMoment(
+  id: number,
+  at: string,
+  plan: boolean,
+  wagons: number[],
+  trip: number | null,
+): Promise<TrainMoment> {
+  const params = { at, plan, wagons: wagons.join(','), trip }
+  return (await http.get<TrainMoment>(`/trains/${id}/moment`, { params })).data
+}
+
 /** Поезд с журналом прицепок и отцепок и участием вагонов: состав на любой момент берётся из states. */
 export interface TrainCard extends TrainRow {
   /** журнал: факты и ожидающие планы, по времени */
@@ -231,7 +268,8 @@ export interface TrainChangeBody {
   routeStation: number | null
   seq: number | null
   comment: string
-  responsibleUsrs: number[]
+  /** у факта — ответственные; у плана на остановке в пути — выбранные заранее, null — не выбраны */
+  responsibleUsrs: number[] | null
 }
 
 /**
@@ -244,7 +282,8 @@ export interface MarkBody {
   station: number | null
   seq: number | null
   comment: string | null
-  responsibleUsrs: number[]
+  /** null — не выбраны */
+  responsibleUsrs: number[] | null
 }
 
 /**
@@ -255,6 +294,8 @@ export interface WagonProblem {
   wagon: WagonRef
   /** константы WagonProblemType */
   wagonProblemType: number
+  /** уровень пункта готовности — константы ReadinessLevel */
+  readinessLevel: number
   /** когда нужен вагон, ISO */
   needDt: string
   /** где будет вагон: вид расположения (LocationType) и id по виду; null — неизвестно */
@@ -264,6 +305,16 @@ export interface WagonProblem {
   station: number | null
   /** на какой станции вагон нужен */
   needStation: number | null
+  /** почему вагон окажется в этом расположении — константы WagonLocationCause; null — вид «в другом поезде» */
+  causeType: number | null
+  /** время прибытия или отцепки; у текущего расположения «в рейсе» — прибытие этого рейса по плану, ISO */
+  causeDt: string | null
+  /** прибывающий рейс; у текущего расположения «в рейсе» — этот рейс */
+  causeTrip: TripRef | null
+  /** поезд запланированной отцепки */
+  causeTrain: TrainRef | null
+  /** станция прибытия рейса, в котором вагон сейчас */
+  causeStation: number | null
   /** другой поезд */
   train: TrainRef | null
   /** рейс другого поезда в это время */

@@ -1,17 +1,13 @@
 <template>
-  <div class="cell-wagon-pick">
-    <q-checkbox
-      :model-value="pick.isPicked(row)"
-      :disable="!!fit.block"
-      :title="fit.block || undefined"
-      dense
-      @click.stop
-      @update:model-value="pick.toggle(row)"
-    />
-    <span class="zs-mono">{{ row.number }}</span>
-  </div>
-  <div v-if="fit.block" class="cell-wagon-pick__block">{{ fit.block }}</div>
-  <div v-else-if="fit.warn" class="cell-wagon-pick__warn">{{ fit.warn }}</div>
+  <q-checkbox
+    class="cell-trip-wagon-pick"
+    :model-value="pick.isPicked(row)"
+    :disable="!!fit.block"
+    :title="fit.block || undefined"
+    dense
+    @click.stop
+    @update:model-value="pick.toggle(row)"
+  />
 </template>
 
 <script setup lang="ts">
@@ -22,8 +18,8 @@ import type { CellProps } from '@/shared/components/table/types'
 import { WAGON_PICK } from '../wagonPick'
 
 /**
- * Номер вагона с отметкой выбора в окне «Добавить вагоны». Вагон в другом рейсе — отметка серая, причина под номером;
- * не на станции отправления к моменту отправления — предупреждение, выбрать можно.
+ * Отметка выбора вагона на экране «Отцепить вагоны» — первой колонкой. Вагон выбрать нельзя — отметка серая, причина в
+ * подсказке.
  */
 const props = defineProps<CellProps<WagonRow>>()
 
@@ -32,21 +28,8 @@ const fit = computed(() => pick.fit(props.row))
 </script>
 
 <style scoped lang="scss">
-.cell-wagon-pick {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.cell-wagon-pick__block {
-  color: $zs-error-fg;
-  font-size: 0.7rem;
-  font-weight: 600;
-}
-
-.cell-wagon-pick__warn {
-  color: $zs-text-muted;
-  font-size: 0.7rem;
-  font-style: italic;
+// явный отрицательный отступ справа: колонка «Вагон» стоит ближе к галочке
+.cell-trip-wagon-pick {
+  margin-right: -0.75rem;
 }
 </style>

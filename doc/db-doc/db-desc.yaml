@@ -3,29 +3,29 @@ subtitle: "Проект zhsr"
 
 diagrams:
 
-  trip:
-    title: "Поездки и рейсы"
-    tables: [ trip, train, train_wagon, wagon_run, route, route_station, station, trip_status_type, usr ]
-    hide_fields: [ "trip_status_type", "usr", "station" ]
-
   train:
     title: "Поезд и вагоны в нём"
     description: "Вагоны, которые ходят вместе из рейса в рейс. Журнал прицепок и отцепок (план и факт) строит участие вагонов: историю составов и ожидаемый состав."
-    tables: [ train, train_wagon, train_wagon_change, train_wagon_seq, train_wagon_seq_item, trip, wagon: { hide_references: [ "depot" ] }, wagon_run, station, route_station, wagon_location: { hide_references: [ "trip", "wagon", "station" ] }, wagon_status: { hide_references: [ "wagon" ] }, wagon_responsible: { hide_references: [ "created_by_usr", "wagon" ] } ]
-    hide_fields: [ "station", "route_station", "wagon", "wagon_location", "wagon_status", "wagon_responsible" ]
-    top: [ wagon_status, wagon_responsible, wagon_location ]
-
-  trip_crew:
-    title: "Бригада рейса"
-    tables: [ trip, trip_crew, usr, crew_duty_type, route, train ]
-    hide_fields: [ "crew_duty_type", "usr", route, train ]
-    top: [ crew_duty_type, usr ]
+    tables: [ train, train_wagon, train_wagon_change, train_wagon_seq, train_wagon_seq_item, train_wagon_num, train_wagon_num_item, trip, wagon: { hide_references: [ "depot" ] }, station, route_station, wagon_location: { hide_references: [ "trip", "wagon", "station" ] }, wagon_status: { hide_references: [ "wagon" ] } ]
+    hide_fields: [ "station", "route_station", "wagon", "wagon_location", "wagon_status" ]
+    top: [ wagon_status, wagon_location ]
 
   wagon_location_status:
     title: "Вагоны: перемещение и смена состояния"
     description: "Главные журналы для любых изменений вагона. Другие таблицы могут хранить дополнительную информацию, но ссылаются сюда."
     tables: [ wagon_location, wagon_status, wagon_responsible: { hide_references: [ "created_by_usr" ] }, wagon_responsible_usr, wagon_edit: { hide_references: [ "wagon", "created_by_usr" ] }, wagon: { hide_references: [ "depot" ] }, depot: { hide_references: [ "station" ] }, yard: { hide_references: [ "station" ] }, station, trip, location_type, usr ]
     hide_fields: [ "depot", "yard", "station" , "wagon", "trip", "location_type", "usr" ]
+
+  trip:
+    title: "Поездки и рейсы"
+    tables: [ trip, train, train_wagon, wagon_run, route, route_station, station, trip_status_type, usr ]
+    hide_fields: [ "trip_status_type", "usr", "station" ]
+
+  trip_crew:
+    title: "Бригада рейса"
+    tables: [ trip, trip_crew, usr, crew_duty_type, route, train ]
+    hide_fields: [ "crew_duty_type", "usr", route, train ]
+    top: [ crew_duty_type, usr ]
 
   geo_location:
     title: "Положение поездов, вагонов и сотрудников на местности"
@@ -1241,6 +1241,7 @@ tables:
       "отработан"; отмена отметки находит её факты по рейсу и стадии. План правится, пока его не отработали и не
       отменили; факт пишется временем не позже текущего. Документы и другие таблицы ссылаются на записи факта, которые
       они открыли и закрыли.
+      У плана прицепки или отцепки на остановке в пути выбранные заранее ответственные - тоже план этого журнала: у прицепки на стадию «отправление» (на отправлении вагона в поезде нет), у отцепки на стадию «прибытие» (с поездом вагон не доедет); отметка выполнения плана переводит его в «отработан», отмена - в «отменён».
     columns:
       wagon:
         title: "Вагон"

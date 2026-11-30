@@ -1,17 +1,17 @@
 <template>
-  <span class="readiness-chip q-py-none q-px-sm" :class="ok ? 'readiness-chip--ok' : 'readiness-chip--bad'">
+  <span class="readiness-chip q-py-none q-px-sm" :class="`readiness-chip--${level}`">
     <slot />
   </span>
 </template>
 
 <script setup lang="ts">
 /**
- * Плашка пункта готовности — в списке рейсов и у вагона состава: ok — пункт выполнен (зелёная), иначе не выполнен
- * (красная).
+ * Плашка пункта готовности — в списке рейсов, у вагона состава и на телефоне. level — константы ReadinessLevel: нет
+ * проблемы — зелёная, проблема — жёлтая, неустранимая проблема — красная.
  *
- *   <ReadinessChip ok>Проводники по норме</ReadinessChip>
+ *   <ReadinessChip :level="ReadinessLevel.OK">Проводники по норме</ReadinessChip>
  */
-defineProps<{ ok: boolean }>()
+defineProps<{ level: number }>()
 </script>
 
 <style scoped lang="scss">
@@ -21,12 +21,18 @@ defineProps<{ ok: boolean }>()
   font-size: 0.8rem;
   line-height: 1.35;
 
-  &--ok {
+  // номера — значения ReadinessLevel
+  &--1 {
     background: #dff0e2;
     color: #1d5e2c;
   }
 
-  &--bad {
+  &--2 {
+    background: #fff1cc;
+    color: #6b4700;
+  }
+
+  &--3 {
     background: #f7dcd8;
     color: $zs-error-fg;
   }

@@ -5,7 +5,7 @@
       <span class="pwa__logo">
         <SvgIcon name="logo-dark" size="1.6rem" />
       </span>
-      <span class="pwa__brand">{{ t(route.meta.title ?? 'Жолсерік') }}</span>
+      <span class="pwa__brand">{{ t(route.meta.title ?? 'Jolserik') }}</span>
       <span class="pwa__net" :class="{ 'pwa__net--off': !isOnline }">
         <span class="pwa__net-dot" />
         {{ netText }}

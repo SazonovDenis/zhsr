@@ -236,6 +236,9 @@ final class ListSql {
         if (filter.route() != null) {
             where.add("trip.route = :route", "route", filter.route());
         }
+        if (filter.train() != null) {
+            where.add("trip.train = :train", "train", filter.train());
+        }
         if (filter.station() != null) {
             where.add("""
                     exists (select 1 from route_station

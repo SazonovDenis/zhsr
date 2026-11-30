@@ -10,13 +10,35 @@ import { userName } from '@/shared/user'
  */
 
 /**
- * Нарушено ли правило «проводник — один вагон или два соседних»: positions — позиции его вагонов в составе. Возвращает
- * текст нарушения; пусто — правило выполнено.
+ * Что в вагонах проводника нарушает правило «один вагон или два соседних»: positions — позиции его вагонов в составе.
+ * apart — вагоны идут не подряд, many — вагонов больше двух.
  */
-export function conductorWagonsError(positions: number[]): string {
-  if (positions.length > 2) return t('назначен больше чем на два вагона')
-  if (positions.length === 2 && Math.abs(positions[0]! - positions[1]!) !== 1) return t('назначен на несоседние вагоны')
-  return ''
+export function conductorWagonsProblems(positions: number[]): { apart: boolean; many: boolean } {
+  return {
+    apart: positions.length > 1 && Math.max(...positions) - Math.min(...positions) > positions.length - 1,
+    many: positions.length > 2,
+  }
+}
+
+/** Тексты нарушений одной строкой: два — через буллит. */
+export function problemsText(texts: string[]): string {
+  return texts.join(' • ')
+}
+
+/**
+ * Текст нарушения у назначенного проводника; пусто — правило выполнено. numbers — номера вагонов в скобках после
+ * каждого нарушения; null — без номеров.
+ */
+export function conductorWagonsError(
+  positions: number[],
+  numbers: { apart: string[]; many: string[] } | null = null,
+): string {
+  const { apart, many } = conductorWagonsProblems(positions)
+  const noted = (text: string, list: string[] | undefined) => (list ? `${text} (${list.join(', ')})` : text)
+  return problemsText([
+    ...(apart ? [noted(t('назначен на несоседние вагоны'), numbers?.apart)] : []),
+    ...(many ? [noted(t('назначен больше чем на два вагона'), numbers?.many)] : []),
+  ])
 }
 
 export interface WagonNorm {
@@ -55,7 +77,13 @@ export interface CrewNorm {
   chiefAndPem: boolean
 }
 
-export function crewNorm(crew: TripCrew): CrewNorm {
+/** По чему считается норма: вагоны состава по порядку и бригада с вагонами каждого. */
+export interface CrewNormSource {
+  wagons: Pick<TripCrew['wagons'][number], 'number' | 'riding' | 'passenger' | 'wagonType'>[]
+  crew: CrewMember[]
+}
+
+export function crewNorm(crew: CrewNormSource): CrewNorm {
   // норма — по вагонам, которые едут в поезде
   const live = crew.wagons.filter((w) => w.riding)
   const order = live.map((w) => w.number)
@@ -66,6 +94,8 @@ export function crewNorm(crew: TripCrew): CrewNorm {
   const serving = (number: string) => conductors.filter((m) => m.wagons.includes(number))
 
   const ok = new Set<string>()
+  // номер вагона с нехваткой проводников — что написать
+  const lack = new Map<string, string>()
   const seen = new Set<string>()
   let have = 0
   let need = 0
@@ -86,6 +116,18 @@ export function crewNorm(crew: TripCrew): CrewNorm {
     need += n
     have += Math.min(n, people.size)
     if (people.size >= n) group.forEach((x) => ok.add(x))
+    else {
+      const count = n - people.size
+      const text =
+        group.length === 2
+          ? t(
+              'Не хватает {n} проводников на вагоны {wagons}',
+              { n: count, wagons: order.filter((x) => group.includes(x)).join(', ') },
+              count,
+            )
+          : t('Не хватает {n} проводников', count)
+      group.forEach((x) => lack.set(x, text))
+    }
   }
 
   const wagons: WagonNorm[] = live.map((w, i) => {
@@ -94,10 +136,8 @@ export function crewNorm(crew: TripCrew): CrewNorm {
     const seniors = list.filter((m) => m.senior).length
     const needSeniors = tail && seniors < 2
     const issues: string[] = []
-    if (w.passenger && !ok.has(w.number)) {
-      issues.push(t('Не хватает проводников: нужно 2 на вагон или 3 на два соседних'))
-    }
-    if (needSeniors) issues.push(t('Хвостовой вагон: нужны 2 старших проводника, назначено {n}', { n: seniors }))
+    if (w.passenger && !ok.has(w.number)) issues.push(lack.get(w.number)!)
+    if (needSeniors) issues.push(t('Хвостовой вагон: не хватает {n} старших проводников', 2 - seniors))
     for (const m of list.filter((x) => !adjacent(x))) {
       issues.push(`${userName(m.usr)}: ${wagonsError(m)} (${m.wagons.join(', ')})`)
     }

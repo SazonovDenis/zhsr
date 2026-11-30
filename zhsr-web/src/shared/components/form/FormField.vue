@@ -1,12 +1,13 @@
 <template>
   <div class="form-field">
-    <span v-if="label">{{ t(label) }}</span>
+    <FieldLabel v-if="label">{{ t(label) }}</FieldLabel>
     <slot />
   </div>
 </template>
 
 <script setup lang="ts">
 import { t } from '@/boot/i18n'
+import FieldLabel from '@/shared/components/form/FieldLabel.vue'
 
 /**
  * Поле формы: подпись над контролом. Подпись — на русском, переводится при показе.

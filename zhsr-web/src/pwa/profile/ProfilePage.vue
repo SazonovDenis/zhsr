@@ -33,7 +33,7 @@
 
         <!-- язык интерфейса: три кнопки, названия языков — на самих языках -->
         <div class="profile__language">
-          <div class="zs-group-head">{{ t('Язык интерфейса') }}</div>
+          <GroupTitle class="zs-group-head">{{ t('Язык интерфейса') }}</GroupTitle>
           <CbSegment v-model="language" single required :values="languages" />
         </div>
       </div>
@@ -77,6 +77,7 @@ import { bus } from '@/shared/bus'
 import { provideBusy } from '@/shared/busy'
 import type { ChoiceItem, ChoiceModel } from '@/shared/components/choice/choice'
 import CbSegment from '@/shared/components/choice/CbSegment.vue'
+import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import { LOCALES, setLocale } from '@/shared/locale'
 import { openDialog } from '@/shared/components/dialog/openDialog'
 import ErrorBox from '@/shared/components/ErrorBox.vue'

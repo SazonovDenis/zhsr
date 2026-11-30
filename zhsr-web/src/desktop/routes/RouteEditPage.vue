@@ -27,14 +27,14 @@
 
       <div class="route-edit__columns">
         <div class="route-edit__column route-edit__column--stops">
-          <div class="route-edit__section-title">{{ t('Остановки по порядку') }}</div>
+          <GroupTitle class="route-edit__section-title">{{ t('Остановки по порядку') }}</GroupTitle>
           <div class="route-edit__card route-edit__stops-card q-pa-md">
             <RouteStopsEditor v-model="stops" :readonly="readonly" />
           </div>
         </div>
 
         <div class="route-edit__column route-edit__column--attrs">
-          <div class="route-edit__section-title">{{ t('Атрибуты') }}</div>
+          <GroupTitle class="route-edit__section-title">{{ t('Атрибуты') }}</GroupTitle>
           <!-- правка недоступна (readonly) — вместо полей их значения текстом -->
           <div class="route-edit__card route-edit__form q-pa-md">
             <FormSection columns="7rem 16rem">
@@ -132,6 +132,7 @@ import type { LegStation, Route, RouteLeg, RoutePoint, RouteStop } from '@/api/r
 import { fetchLegs, fetchRoute, saveRoute } from '@/api/routes'
 import { t } from '@/boot/i18n'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
+import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import type { ShownError } from '@/shared/errors'
 import { formError, shownError } from '@/shared/errors'
 import CbSegment from '@/shared/components/choice/CbSegment.vue'
@@ -494,9 +495,6 @@ void init()
 .route-edit__section-title {
   // отступ под подписью группы — на треть меньше промежутка между блоками (0.8rem)
   margin-bottom: calc(-0.8rem / 3);
-  color: $zs-text-muted;
-  font-size: 0.9rem;
-  font-weight: 600;
 }
 
 .route-edit__card {

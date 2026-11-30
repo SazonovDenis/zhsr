@@ -30,6 +30,8 @@ export interface TripReadiness {
   lnp: boolean
   /** назначен ПЭМ */
   pem: boolean
+  /** в бригаде есть хотя бы один проводник */
+  conductors: boolean
   /** номера вагонов, у которых не выполнена норма проводников */
   normNotOk: string[]
   /** номера едущих вагонов, у которых опись экипировки не проводилась */
@@ -59,6 +61,8 @@ export interface TripFilter {
   route: number | null
   /** станция — id справочника Station */
   station: number | null
+  /** поезд — id поезда: только его рейсы */
+  train?: number
   /** период по дате планового отправления: ISO-даты «2026-10-30» включительно; null — без ограничения */
   from: string | null
   to: string | null

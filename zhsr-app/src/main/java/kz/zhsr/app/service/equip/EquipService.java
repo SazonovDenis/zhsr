@@ -108,46 +108,47 @@ public class EquipService {
     }
 
     /**
-     * Описи по фильтру (Ф-ЭКП-03): видимость - как у проверок ({@link CheckRights#seesAll}).
+     * Описи по фильтру (Ф-ЭКП-03): любой сотрудник видит все.
      */
     public List<EquipListRow> list(EquipListFilter filter, ListSort sort) throws Exception {
-        CurrentUser user = currentUserService.get();
-        SqlQuery q = EquipSql.list(filter, user.id(), CheckRights.seesAll(user), CheckRights.scope(user), sort);
+        currentUserService.get();
+        SqlQuery q = EquipSql.list(filter, sort);
         List<EquipListRow> res = db.loadSql(q.sql(), q.params(), EquipListRow.class);
         refResolver.resolve(res);
         return res;
     }
 
     /**
-     * Последние описи вагонов по шаблонам с числом позиций в недостаче - готовность вагонов к рейсу: без ограничения
-     * видимости описей, как сама готовность. Вагона без описей в ответе нет.
+     * Последние описи вагонов по шаблонам с числом позиций в недостаче - готовность вагонов к рейсу. Вагона без описей в ответе нет.
+     *
+     * @param at описи, завершённые не позже этого момента; null - все
      */
-    public List<EquipListShortage> shortages(List<Long> wagons) throws Exception {
+    public List<EquipListShortage> shortages(List<Long> wagons, OffsetDateTime at) throws Exception {
         currentUserService.get();
-        List<EquipListShortage> res = db.loadSql(EquipSql.shortages(), Map.of("wagons", wagons),
-                EquipListShortage.class);
+        Map<String, Object> params = new HashMap<>();
+        params.put("wagons", wagons);
+        params.put("at", at);
+        List<EquipListShortage> res = db.loadSql(EquipSql.shortages(), params, EquipListShortage.class);
         refResolver.resolve(res);
         return res;
     }
 
     /**
-     * Карточка описи: значения и все пункты шаблона (и отключённые).
+     * Карточка описи: значения и все пункты шаблона (и отключённые). Открывает любой сотрудник.
      *
-     * @throws ApiException 404 - описи нет или она не видна сотруднику
+     * @throws ApiException 404 - описи нет
      */
     public EquipListDetail detail(long id) throws Exception {
-        CurrentUser user = currentUserService.get();
+        currentUserService.get();
         EquipListDetail res = db.loadSqlRec(EquipSql.one(), Map.of("id", id), EquipListDetail.class);
-        DbRec own = res == null ? null : db.loadRec("equip_list", id, true);
-        SqlQuery seen = EquipSql.visibleOne(id, user.id(), CheckRights.scope(user));
-        if (res == null || (!CheckRights.seesAll(user) && db.loadSqlRec(seen.sql(), seen.params()) == null)) {
+        if (res == null) {
             throw ApiException.notFound("Опись не найдена");
         }
-        return fill(res, own);
+        return fill(res, db.loadRec("equip_list", id, true));
     }
 
     /**
-     * Последняя опись вагона - список имущества вагона в карточке вагона: видна всем, без ограничения видимости описей.
+     * Последняя опись вагона - список имущества вагона в карточке вагона.
      *
      * @return null - описей у вагона нет
      */

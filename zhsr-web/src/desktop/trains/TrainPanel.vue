@@ -2,11 +2,12 @@
   <!-- тело не прокручивается: прокручивается только таблица вагонов внизу -->
   <SidePanel
     :empty="train ? '' : 'Выберите поезд в списке'"
-    :title="train ? t('Поезд {name}', { name: train.name }) : ''"
-    :subtitle="train ? t('{n} вагонов', train.wagons.length) : ''"
+    :title="train ? t('Поезд – {name}', { name: train.name }) : ''"
+    :edit-reason="train ? editReason : null"
     :closable="closable"
-    :scroll="false"
+    :scroll="formPage"
     @close="emit('close')"
+    @edit="emit('edit')"
   >
     <template v-if="train">
       <SidePanelFields>
@@ -16,33 +17,11 @@
           <span>{{ t('Расформирован') }}</span>
           <span>{{ formatDateTime(train.dend) }}</span>
         </template>
-        <span>{{ t('Где вагоны') }}</span>
-        <span>{{ trainPlaceText(train) || '—' }}</span>
         <span>{{ t('По плану') }}</span>
         <span>{{ t('{n} прицепок и отцепок', { n: train.plannedCount }) }}</span>
       </SidePanelFields>
-      <!-- «Редактировать» — кнопкой, как у рейса, и в списке, и на экране состава; без прав видна, но неактивна,
-           причина в подсказке -->
-      <div class="q-mt-md">
-        <q-btn
-          unelevated
-          outline
-          no-caps
-          color="primary"
-          class="zs-soft-border"
-          :disable="!!editReason"
-          :title="editReason || undefined"
-          :label="t('Редактировать')"
-          @click="emit('edit')"
-        />
-      </div>
-
       <!-- рейсы — тем же блоком, что у вагона; от атрибутов — чертой во всю ширину панели -->
-      <section
-        v-if="trips.length > 0"
-        class="train-panel__trips q-pt-md q-px-lg"
-        :class="{ 'train-panel__trips--shrink': formPage }"
-      >
+      <section v-if="trips.length > 0" class="train-panel__trips q-pt-md q-px-lg">
         <TripLinks :trips="trips" :title="pastTrips ? 'Прошлые рейсы' : 'Текущий и будущие рейсы'" />
       </section>
 
@@ -50,13 +29,18 @@
            прокручивается только она. Справа от подписи — «Состав поезда», как «Редактировать» у маршрута. На экране
            состава поезда блока нет: состав — в середине экрана -->
       <section v-if="!formPage" class="train-panel__wagons q-pt-md q-px-lg q-pb-md">
-        <div class="train-panel__head">
-          <span class="train-panel__title">{{ t('Вагоны') }}</span>
-          <SoftLink text="Состав поезда" @click="emit('open')" />
-        </div>
+        <GroupTitle>
+          <span>{{ t('Вагоны') }}</span>
+          <SoftLink text="Состав поезда" class="q-ml-auto" @click="emit('open')" />
+        </GroupTitle>
         <!-- вагонов нет — без таблицы, одной надписью -->
         <DataTable v-if="train.wagons.length > 0" :columns="wagonColumns" :rows="train.wagons" row-key="id" />
         <div v-else class="train-panel__empty">{{ t('Вагонов нет') }}</div>
+      </section>
+
+      <!-- экран состава: под рейсами — подробности (неготовности вагонов) -->
+      <section v-if="$slots.details" class="train-panel__details q-pt-md q-px-lg">
+        <slot name="details" />
       </section>
 
       <!-- низ панели экрана состава (карта поезда) -->
@@ -73,6 +57,7 @@ import { computed } from 'vue'
 import type { TrainCard, TrainRow, TrainRowWagon } from '@/api/trains'
 import type { TripRef } from '@/api/wagons'
 import { t } from '@/boot/i18n'
+import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import { formatDateTime } from '@/shared/format'
 import SidePanel from '../frame/SidePanel.vue'
 import SidePanelFields from '../frame/SidePanelFields.vue'
@@ -82,14 +67,13 @@ import { TripStatus } from '@/shared/constants/systemDicts'
 import SoftLink from '@/shared/components/form/SoftLink.vue'
 import TripLinks from '../trips/TripLinks.vue'
 import { wagonsColumns } from '../wagons/wagonsColumns'
-import { trainPlaceText } from './trainPlace'
 
 /**
- * Панель поезда (Ф-ПОЕ-00): обозначение, где стоят вагоны (как расположение в списке вагонов), число плановых
- * прицепок и отцепок; под атрибутами — кнопка «Редактировать» (обозначение поезда, событие edit; editReason — почему
- * недоступна); ниже — рейсы поезда ссылками на состав поезда с рейсом и вагоны списком по порядку. На списке поездов —
+ * Панель поезда (Ф-ПОЕ-00): обозначение, число плановых
+ * прицепок и отцепок; после заголовка — карандаш «Редактировать» (обозначение поезда, событие edit; editReason — почему
+ * недоступен); ниже — рейсы поезда ссылками на состав поезда с рейсом и вагоны списком по порядку. На списке поездов —
  * блок «Вагоны» с кнопкой «Состав поезда»; на экране состава поезда (formPage) блока «Вагоны» нет (состав — в середине
- * экрана), а внизу — слот bottom. Справочники Station, Depot, Yard, LocationKind, WagonType, WagonModel, TripState готовит страница.
+ * экрана), под рейсами — слот details, внизу — слот bottom; панель тогда прокручивается целиком. Справочники Station, Depot, Yard, LocationKind, WagonType, WagonModel, TripState готовит страница.
  */
 const props = withDefaults(
   defineProps<{
@@ -126,11 +110,16 @@ const wagonColumns = (wagonsColumns as unknown as Column<TrainRowWagon>[])
   flex: none;
   margin: 0 -1.5rem;
   border-top: 0.0625rem solid $zs-border;
+}
 
-  // над картой: длинный список рейсов прокручивается, а не вытесняет её
-  &--shrink {
-    min-height: 0;
-    overflow-y: auto;
+.train-panel__details {
+  flex: none;
+  margin: 0 -1.5rem;
+  border-top: 0.0625rem solid $zs-border;
+
+  // показывать в слоте нечего — нет ни черты, ни отступа
+  &:empty {
+    display: none;
   }
 }
 
@@ -155,19 +144,5 @@ const wagonColumns = (wagonsColumns as unknown as Column<TrainRowWagon>[])
 
 .train-panel__empty {
   color: $zs-text-muted;
-}
-
-.train-panel__head {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.train-panel__title {
-  color: $zs-text-muted;
-  font-size: 0.9rem;
-  font-weight: 600;
 }
 </style>

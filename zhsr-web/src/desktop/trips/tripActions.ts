@@ -28,20 +28,14 @@ export const TRIP_ACTION_LABELS = [
   'Исправить прибытие',
   'Отменить отправление',
   'Отменить прибытие',
-  'Отцепка',
-  'Прицепка',
   'Отменить рейс',
 ]
-
-/** Действия-переходы в другое окно, а не диалог: в панели — мягкими ссылками (SoftLink). */
-export const NAV_ACTIONS = ['Формирование поезда', 'Отцепка', 'Прицепка']
 
 const FIX_REASON = 'Исправить можно в течение 10 минут после отметки'
 const CANCEL_REASON = 'Отменить можно в течение 10 минут после отметки'
 const PLANNER_REASON = 'Только планировщик вагонов'
 const MARK_REASON = 'Отмечает ЛНП этого рейса'
 const NO_TRAIN_REASON = 'У рейса не назначен поезд'
-const COUPLE_REASON = 'Прицепку и отцепку в рейсе оформляет ЛНП этого рейса или мастер депо'
 
 /** Почему действие недоступно: сначала нет прав (rights — права есть, reason — текст), затем status; пусто — доступно. */
 const why = (rights: boolean, reason: string, status: string) => (rights ? status : t(reason))
@@ -60,7 +54,7 @@ export function createTripReason(): string {
 
 /**
  * Действия с рейсом — общие для панели рейса и меню строки списка рейсов: формирование, правка, отметки отправления
- * и прибытия и их исправление, отцепка и прицепка, отмена. Видны все; недоступное — с причиной. Вызывается в setup.
+ * и прибытия и их исправление, отмена. Видны все; недоступное — с причиной. Вызывается в setup.
  *
  * @param changed рейс изменился — список загружается заново
  */
@@ -77,9 +71,6 @@ export function useTripActions(changed: () => void) {
     const canMark = isChief || isAdmin
     // редактирует и отменяет рейс планировщик вагонов
     const isPlanner = isAdmin || hasRole(u, RoleType.WAGON_PLANNER)
-    // прицепку и отцепку в рейсе оформляют начальник поезда этого рейса и мастер депо станции маршрута; станцию
-    // проверяет сервер
-    const canCouple = canMark || hasRole(u, RoleType.MASTER)
     const fixDeparture = markEditable(trip.departureMarkedDt, now.value)
     const fixArrival = markEditable(trip.arrivalMarkedDt, now.value)
     const status = (...allowed: number[]) => statusReason(trip, ...allowed)
@@ -128,16 +119,6 @@ export function useTripActions(changed: () => void) {
         run: () => void cancelMark(trip, false),
       },
       {
-        label: 'Отцепка',
-        reason: why(canCouple, COUPLE_REASON, status(TripStatus.IN_PROGRESS)),
-        run: () => couple(trip, 'detach'),
-      },
-      {
-        label: 'Прицепка',
-        reason: why(canCouple, COUPLE_REASON, status(TripStatus.IN_PROGRESS)),
-        run: () => couple(trip, 'attach'),
-      },
-      {
         label: 'Отменить рейс',
         reason: why(isPlanner, PLANNER_REASON, status(TripStatus.PLANNED)),
         run: () => void cancel(trip),
@@ -147,10 +128,6 @@ export function useTripActions(changed: () => void) {
 
   function openForm(trip: TripRow) {
     void openTripTrain(router, trip.id, trip.train?.id ?? null)
-  }
-
-  function couple(trip: TripRow, kind: string) {
-    void router.push({ name: 'trip-coupling', params: { id: trip.id, kind } })
   }
 
   async function edit(trip: TripRow) {

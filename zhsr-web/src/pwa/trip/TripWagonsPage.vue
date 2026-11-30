@@ -4,17 +4,31 @@
     <LoadSpinner v-if="busy.active.value && !crew" />
 
     <template v-if="crew">
-      <div class="trip-wagons__head">
-        {{ t('Вагоны') }}
-        <span class="trip-wagons__muted">{{ t('{n} вагонов', items.length) }}</span>
-      </div>
-      <!-- строки вагона (WagonOption): номер, тип, справа — ответственные; под ними — готовность по норме проводников -->
+      <GroupTitle>
+        <span>{{ t('Вагоны') }}</span>
+        <span class="trip-wagons__muted q-ml-auto text-weight-regular">{{ t('{n} вагонов', riding.length) }}</span>
+      </GroupTitle>
+      <!-- строки вагона (WagonOption): номер, тип, справа — ответственные; под ними — пометки о прицепках и отцепках и
+           готовность по норме проводников; вагон вне состава — бледной строкой -->
       <div class="trip-wagons__list">
-        <div v-for="w in items" :key="w.number" class="trip-wagons__row q-py-sm q-px-md">
+        <div
+          v-for="w in items"
+          :key="w.number"
+          class="trip-wagons__row q-py-sm q-px-md"
+          :class="{ 'trip-wagons__row--ghost': w.ghost }"
+        >
           <WagonOption :number="w.number" :type="w.type" :place="w.place" />
-          <div v-if="w.issues.length" class="trip-wagons__warn q-mt-xs">
-            <div class="trip-wagons__warn-title">{{ t('Проводники не по норме') }}</div>
-            <div v-for="issue in w.issues" :key="issue">{{ issue }}</div>
+          <div
+            v-for="mark in w.marks"
+            :key="mark.text"
+            class="trip-wagons__mark"
+            :class="{ 'trip-wagons__mark--muted': mark.muted }"
+          >
+            {{ mark.text }}
+          </div>
+          <div v-if="w.issues.length" class="q-mt-xs">
+            <ReadinessChip :level="normLevel">{{ t('Проводники не по норме') }}</ReadinessChip>
+            <div v-for="issue in w.issues" :key="issue" class="trip-wagons__detail">{{ issue }}</div>
           </div>
         </div>
         <div v-if="items.length === 0" class="trip-wagons__muted q-py-lg q-px-md">{{ t('Вагонов нет') }}</div>
@@ -27,26 +41,36 @@
 import { computed, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 
+import type { TrainCard } from '@/api/trains'
+import { fetchTrain } from '@/api/trains'
 import type { TripCrew } from '@/api/trips'
 import { fetchTripCrew } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
+import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
 import WagonOption from '@/shared/components/WagonOption.vue'
 import { loadCached } from '@/shared/offline/cache'
+import ReadinessChip from '@/shared/components/ReadinessChip.vue'
+import { ReadinessLevel } from '@/shared/constants/ReadinessLevel'
+import { CrewDuty, TripStatus } from '@/shared/constants/systemDicts'
+import { placeGhosts, tripWagonMarks } from '@/shared/trains/tripWagonMarks'
 import { crewNorm } from '@/shared/trips/crewNorm'
 import { userName } from '@/shared/user'
 import PwaPage from '../components/PwaPage.vue'
 
 /**
- * Состав поезда рейса на телефоне — по ссылке «Состав» в карточке бригады: вагоны, которые едут в поезде, по позиции,
- * строками WagonOption: номер, тип, справа — ответственные из бригады; под вагоном с невыполненной нормой проводников
- * — «Проводники не по норме» и причины. Без связи — сохранённая
- * на телефоне копия.
+ * Состав поезда рейса на телефоне — по ссылке «Состав» в карточке бригады, всегда на сейчас (до отправления — состав на
+ * отправление, у выполненного рейса — на прибытие). Строки WagonOption: номер, тип с позицией, справа — ответственные
+ * из бригады. Вместе с настоящим — прошлое и будущее рейса (tripWagonMarks): пометки о прицепках и отцепках под
+ * вагоном, ожидающие — серым; отцепленные и ожидающие прицепки вагоны — бледными строками без позиции на своих местах.
+ * Под вагоном состава с невыполненной нормой проводников — плашка «Проводники не по норме» (жёлтая; в бригаде нет
+ * ни одного проводника — красная) и причины. Без связи —
+ * сохранённая на телефоне копия.
  *
  * @prop id рейс
  */
@@ -59,22 +83,61 @@ const error = ref<ShownError | null>(null)
 
 const subtitle = computed(() => (crew.value ? `${crew.value.trip.trainNumber} • ${crew.value.trip.name}` : ''))
 
+const card = shallowRef<TrainCard | null>(null)
+
+/** Вагоны, которые едут в поезде, по позиции. */
+const riding = computed(() => crew.value?.wagons.filter((w) => w.riding).sort((a, b) => a.seq - b.seq) ?? [])
+
+/**
+ * Пометки о прицепках и отцепках рейса и вагоны вне состава. Состав — на сейчас; до отправления — на отправление рейса,
+ * у выполненного — на прибытие.
+ */
+const past = computed(() => {
+  const c = crew.value
+  const train = card.value
+  if (!c || !train || c.trip.tripStatusType === TripStatus.CANCELLED) return null
+  const planned = c.trip.tripStatusType === TripStatus.PLANNED
+  let at = Date.now()
+  if (planned) at = Math.max(Date.parse(c.trip.plannedDt), train.lastFactDt ? Date.parse(train.lastFactDt) : 0)
+  else if (c.trip.tripStatusType === TripStatus.DONE) at = Date.parse(c.trip.arrivedDt!)
+  return tripWagonMarks(train, c.trip.id, { at, planView: planned, present: riding.value.map((w) => w.wagon) })
+})
+
+/** Уровень невыполненной нормы: без единого проводника в бригаде — неустранимая проблема. */
+const normLevel = computed(() =>
+  crew.value?.crew.some((m) => m.crewDutyType === CrewDuty.CONDUCTOR)
+    ? ReadinessLevel.PROBLEM
+    : ReadinessLevel.CRITICAL,
+)
+
 const items = computed(() => {
   const c = crew.value
   if (!c) return []
   const norm = crewNorm(c).wagons
-  return c.wagons
-    .filter((w) => w.riding)
-    .sort((a, b) => a.seq - b.seq)
-    .map((w) => {
-      const usrs = c.crew.filter((m) => m.wagons.includes(w.number)).map((m) => userName(m.usr))
-      return {
-        issues: norm.find((n) => n.number === w.number)?.issues ?? [],
-        number: w.number,
-        type: `${w.seq}. ${dictManager.getValue('WagonType', w.wagonType)}`,
-        place: usrs.length > 0 ? usrs.join(', ') : t('не назначен'),
-      }
-    })
+  const inside = new Map(riding.value.map((w) => [w.wagon, w]))
+  const wagons = new Map(card.value?.trainWagons.map((w) => [w.wagon, w]) ?? [])
+  const lines = placeGhosts(
+    riding.value.map((w) => w.wagon),
+    past.value?.ghosts ?? [],
+  )
+  return lines.flatMap(({ wagon: id, ghost }) => {
+    const member = inside.get(id)
+    const wagon = member ?? wagons.get(id)
+    if (!wagon) return []
+    const type = dictManager.getValue('WagonType', wagon.wagonType)
+    const usrs = member ? c.crew.filter((m) => m.wagons.includes(wagon.number)).map((m) => userName(m.usr)) : []
+    return [
+      {
+        number: wagon.number,
+        ghost,
+        type: member ? `${member.seq}. ${type}` : type,
+        // у вагона вне состава ответственные рейса не показываются
+        place: ghost ? '' : usrs.length > 0 ? usrs.join(', ') : t('не назначен'),
+        marks: past.value?.marks.get(id) ?? [],
+        issues: member ? (norm.find((n) => n.number === wagon.number)?.issues ?? []) : [],
+      },
+    ]
+  })
 })
 
 async function load() {
@@ -85,6 +148,8 @@ async function load() {
         loadCached(`crew:${props.id}`, () => fetchTripCrew(Number(props.id))),
         dictManager.prepareDict('WagonType'),
       ])
+      const train = cached.data.trip.train
+      card.value = train ? (await loadCached(`trip-train:${props.id}`, () => fetchTrain(train.id))).data : null
       crew.value = cached.data
     })
   } catch (e) {
@@ -100,15 +165,6 @@ function goBack() {
 </script>
 
 <style scoped lang="scss">
-.trip-wagons__head {
-  display: flex;
-  flex: none;
-  align-items: baseline;
-  justify-content: space-between;
-  font-size: 0.9rem;
-  font-weight: 600;
-}
-
 .trip-wagons__list {
   flex: 0 1 auto;
   min-height: 0;
@@ -122,13 +178,21 @@ function goBack() {
   border-top: 0.1rem solid $zs-border-row;
 }
 
-.trip-wagons__warn {
-  color: $zs-error-fg;
-  font-size: 0.8rem;
+.trip-wagons__row--ghost {
+  opacity: 0.55;
 }
 
-.trip-wagons__warn-title {
-  font-weight: 600;
+.trip-wagons__mark {
+  font-size: 0.8rem;
+
+  &--muted {
+    color: $zs-text-muted;
+  }
+}
+
+.trip-wagons__detail {
+  color: $zs-text-muted;
+  font-size: 0.8rem;
 }
 
 .trip-wagons__muted {

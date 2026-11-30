@@ -69,11 +69,7 @@
         "id": "staff",
         "label": "Сотрудники",
         "route": "staff",
-        "roles": [
-          1,
-          12,
-          14
-        ]
+        "roles": [1, 12, 14]
       },
       {
         "id": "admin-group-routes",

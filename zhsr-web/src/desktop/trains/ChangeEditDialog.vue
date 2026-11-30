@@ -29,6 +29,15 @@
       :fact="plan ? null : change"
       :train-wagon-seq="seqChange"
     />
+    <!-- план в рейсе: выбранные заранее ответственные -->
+    <FormField v-if="planInTrip && !seqChange" label="Ответственные за вагон">
+      <ResponsiblePicker
+        v-model="responsible"
+        :station="whereEl!.targetStation"
+        :trip="whereEl!.state.trip"
+        :current="change.responsibleUsrs"
+      />
+    </FormField>
     <FormField v-if="seqChange" label="Порядок вагонов">
       <div class="change-fact__value">{{ seqText }}</div>
     </FormField>
@@ -54,6 +63,7 @@ import { isAttach, isSeq, isWaiting } from '@/shared/trains/trainJournal'
 import type { StopGroup } from './attach'
 import type { ChangeInitial } from './changeWhere'
 import ChangeWhereFields from './ChangeWhereFields.vue'
+import ResponsiblePicker from '@/shared/wagons/ResponsiblePicker.vue'
 
 /**
  * Исправление записи журнала поезда (Ф-ПОЕ-02). Ожидающий план — целиком: место (рейс и остановка или станция), плановое
@@ -117,6 +127,9 @@ const { rows: problemRows, error: problemsError } = useWagonProblems(() => {
     plan: props.change.id,
   }
 })
+const planInTrip = computed(() => plan.value && !!whereEl.value && whereEl.value.state.trip !== null)
+// выбранные заранее; никого — не выбраны
+const responsible = ref<number[]>(props.change.responsibleUsrs.map((u) => u.id))
 const running = ref(false)
 // ошибка формы: проверки (formError) или запроса (shownError, запрос второй строкой); null — ошибки нет
 const error = ref<ShownError | null>(null)
@@ -130,7 +143,13 @@ async function save() {
       error.value = formError(choice)
       return
     }
-    body = { ...choice, wagons: [], fact: false, responsibleUsrs: [] }
+    const chosen = planInTrip.value && responsible.value.length > 0
+    body = {
+      ...choice,
+      wagons: [],
+      fact: false,
+      responsibleUsrs: chosen ? responsible.value : null,
+    }
   } else {
     body = {
       wagons: [],

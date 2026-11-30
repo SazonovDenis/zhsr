@@ -129,9 +129,9 @@ const columns = defineColumns<EquipListRow>([
   {
     field: 'createdDt',
     title: 'Начата',
-    // по ширине даты «17.11 17:32» (цифры по 1ch, точка, двоеточие и пробел уже) и отступов слева 1rem и справа (dense);
+    // ширина постоянная, в rem: ch в шапке (жирный шрифт) и в строках разный; вмещает дату с годом «17.11.2025 17:32»,
     // дата не переносится
-    width: 'calc(9.5ch + 1.3rem)',
+    width: '7.5rem',
     dense: true,
     cellClass: 'text-no-wrap',
     sortable: true,

@@ -66,10 +66,10 @@
         </FormSection>
 
         <div class="transfer__list">
-          <div class="transfer__list-head">
-            <span class="transfer__caption">{{ t('Вагоны') }}</span>
-            <span class="zs-sub">{{ selText }}</span>
-          </div>
+          <GroupTitle>
+            <span>{{ t('Вагоны') }}</span>
+            <span class="zs-sub text-weight-regular">{{ selText }}</span>
+          </GroupTitle>
           <DataTable :columns="columns" :rows="wagons" row-key="id" :loading="wagonsBusy" :empty="emptyText" />
         </div>
       </div>
@@ -100,6 +100,7 @@ import ErrorBox from '@/shared/components/ErrorBox.vue'
 import FormField from '@/shared/components/form/FormField.vue'
 import FormSection from '@/shared/components/form/FormSection.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
+import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import DatePicker from '@/shared/components/period/DatePicker.vue'
 import { ActStatus, RoleType } from '@/shared/constants/systemDicts'
 import DataTable from '@/shared/components/table/DataTable.vue'
@@ -120,8 +121,6 @@ import {
   transferPlaceText,
 } from '@/shared/transferPlace'
 import { currentUser, hasRole, loadCurrentUser, userName } from '@/shared/user'
-import type { ResponsibleChoice } from '@/shared/wagons/responsible'
-import { responsibleUsrs } from '@/shared/wagons/responsible'
 import ResponsiblePicker from '@/shared/wagons/ResponsiblePicker.vue'
 import DesktopFrame from '../frame/DesktopFrame.vue'
 import { wagonsColumns } from '../wagons/wagonsColumns'
@@ -294,7 +293,6 @@ const okHint = computed(() => {
   if (!mode.value) return t('Ваша роль не участвует в такой передаче')
   if (!time.value) return t('Укажите время акта')
   if (immediate.value && !giver.value) return t('Выберите, кто сдал вагоны')
-  if (responsible.value === null) return t('Выберите ответственных за вагоны')
   if (selected.value.length === 0) return t('Отметьте вагоны')
   return ''
 })
@@ -302,8 +300,8 @@ const canSave = computed(() => !running.value && !okHint.value)
 
 const back = () => void router.push({ name: 'acts' })
 
-// ответственные за вагоны акта; null — ещё не выбраны
-const responsible = ref<ResponsibleChoice>(null)
+// ответственные за вагоны акта; никого — не назначены
+const responsible = ref<number[]>([])
 
 // кто сдал — свой выпадающий список, страница его не ждёт; ошибка — в самом списке
 const givers = shallowRef<UserRef[]>([])
@@ -384,7 +382,7 @@ async function save() {
         wagon: wagons.value.find((w) => w.number === number)!.id,
         withProperty: chosen.value[number]!,
       })),
-      responsibleUsrs: responsibleUsrs(responsible.value),
+      responsibleUsrs: responsible.value,
     })
     Notify.create({
       message:
@@ -454,18 +452,6 @@ async function save() {
   gap: 0.6rem;
   min-width: 0;
   min-height: 0;
-}
-
-.transfer__list-head {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-}
-
-.transfer__caption {
-  color: $zs-text-muted;
-  font-size: 0.9rem;
-  font-weight: 600;
 }
 
 .transfer__footer {

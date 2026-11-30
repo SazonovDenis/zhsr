@@ -4,6 +4,9 @@ import kz.kis.kiscore.model.DbRec;
 import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.constants.LocationType;
+import kz.zhsr.app.constants.TrainWagonChangeType;
+import kz.zhsr.app.constants.TrainWagonKind;
+import kz.zhsr.app.constants.TrainWagonPlanStatus;
 import kz.zhsr.app.constants.TripResponsibleLayer;
 import kz.zhsr.app.constants.TripStatus;
 import kz.zhsr.app.constants.WagonResponsibleKind;
@@ -416,11 +419,24 @@ public class TripResponsibleService {
         boolean plan = isPlan(layer, status);
         return crew.getWagons().stream()
                 .filter(TripCrew.Wagon::isRiding)
+                // вагон, который отцепят в пути, до прибытия не доедет: на стадии "прибытие" у него выбор ответственных
+                // плана отцепки (TrainService)
+                .filter(w -> layer != TripResponsibleLayer.AFTER || !detachesOnTheWay(crew, w))
                 .filter(w -> plan || (status == TripStatus.IN_PROGRESS
                         ? Objects.equals(w.getLocationType(), LocationType.TRIP) && w.getTrip() != null && w.getTrip().getId() == trip
                         : !Objects.equals(w.getLocationType(), LocationType.TRIP)))
                 .sorted(Comparator.comparingInt(TripCrew.Wagon::getSeq))
                 .toList();
+    }
+
+    /** У вагона есть ожидающий план отцепки этого рейса на остановке в пути. */
+    private static boolean detachesOnTheWay(TripCrew crew, TripCrew.Wagon wagon) {
+        Long departure = crew.getTrip().getRouteStations().isEmpty() ? null : crew.getTrip().getRouteStations().get(0);
+        return wagon.getChanges().stream().anyMatch(c -> c.getKind() == TrainWagonKind.PLAN
+                && c.getPlanStatus() != null && c.getPlanStatus() == TrainWagonPlanStatus.WAITING
+                && c.getChangeType() != null && c.getChangeType() == TrainWagonChangeType.DETACH
+                && c.getTrip() != null && c.getTrip().getId() == crew.getTrip().getId()
+                && !Objects.equals(c.getRouteStation(), departure));
     }
 
     /**

@@ -22,21 +22,21 @@
       </div>
 
       <template v-else>
-        <div class="item-panel__head q-mt-lg">
-          <span class="item-panel__title">{{ t('Нормативы') }}</span>
+        <GroupTitle class="item-panel__head q-mt-lg">
+          <span>{{ t('Нормативы') }}</span>
           <q-btn
             unelevated
             outline
             dense
             no-caps
             color="primary"
-            class="zs-soft-border"
+            class="q-ml-auto zs-soft-border"
             padding="0.1rem 0.6rem"
             @click="editNorm(null)"
           >
             {{ t('Добавить норматив') }}
           </q-btn>
-        </div>
+        </GroupTitle>
         <LoadSpinner v-if="busy.active.value && norms.length === 0" />
         <ErrorBox v-else-if="error" :error="error" :retry="load" />
         <div v-else-if="norms.length === 0" class="item-panel__note">
@@ -83,6 +83,7 @@ import { valueKindText } from '@/shared/checks/labels'
 import { numText } from '@/shared/checks/texts'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
+import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import { dictChoices, dictSource } from '@/shared/dict/dictChoices'
 import { compareText } from '@/shared/format'
 import { dictManager } from '@/shared/dict/DictManager'
@@ -224,15 +225,7 @@ async function editNorm(norm: CheckNorm | null) {
 
 <style scoped lang="scss">
 .item-panel__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   margin-bottom: 0.5rem;
-}
-
-.item-panel__title {
-  font-size: 0.9rem;
-  font-weight: 600;
 }
 
 .item-panel__note {

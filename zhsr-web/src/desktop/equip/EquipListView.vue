@@ -3,7 +3,7 @@
        над каждой подзаголовок -->
   <div class="equip-view" :class="{ 'equip-view--columns': columns }">
     <div class="equip-view__col equip-view__col--card">
-      <div v-if="columns" class="equip-view__section-title">{{ t('Опись') }}</div>
+      <GroupTitle v-if="columns">{{ t('Опись') }}</GroupTitle>
       <div class="equip-view__card">
         <SidePanelFields>
           <!-- в две колонки заголовка с шаблоном и датой нет — они первыми полями -->
@@ -58,7 +58,7 @@
     </div>
 
     <div class="equip-view__col equip-view__col--items">
-      <div v-if="columns" class="equip-view__section-title">{{ t('Имущество') }}</div>
+      <GroupTitle v-if="columns">{{ t('Имущество') }}</GroupTitle>
       <div class="equip-view__items" :class="columns ? 'q-mt-none' : 'q-mt-md'">
         <div class="equip-view__line equip-view__head" :class="{ 'equip-view__line--short': shortColumn }">
           <span>{{ t('Позиция') }}</span>
@@ -113,6 +113,7 @@ import { treeRows, treeRowsWhere } from '@/shared/checks/tree'
 import { valueTone } from '@/shared/checks/valueView'
 import type { ChoiceId, ChoiceItem } from '@/shared/components/choice/choice'
 import CbButton from '@/shared/components/choice/CbButton.vue'
+import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import SoftRouteLink from '@/shared/components/form/SoftRouteLink.vue'
 import { dictManager } from '@/shared/dict/DictManager'
 import { formatDateTime } from '@/shared/format'
@@ -253,12 +254,6 @@ function photosOf(v: EquipListValue): RequestPhoto[] {
     padding-top: 1rem;
     background: $zs-bg-panel;
   }
-}
-
-.equip-view__section-title {
-  color: $zs-text-muted;
-  font-size: 0.9rem;
-  font-weight: 600;
 }
 
 .equip-view__violations {

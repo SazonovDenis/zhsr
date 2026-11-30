@@ -32,7 +32,7 @@
     <!-- шаг деталей -->
     <template v-if="stepName === 'details'">
       <div class="wizard__field">
-        <span class="wizard__label">{{ t('Критичность') }}</span>
+        <FieldLabel>{{ t('Критичность') }}</FieldLabel>
         <CbSegment
           :model-value="draft.severityType"
           single
@@ -43,7 +43,7 @@
         />
       </div>
       <div v-if="canChooseExecutor" class="wizard__field">
-        <span class="wizard__label">{{ t('Исполнитель') }}</span>
+        <FieldLabel>{{ t('Исполнитель') }}</FieldLabel>
         <CbList
           :model-value="draft.executorUsr"
           single
@@ -61,11 +61,11 @@
         </CbList>
       </div>
       <div class="wizard__field">
-        <span class="wizard__label">{{ t('Описание') }}</span>
+        <FieldLabel>{{ t('Описание') }}</FieldLabel>
         <NoteInput v-model="draft.description" placeholder="Например: в 3-м купе не закрывается окно" />
       </div>
       <div class="wizard__field">
-        <span class="wizard__label">{{ t('Фото • {n} из 5', { n: draft.photos.length }) }}</span>
+        <FieldLabel>{{ t('Фото • {n} из 5', { n: draft.photos.length }) }}</FieldLabel>
         <PhotoPicker v-model="draft.photos" :max="5" large compress />
       </div>
     </template>
@@ -93,6 +93,7 @@ import type { RequestDraft, StaffCandidate } from '@/api/requests'
 import { createRequest, fetchServiceStaff, updateRequest } from '@/api/requests'
 import type { TripRef, RequestWagon } from '@/api/wagons'
 import { t } from '@/boot/i18n'
+import FieldLabel from '@/shared/components/form/FieldLabel.vue'
 import NoteInput from '@/shared/components/form/NoteInput.vue'
 import { randomGuid } from '@/shared/db/db'
 import { dictChoices } from '@/shared/dict/dictChoices'
@@ -492,16 +493,6 @@ div.wizard__caption {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-}
-
-.wizard__label {
-  font-size: 0.9rem;
-  font-weight: 600;
-}
-
-// надпись шага на странице: под ней отступ как у подписи поля (0.5rem вместо промежутка между блоками 1rem)
-div.wizard__label {
-  margin-bottom: -0.5rem;
 }
 
 .wizard__error {

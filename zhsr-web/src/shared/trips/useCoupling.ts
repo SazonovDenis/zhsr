@@ -19,18 +19,16 @@ import { planProblemPhrase } from '@/shared/trains/wagonProblemText'
 import { tripRefDatedText } from '@/shared/trips/tripRefText'
 import { currentUser, loadCurrentUser } from '@/shared/user'
 import { placeText } from '@/shared/wagonPlace'
-import type { ResponsibleChoice } from '@/shared/wagons/responsible'
-import { responsibleUsrs } from '@/shared/wagons/responsible'
 
 /** Позиция «в конец» в выборе позиции прицепки. */
 export const SEQ_END = Number.MAX_SAFE_INTEGER
 
 /**
- * Прицепка или отцепка в рейсе сразу, без плана (Ф-АКТ-01) — общее для экранов десктопа и телефона: рейс,
+ * Прицепка или отцепка в рейсе сразу, без плана (Ф-АКТ-01) — для экрана телефона: рейс,
  * промежуточные остановки, позиция прицепки, основания и примечания (приказ, причина), ответственные за вагоны,
  * список вагонов и оформление. Остановка по умолчанию — станция пользователя, если она среди промежуточных остановок.
  * Прицепка ставит вагоны подряд с выбранной позиции, вагоны с неё сдвигаются назад; отцепка сдвигает вагоны за
- * отцепленным вперёд. Ответственные выбираются обязательно: сотрудники или «не назначен». Проверки — на сервере: вагоны
+ * отцепленным вперёд. Ответственные — у каждого вагона свои (submitEach). Проверки — на сервере: вагоны
  * списка отмечаются любые. До сохранения — предупреждения, что будет мешать планам вагонов (problemRows, notesOf, warnText).
  */
 export function useCoupling(tripId: number, attach: boolean, busy: Busy) {
@@ -45,8 +43,6 @@ export function useCoupling(tripId: number, attach: boolean, busy: Busy) {
   const selected = ref<string[]>([])
   // позиция первого прицепляемого вагона; SEQ_END — в конец
   const seq = ref<number>(SEQ_END)
-  // ответственные за вагоны; null — ещё не выбраны
-  const responsible = ref<ResponsibleChoice>(null)
   const error = ref<ShownError | null>(null)
   const running = ref(false)
 
@@ -156,10 +152,6 @@ export function useCoupling(tripId: number, attach: boolean, busy: Busy) {
   }
 
   const chosen = computed(() => wagons.value.filter((w) => selected.value.includes(w.number)))
-  const canSubmit = computed(
-    () => !!stop.value && !!time.value && responsible.value !== null && chosen.value.length > 0 && !running.value,
-  )
-
   /** Вагон стоит в депо или парке отстоя: прицепить нельзя, можно вернуть на станцию актом приёма-передачи. */
   const returnable = (w: CouplingWagon) =>
     attach && !w.busy && (w.locationType === LocationType.DEPOT || w.locationType === LocationType.YARD)
@@ -171,31 +163,6 @@ export function useCoupling(tripId: number, attach: boolean, busy: Busy) {
     if (chosen.value.some((w) => w.locationType !== first.locationType || w.place !== first.place)) return null
     return first.locationType === LocationType.DEPOT ? { depot: first.place } : { yard: first.place }
   })
-
-  /** Прицепить или отцепить. @return true — оформлено */
-  async function submit(): Promise<boolean> {
-    if (!stop.value) return false
-    error.value = null
-    running.value = true
-    try {
-      await coupleWagons(tripId, {
-        changeType: type,
-        routeStation: stop.value,
-        comment: comment.value,
-        // отмеченные — в порядке списка: так они и встанут в поезд подряд
-        wagons: wagons.value.filter((w) => selected.value.includes(w.number)).map((w) => w.wagon),
-        time: isoDateTime(new Date(time.value!)),
-        seq: attach && seq.value <= riding.value.length ? seq.value : null,
-        responsibleUsrs: responsibleUsrs(responsible.value),
-      })
-      return true
-    } catch (e) {
-      error.value = shownError(e)
-      return false
-    } finally {
-      running.value = false
-    }
-  }
 
   /**
    * Прицепить или отцепить с ответственными у каждого вагона своими: вагоны с одинаковыми ответственными — одним
@@ -250,7 +217,6 @@ export function useCoupling(tripId: number, attach: boolean, busy: Busy) {
     selected,
     seq,
     seqChoices,
-    responsible,
     error,
     running,
     problemRows: picked.rows,
@@ -261,8 +227,6 @@ export function useCoupling(tripId: number, attach: boolean, busy: Busy) {
     whereText,
     load,
     setStop,
-    canSubmit,
-    submit,
     submitEach,
     returnable,
     returnFrom,

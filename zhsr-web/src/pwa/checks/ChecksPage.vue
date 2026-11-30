@@ -1,22 +1,16 @@
 <template>
   <PwaPage>
-    <!-- список не по вагонам (все или только свои) — с периодом, по умолчанию последний месяц -->
-    <PeriodPicker
-      v-if="byPeriod"
-      v-model:start-date="from"
-      v-model:end-date="to"
-      class="checks__period"
-      :periods="PERIODS"
-    />
+    <!-- список — с периодом, по умолчанию последний месяц -->
+    <PeriodPicker v-model:start-date="from" v-model:end-date="to" class="checks__period" :periods="PERIODS" />
 
     <!-- у пользователя есть рейс: «Мои» — проведённые им, «Мой рейс» — по его рейсу -->
     <CbSegment v-if="userTrip" v-model="show" single required :values="SHOW" class="checks__show" />
 
-    <!-- что видно: подпись группы, как «Открытые» в заявках, и число строк -->
-    <div class="zs-group-head">
-      <span>{{ t(scopeTitle) }}</span>
+    <!-- что показано: подпись группы, как «Открытые» в заявках, и число строк -->
+    <GroupTitle class="zs-group-head">
+      <span>{{ t(listTitle) }}</span>
       <span class="checks__count q-py-none q-px-sm">{{ shown.length }}</span>
-    </div>
+    </GroupTitle>
 
     <LoadSpinner v-if="busy.active.value && shown.length === 0" />
     <ErrorBox v-else-if="error" :error="error" :retry="load" class="checks__error q-py-sm q-px-md" />
@@ -73,6 +67,7 @@ import CbSegment from '@/shared/components/choice/CbSegment.vue'
 import type { ChoiceItem } from '@/shared/components/choice/choice'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
+import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
@@ -80,42 +75,16 @@ import { formatDateTime } from '@/shared/format'
 import { wagonShortText } from '@/shared/requests/requestView'
 import { tripRefText } from '@/shared/trips/tripRefText'
 import PeriodPicker from '@/shared/components/period/PeriodPicker.vue'
-import { CrewDuty, RoleType } from '@/shared/constants/systemDicts'
-import { currentUser, hasRole, loadCurrentUser, userName } from '@/shared/user'
+import { currentUser, loadCurrentUser, userName } from '@/shared/user'
 import PwaPage from '../components/PwaPage.vue'
 
 /**
  * Вкладка «Описи» на телефоне: кнопка «+» (мастер CheckStartPage: чек-лист Ф-ЧЕК-03 или опись Ф-ЭКП-02) — тем, кто их
  * проводит; у пользователя с рейсом — переключатель «Мои» (проведённые им) / «Мой рейс» (по его рейсу); над списком —
- * подпись, что именно видно; список не по вагонам — с периодом (по умолчанию месяц). Список
- * проведённых чек-листов и описей, новые первыми (Ф-ЧЕК-04, Ф-ЭКП-03; видимость — как на
- * сервере). Нажатие на строку открывает просмотр.
+ * подпись, что именно показано; период (по умолчанию месяц). Список проведённых чек-листов и описей, новые первыми
+ * (Ф-ЧЕК-04, Ф-ЭКП-03; видны всем). Нажатие на строку открывает просмотр.
  */
 
-/**
- * Что видно пользователю — как на сервере (CheckRights): все — администратор, руководитель, инструктор, мастер депо,
- * приёмщик; проводник — по своим вагонам рейса; ЛНП и ПЭМ — по вагонам своего рейса; остальные — проведённые сами.
- * И всем — проведённые ими самими.
- */
-type Scope = 'all' | 'wagons' | 'trip' | 'own'
-
-const SEE_ALL: number[] = [RoleType.ADMIN, RoleType.MANAGER, RoleType.INSTRUCTOR, RoleType.MASTER, RoleType.RECEIVER]
-
-const scope = computed<Scope>(() => {
-  const u = currentUser.value
-  if (SEE_ALL.some((r) => hasRole(u, r))) return 'all'
-  const duty = u?.trip?.crewDutyType
-  if (duty === CrewDuty.CONDUCTOR) return 'wagons'
-  if (duty === CrewDuty.LNP || duty === CrewDuty.PEM) return 'trip'
-  return 'own'
-})
-
-const SCOPE_TITLE: Record<Scope, string> = {
-  all: 'Все за период',
-  wagons: 'Ваших вагонов и проведённые вами',
-  trip: 'Вагонов вашего рейса и проведённые вами',
-  own: 'Проведённые вами за период',
-}
 /** Рейс пользователя: есть — переключатель «Мои» / «Мой рейс». */
 const userTrip = computed(() => currentUser.value?.trip ?? null)
 const SHOW: ChoiceItem[] = [
@@ -125,13 +94,10 @@ const SHOW: ChoiceItem[] = [
 // по умолчанию — «Мой рейс»: всё, что видно по рейсу, вместе с проведёнными самим
 const show = ref<string>('trip')
 
-const scopeTitle = computed(() => {
-  if (!userTrip.value) return SCOPE_TITLE[scope.value]
+const listTitle = computed(() => {
+  if (!userTrip.value) return 'Все за период'
   return show.value === 'mine' ? 'Проведённые вами' : 'По вашему рейсу'
 })
-
-/** Список не ограничен вагонами: нужен период. */
-const byPeriod = computed(() => scope.value === 'all' || scope.value === 'own')
 
 // период — встроенные периоды выбора периода: сегодня, 3 дня, неделя, месяц; по умолчанию месяц — по сегодня
 const PERIODS = ['d1', 'd3', 'd7', 'm1']
@@ -218,14 +184,13 @@ const shown = computed<Row[]>(() => {
 async function load() {
   error.value = null
   try {
-    // пользователь — раньше списка: от его роли зависит, нужен ли период
     await busy.run(Promise.all([loadCurrentUser(), dictManager.prepareDict('WagonType')]))
     const filter = {
       template: null,
       wagon: null,
       query: '',
-      from: byPeriod.value ? from.value : null,
-      to: byPeriod.value ? to.value : null,
+      from: from.value,
+      to: to.value,
     }
     const [c, e] = await busy.run(Promise.all([fetchCheckLists(filter), fetchEquipLists(filter)]))
     checks.value = c

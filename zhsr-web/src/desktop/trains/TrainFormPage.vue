@@ -1,7 +1,7 @@
 <template>
   <DesktopFrame v-model:floating="floating" :back="back" :right-open="true">
     <template #header>
-      <h1 class="desktop-frame__title">{{ card ? t('Поезд {name}', { name: card.name }) : t('Поезд') }}</h1>
+      <h1 class="desktop-frame__title">{{ card ? t('Поезд – {name}', { name: card.name }) : t('Поезд') }}</h1>
       <div v-if="card" class="desktop-frame__actions">
         <q-btn
           unelevated
@@ -63,16 +63,19 @@
       />
       <div class="train-form__moment">
         <!-- рейс поезда: состав на отправление рейса, журнал — записи рейса; не выбран — состав сейчас -->
-        <div class="row items-center q-gutter-x-md">
-          <span class="train-form__caption">{{ t('Рейс') }}</span>
-          <CbList
+        <div class="row items-center no-wrap q-gutter-x-md">
+          <FieldLabel>{{ t('Рейс') }}</FieldLabel>
+          <TripCbList
             :model-value="tripId"
-            single
             placeholder="Рейс не выбран"
             :values="tripChoices"
+            :source="tripLoad"
             class="train-form__trip"
             @update:model-value="pickTrip($event as number | null)"
           />
+          <span class="train-form__mode" :title="tripMoment ? undefined : t('Доступно при выбранном рейсе')">
+            <CbSegment v-model="compositionMode" single required :values="compositionModes" />
+          </span>
         </div>
         <TrainMomentView
           :card="card"
@@ -81,12 +84,17 @@
           :couple-reason="detachReason"
           :trip="tripMoment"
           :now="nowSelected"
+          :mode="compositionMode"
           :mark="selectedMark"
           class="train-form__view"
           @detach="(w, fact, plan, at) => void actions.detach(w, fact, plan, at)"
           @select="onSelect"
           @pick-trip="pickTrip"
-          @crew-changed="loadTrip"
+          @crew-changed="changed(null)"
+          @details="wagonDetails = $event"
+          @mark="actions.mark"
+          @cancel="actions.cancel"
+          @edit="actions.edit"
         />
       </div>
     </div>
@@ -100,6 +108,10 @@
         :edit-reason="card && !card.canEdit ? t('Поезд меняет планировщик вагонов') : ''"
         @edit="rename"
       >
+        <!-- условие — внутри слота: с v-if на самом слоте панель успевает отрисовать его уже без вагона -->
+        <template #details>
+          <TrainWagonDetails v-if="wagonDetails" :details="wagonDetails" @select="onSelect" @pick-trip="pickTrip" />
+        </template>
         <template #bottom>
           <TrainMap v-if="card" :card="card" :view="mapView" :plan="mapPlan" />
         </template>
@@ -114,21 +126,25 @@ import { useRouter } from 'vue-router'
 
 import type { TrainCard, TrainRow } from '@/api/trains'
 import { fetchTrain } from '@/api/trains'
-import type { TripCrew } from '@/api/trips'
-import { fetchTripCrew } from '@/api/trips'
+import type { TripCrew, TripOption } from '@/api/trips'
+import { fetchTripCrew, fetchTripOptions } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
-import CbList from '@/shared/components/choice/CbList.vue'
+import type { ChoiceItem } from '@/shared/components/choice/choice'
+import CbSegment from '@/shared/components/choice/CbSegment.vue'
 import { openDialog } from '@/shared/components/dialog/openDialog'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
+import FieldLabel from '@/shared/components/form/FieldLabel.vue'
 import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
 import { isoDateTime } from '@/shared/format'
+import { useLoad } from '@/shared/loadable'
 import type { JournalMark } from '@/shared/trains/trainJournal'
 import { changeKey, isFact, isWaiting, planMoment } from '@/shared/trains/trainJournal'
-import { crewNorm } from '@/shared/trips/crewNorm'
+import TripCbList from '@/shared/trips/TripCbList.vue'
+import { tripOptionItem } from '@/shared/trips/tripOptionItem'
 import { tripRefDatedText } from '@/shared/trips/tripRefText'
 import { pastTrips } from './pastTrips'
 import DesktopFrame from '../frame/DesktopFrame.vue'
@@ -139,7 +155,8 @@ import type { TrainMapView } from './trainMapView'
 import TrainMomentView from './TrainMomentView.vue'
 import TrainNameDialog from './TrainNameDialog.vue'
 import TrainPanel from './TrainPanel.vue'
-import type { TripMoment } from './tripMoment'
+import TrainWagonDetails from './TrainWagonDetails.vue'
+import type { MomentWagonDetails, TripMoment } from './tripMoment'
 import { useTrainActions } from './useTrainActions'
 
 /**
@@ -148,7 +165,7 @@ import { useTrainActions } from './useTrainActions'
  * факты, настоящее — текущее состояние и ожидающие планы. Выбор записи журнала показывает состав на её время: у факта — по факту, у плана —
  * ожидаемый. Смена порядка вагонов, прицепка и отцепка нескольких вагонов — кнопками в шапке, отцепка вагона — меню вагона, отметка и отмена
  * плана, удаление ошибочного факта — меню записи журнала. Справа — панель поезда с кнопкой «Редактировать»
- * (обозначение). Над составом — выбор рейса поезда (Ф-РЕЙ-02, адрес ?trip=): состав на отправление рейса (до
+ * (обозначение); под рейсами панели — готовность и планы выделенного вагона. Над составом — выбор рейса поезда (Ф-РЕЙ-02, адрес ?trip=): состав на отправление рейса (до
  * отправления — ожидаемый, у вагона не на станции отправления — «Оформить передачу»), журнал — записи рейса и записи
  * вне рейса за период от конца предыдущего рейса до начала следующего, план по умолчанию — к отправлению рейса. Проверки — на сервере; здесь только
  * доступность кнопок.
@@ -193,6 +210,16 @@ const side = ref<JournalSide>('future')
 const pastFrom = ref<number | null>(null)
 /** Прошлые рейсы за период журнала; режим не «Прошлое» — null (панель показывает текущий и будущие). */
 const past = computed(() => (side.value === 'past' ? pastTrips(card.value, pastFrom.value) : null))
+
+// что показывать в составе при выбранном рейсе
+const compositionMode = ref<'moment' | 'all'>('moment')
+const compositionModes = computed<ChoiceItem[]>(() => [
+  { id: 'moment', text: 'Только настоящее', disabled: !tripMoment.value },
+  { id: 'all', text: 'С прошлым и будущим', disabled: !tripMoment.value },
+])
+
+// выделенный вагон состава — для панели; null — показывать нечего
+const wagonDetails = shallowRef<MomentWagonDetails | null>(null)
 
 const back = () => void router.push({ name: 'trains' })
 
@@ -240,9 +267,11 @@ const tripMoment = computed<TripMoment | null>(() => {
     at: c.trip.departedDt ?? c.trip.plannedDt,
     fact: c.trip.departedDt !== null,
     tripStatusType: c.trip.tripStatusType,
+    plannedDt: c.trip.plannedDt,
+    departureRouteStation: c.trip.routeStations[0] ?? null,
     departureStation: c.trip.departureStation,
     problems: c.problems,
-    norm: crewNorm(c).wagons,
+    crew: c.crew,
   }
 })
 
@@ -300,8 +329,23 @@ const tripChoices = computed(() => {
   const list = past.value ? [...past.value] : [...(card.value?.trips ?? [])]
   const c = tripCrew.value
   if (c && !list.some((x) => x.id === c.trip.id)) list.unshift(c.trip)
-  return list.map((x) => ({ id: x.id, text: tripRefDatedText(x) }))
+  return list.map((x) => {
+    const option = tripOptions.value.get(x.id)
+    return option ? tripOptionItem(option) : { id: x.id, text: tripRefDatedText(x) }
+  })
 })
+
+// рейсы как варианты выбора — по id: строке рейса нужны длина, время в пути, вид и остановки маршрута
+const tripOptions = shallowRef(new Map<number, TripOption>())
+const tripLoad = useLoad(async () => {
+  const [, list] = await Promise.all([
+    dictManager.prepareDict('Station'),
+    fetchTripOptions({ train: card.value!.id, route: null, station: null, from: null, to: null, states: [] }),
+  ])
+  tripOptions.value = new Map(list.map((o) => [o.id, o]))
+})
+// карточка загружена заново — рейсы поезда могли измениться
+watch(card, () => void tripLoad.run())
 
 /** Почему не прицепить: нет прав; пусто — можно. Прицепка к расформированному поезду снова открывает его. */
 const attachReason = computed(() => {
@@ -384,16 +428,15 @@ async function rename() {
   flex: 1;
 }
 
+.train-form__mode {
+  --zs-control-height: 2.1rem;
+  flex: none;
+}
+
 // выбор рейса растягивается на свободную ширину строки, но не шире 40rem
 .train-form__trip {
   flex: 1 1 20rem;
-  min-width: 20rem;
+  min-width: 0;
   max-width: 40rem;
-}
-
-.train-form__caption {
-  color: $zs-text-muted;
-  font-size: 0.8rem;
-  font-weight: 500;
 }
 </style>

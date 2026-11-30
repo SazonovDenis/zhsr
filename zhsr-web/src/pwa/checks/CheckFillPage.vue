@@ -14,10 +14,9 @@
     <!-- рейс и сотрудник: чек-лист и вагон выбраны при запуске (CheckStartPage), рейс и сотрудника — здесь -->
     <template v-if="!fill.form.value">
       <template v-if="fill.templateId.value !== null && fill.checkObject.value !== CheckObject.WAGON">
-        <div class="pwa-check__label">{{ t('Рейс') }}</div>
-        <CbList
+        <FieldLabel class="pwa-check__label">{{ t('Рейс') }}</FieldLabel>
+        <TripCbList
           :model-value="fill.trip.value"
-          single
           placeholder="Выберите рейс"
           :values="tripChoices"
           :source="fill.tripLoad"
@@ -25,7 +24,7 @@
           @update:model-value="fill.trip.value = typeof $event === 'number' ? $event : null"
         />
         <template v-if="fill.checkObject.value === CheckObject.USR && fill.trip.value !== null">
-          <div class="pwa-check__label">{{ t('Сотрудник') }}</div>
+          <FieldLabel class="pwa-check__label">{{ t('Сотрудник') }}</FieldLabel>
           <button
             v-for="m in fill.crew.value"
             :key="m.usr.id"
@@ -155,11 +154,13 @@ import { useCheckFill } from '@/shared/checks/useCheckFill'
 import { cardIndent, treeCards } from '@/shared/checks/tree'
 import CbButton from '@/shared/components/choice/CbButton.vue'
 import CbCycle from '@/shared/components/choice/CbCycle.vue'
-import CbList from '@/shared/components/choice/CbList.vue'
 import type { ChoiceItem } from '@/shared/components/choice/choice'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
+import FieldLabel from '@/shared/components/form/FieldLabel.vue'
 import { dictManager } from '@/shared/dict/DictManager'
+import TripCbList from '@/shared/trips/TripCbList.vue'
+import { tripOptionItem } from '@/shared/trips/tripOptionItem'
 import { shownError } from '@/shared/errors'
 import { isMe, loadCurrentUser } from '@/shared/user'
 import type { BottomBarAction } from '../components/BottomBar.vue'
@@ -207,9 +208,7 @@ const cards = computed(() => treeCards(fill.rows.value, (item) => item.valueKind
 
 const subtitle = computed(() => (fill.template.value ? textOf(fill.template.value) : ''))
 
-const tripChoices = computed<ChoiceItem[]>(() =>
-  fill.trips.value.map((tr) => ({ id: tr.id, text: `${tr.trainNumber} • ${tr.name}` })),
-)
+const tripChoices = computed<ChoiceItem[]>(() => fill.trips.value.map(tripOptionItem))
 
 function value(item: CheckFormItem): CheckFillValue {
   return fill.values.get(item.id)!
@@ -328,9 +327,8 @@ $zs-check-bad: #e0001b;
 $zs-check-request: #c2410c;
 
 .pwa-check__label {
+  display: block;
   margin-top: 0.5rem;
-  font-size: 0.9rem;
-  font-weight: 600;
 }
 
 .pwa-check__muted {

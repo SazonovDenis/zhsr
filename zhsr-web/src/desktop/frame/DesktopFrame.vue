@@ -19,7 +19,7 @@
       v-if="$slots.right && rightOpen"
       class="desktop-frame__right"
       :class="{ 'desktop-frame__right--floating': floating }"
-      :style="{ width: RIGHT_WIDTH }"
+      :style="{ width: rightWidth }"
     >
       <slot name="right" />
     </aside>
@@ -28,7 +28,7 @@
 
 <script setup lang="ts">
 import { Screen } from 'quasar'
-import { onBeforeUnmount, onMounted, ref, useSlots, watch, watchEffect } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useSlots, watch, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { t } from '@/boot/i18n'
@@ -53,7 +53,7 @@ import { frameBackSteps } from './frameHistory'
  * открыли по ссылке или обновили). Escape не возвращает, пока открыто выпадающее окно или диалог: тогда он
  * закрывает их (они сами останавливают Escape или ещё видны в DOM в момент нажатия).
  *
- * Правая панель — одной ширины на всех страницах (RIGHT_WIDTH); показывается, пока rightOpen (когда — решает
+ * Правая панель — одной ширины на всех страницах (RIGHT_WIDTH, на экране уже 1300px — на 20% уже); показывается, пока rightOpen (когда — решает
  * useSidePanel). Стоит ли она рядом со списком или
  * плавает поверх него (с тенью, как в макете), фрейм решает по свободному месту: панель стоит рядом, если после неё
  * списку остаётся не меньше minContentWidth. Ширина фрейма отслеживается, поэтому решение пересматривается при
@@ -68,6 +68,10 @@ import { frameBackSteps } from './frameHistory'
  */
 /** Ширина правой панели — одна на всех страницах, чтобы панель не прыгала при переходе между списками. */
 const RIGHT_WIDTH = '25rem'
+/** На экране уже NARROW_SCREEN (ширина в пикселях) панель уже на 20%. */
+const RIGHT_WIDTH_NARROW = '20rem'
+const NARROW_SCREEN = 1300
+const rightWidth = computed(() => (Screen.width < NARROW_SCREEN ? RIGHT_WIDTH_NARROW : RIGHT_WIDTH))
 
 const router = useRouter()
 
@@ -100,7 +104,7 @@ function toPx(length: string): number {
 }
 
 function decide() {
-  const next = frameWidth.value < toPx(RIGHT_WIDTH) + toPx(props.minContentWidth)
+  const next = frameWidth.value < toPx(rightWidth.value) + toPx(props.minContentWidth)
   if (next !== floating.value) floating.value = next
 }
 
@@ -115,12 +119,12 @@ onMounted(() => {
 
 onBeforeUnmount(() => observer?.disconnect())
 
-watch([frameWidth, () => props.minContentWidth], decide)
+watch([frameWidth, rightWidth, () => props.minContentWidth], decide)
 
 // просьба свернуть меню: при развёрнутом меню панели рядом со списком не хватило бы места
 const slots = useSlots()
 watchEffect(() => {
-  const need = toPx(RIGHT_WIDTH) + toPx(props.minContentWidth)
+  const need = toPx(rightWidth.value) + toPx(props.minContentWidth)
   menuState.panelNeedsSpace = !!slots.right && Screen.width - toPx(MENU_WIDTH) < need
 })
 

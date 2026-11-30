@@ -1,6 +1,6 @@
 <template>
   <CbList
-    :model-value="listModel"
+    :model-value="model"
     placeholder="Выберите ответственных…"
     :values="choices"
     :source="candidatesLoad"
@@ -24,16 +24,14 @@ import CbList from '@/shared/components/choice/CbList.vue'
 import UserOption from '@/shared/components/UserOption.vue'
 import { useLoad } from '@/shared/loadable'
 import { isMe, userName } from '@/shared/user'
-import type { ResponsibleCandidate, ResponsibleChoice } from './responsible'
-import { fetchResponsibles, NOT_ASSIGNED, responsibleDuty, responsiblePlace, responsibleWho } from './responsible'
+import type { ResponsibleCandidate } from './responsible'
+import { fetchResponsibles, responsibleDuty, responsiblePlace, responsibleWho } from './responsible'
 
 /**
  * Выбор ответственных за вагон галочками: сотрудники депо станции station, бригада рейса trip и бригады рейсов поезда
- * вагонов wagons, первым — «Ответственный не назначен». У сотрудника подписано, кто он: должность и рейс поезда или
- * «депо станции». v-model — ResponsibleChoice: null — ещё не выбраны. «Не назначен» снимает отмеченных сотрудников,
- * отметка сотрудника снимает «Не назначен». Кандидаты грузятся при создании и при смене станции, рейса или вагонов;
- * ошибка загрузки — в самом списке. current — назначенные сейчас: их имена видны до загрузки. Строка списка —
- * UserOption («Список ФИО»).
+ * вагонов wagons. У сотрудника подписано, кто он: должность и рейс поезда или «депо станции». v-model — id отмеченных;
+ * никого — ответственных нет. Кандидаты грузятся при создании и при смене станции, рейса или вагонов; ошибка загрузки —
+ * в самом списке. current — назначенные сейчас: их имена видны до загрузки. Строка списка — UserOption («Список ФИО»).
  */
 const props = withDefaults(
   defineProps<{
@@ -46,7 +44,7 @@ const props = withDefaults(
   { trip: null, wagons: () => [], current: () => [], disabled: false },
 )
 
-const model = defineModel<ResponsibleChoice>({ default: null })
+const model = defineModel<number[]>({ default: () => [] })
 
 const candidates = shallowRef<ResponsibleCandidate[]>([])
 
@@ -60,22 +58,9 @@ watch(
   { immediate: true },
 )
 
-/** Модель списка: «не назначен» — один вариант NOT_ASSIGNED, иначе id сотрудников. */
-const listModel = computed<ChoiceId[]>(() => {
-  const m = model.value
-  if (m === NOT_ASSIGNED) return [NOT_ASSIGNED]
-  return m ?? []
-})
-
-/** Отметка в списке: «не назначен» и сотрудники друг друга исключают; ничего не отмечено — не выбрано. */
+/** Отмеченные сотрудники; никого — ответственных нет. */
 function onPick(ids: ChoiceId[]) {
-  const before = listModel.value
-  if (ids.includes(NOT_ASSIGNED) && !before.includes(NOT_ASSIGNED)) {
-    model.value = NOT_ASSIGNED
-    return
-  }
-  const usrs = ids.filter((id): id is number => typeof id === 'number')
-  model.value = usrs.length > 0 ? usrs : null
+  model.value = ids.filter((id): id is number => typeof id === 'number')
 }
 
 const choices = computed<ChoiceItem[]>(() => {
@@ -92,18 +77,16 @@ const choices = computed<ChoiceItem[]>(() => {
       items.unshift({ id: u.id, text: userName(u), data: { name: u.name, me: isMe(u) } })
     }
   }
-  return [{ id: NOT_ASSIGNED, text: 'Ответственный не назначен' }, ...items]
+  return items
 })
 
-/** Строка «Списка ФИО» по варианту: сотрудник — ФИО, должность и место; «Ответственный не назначен» — только текст. */
-function rowOf(item: ChoiceItem): { name: string; me: boolean; duty: string; place: string; plain: boolean } {
-  if (item.id === NOT_ASSIGNED) return { name: displayOf(item), me: false, duty: '', place: '', plain: true }
+/** Строка «Списка ФИО» по варианту. */
+function rowOf(item: ChoiceItem): { name: string; me: boolean; duty: string; place: string } {
   return {
     name: (item.data?.name as string | undefined) ?? displayOf(item),
     me: (item.data?.me as boolean | undefined) ?? false,
     duty: (item.data?.duty as string | undefined) ?? '',
     place: (item.data?.place as string | undefined) ?? '',
-    plain: false,
   }
 }
 </script>

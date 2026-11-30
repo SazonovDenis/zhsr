@@ -26,14 +26,14 @@
         <span>{{ formatDateTime(change.dt) }}</span>
       </div>
 
-      <label class="mark__field">
-        <span class="mark__label">{{ t(timeLabel) }}</span>
+      <div class="mark__field">
+        <FieldLabel>{{ t(timeLabel) }}</FieldLabel>
         <DatePicker v-model="time" with-time :date-text="timeLabel" />
-      </label>
-      <label class="mark__field">
-        <span class="mark__label">{{ t('Основания, примечания') }}</span>
+      </div>
+      <div class="mark__field">
+        <FieldLabel>{{ t('Основания, примечания') }}</FieldLabel>
         <NoteInput v-model="comment" />
-      </label>
+      </div>
       <ErrorBox v-if="problemsError" :error="problemsError" />
       <WagonProblemList :rows="problemRows" />
       <ErrorBox v-if="error" :error="error" />
@@ -69,6 +69,7 @@ import { fetchTripCrew } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
+import FieldLabel from '@/shared/components/form/FieldLabel.vue'
 import NoteInput from '@/shared/components/form/NoteInput.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
 import DatePicker from '@/shared/components/period/DatePicker.vue'
@@ -160,6 +161,9 @@ async function load() {
       crew.value = data
       if (!change.value) loadError.value = formError(t('План не найден или уже отмечен'))
       comment.value = change.value?.comment ?? ''
+      // выбранные в плане ответственные подставляются
+      const c = change.value
+      if (c?.wagon && c.responsibleChosen) responsibles.value = { [c.wagon.number]: c.responsibleUsrs.map((u) => u.id) }
     })
   } catch (e) {
     loadError.value = shownError(e)
@@ -222,7 +226,8 @@ async function save() {
       station: null,
       seq: null,
       comment: comment.value.trim(),
-      responsibleUsrs: c.wagon ? (responsibles.value[c.wagon.number] ?? []) : [],
+      // без шага ответственных — null: действуют выбранные в плане
+      responsibleUsrs: twoSteps.value && c.wagon ? (responsibles.value[c.wagon.number] ?? []) : null,
     })
     goBack()
   } catch (e) {
@@ -256,11 +261,6 @@ async function save() {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-}
-
-.mark__label {
-  font-size: 0.9rem;
-  font-weight: 600;
 }
 
 // подпись — значение, как атрибуты карточки бригады на главной

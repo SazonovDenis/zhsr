@@ -1,0 +1,136 @@
+import type { EquipListShortage } from '@/api/equip'
+import type { TrainWagon, WagonProblem } from '@/api/trains'
+import { t } from '@/boot/i18n'
+import { textOf } from '@/shared/checks/texts'
+import { ReadinessLevel } from '@/shared/constants/ReadinessLevel'
+import { WagonProblemType } from '@/shared/constants/WagonProblemType'
+import { formatDateTime } from '@/shared/format'
+import { wagonProblemLines } from '@/shared/trains/wagonProblemText'
+import type { WagonNorm } from '@/shared/trips/crewNorm'
+import type { ReadinessEntry, ReadinessLink, WagonReadiness } from './tripMoment'
+
+const PROBLEM_TITLES: Record<number, string> = {
+  [WagonProblemType.STATION]: 'На другой станции',
+  [WagonProblemType.YARD]: 'Нужна передача на станцию',
+  [WagonProblemType.BUSY]: 'В другом поезде',
+}
+
+/** Вагон состава для расчёта готовности: состояние на момент состава не нужно. */
+export type ReadinessWagon = Omit<TrainWagon, 'wagonStatusType' | 'dbegStatus'>
+
+/** Откуда берутся пункты готовности вагона состава — даёт TrainMomentView. */
+export interface ReadinessSource {
+  /** невыполненные к отправке планы вагона на отправлении отправленного рейса */
+  departure: (wagon: number) => ReadinessEntry[]
+  transfer: {
+    /** вагон на месте к отправлению: проверка расположения проведена и неготовностей нет */
+    inPlace: (w: ReadinessWagon) => boolean
+    problems: (w: ReadinessWagon) => WagonProblem[]
+    /** почему передачу не оформить; пусто — можно */
+    reason: (w: ReadinessWagon) => string
+    open: (w: ReadinessWagon) => void
+  }
+  conductors: {
+    /** уровень невыполненной нормы: без единого проводника в бригаде — неустранимая проблема (ReadinessLevel) */
+    level: () => number
+    /** норма проводников вагона; undefined — вагона нет в составе или рейс ещё грузится */
+    norm: (w: ReadinessWagon) => WagonNorm | undefined
+    /** почему ответственных не назначить; пусто — можно */
+    reason: () => string
+    assign: (w: ReadinessWagon) => void
+    /** посмотреть ответственных за вагон и остальную бригаду — когда назначить нельзя */
+    view: (w: ReadinessWagon) => void
+  }
+  equip: {
+    /** последние описи вагона по шаблонам; пустой список — опись не проводилась; null — ещё не загружены */
+    lists: (wagon: number) => EquipListShortage[] | null
+    open: (list: EquipListShortage, number: string) => void
+    /** почему опись не провести; пусто — можно */
+    createReason: () => string
+    create: (w: ReadinessWagon) => void
+  }
+}
+
+/**
+ * Пункты готовности вагона состава: неготовности с пояснениями и действиями и выполненные пункты; без неготовностей —
+ * один пункт «Вагон готов». У вагона вне состава
+ * (ghost) есть только невыполненные к отправке планы.
+ */
+export function wagonReadiness(row: ReadinessWagon & { ghost: boolean }, source: ReadinessSource): WagonReadiness {
+  const { transfer, conductors, equip } = source
+  const entries: ReadinessEntry[] = [...source.departure(row.wagon)]
+  const ready: string[] = []
+  const links: ReadinessLink[] = []
+  if (row.ghost) return { entries, ready, links }
+
+  for (const p of transfer.problems(row)) {
+    const reason = transfer.reason(row)
+    entries.push({
+      level: p.readinessLevel,
+      title: t(PROBLEM_TITLES[p.wagonProblemType]!),
+      lines: wagonProblemLines(p),
+      links:
+        p.wagonProblemType === WagonProblemType.YARD
+          ? [{ text: 'Оформить передачу', disabled: !!reason, title: reason, run: () => transfer.open(row) }]
+          : [],
+    })
+  }
+  if (transfer.inPlace(row)) ready.push(t('Вагон на станции'))
+
+  const norm = conductors.norm(row)
+  if (norm?.issues.length) {
+    const reason = conductors.reason()
+    entries.push({
+      level: conductors.level(),
+      title: t('Проводники не по норме'),
+      lines: norm.issues,
+      links: [
+        reason
+          ? { text: 'Просмотреть', title: reason, run: () => conductors.view(row) }
+          : { text: 'Назначить', run: () => conductors.assign(row) },
+      ],
+    })
+  }
+  // у нарушенной нормы ссылка — в самой неготовности; иначе ответственных меняют отдельной ссылкой у любого вагона
+  if (!norm?.issues.length) {
+    const reason = conductors.reason()
+    links.push(
+      reason
+        ? { text: 'Просмотреть', title: reason, run: () => conductors.view(row) }
+        : { text: 'Переназначить', run: () => conductors.assign(row) },
+    )
+  }
+  // норма требуется только пассажирскому вагону
+  if (norm?.passenger && norm.ok) ready.push(t('Проводники по норме'))
+
+  // описи ещё не загружены — пунктов экипировки нет
+  const lists = equip.lists(row.wagon)
+  if (lists?.length === 0) {
+    const reason = equip.createReason()
+    entries.push({
+      level: ReadinessLevel.PROBLEM,
+      title: t('Опись не проводилась'),
+      lines: [],
+      links: [{ text: 'Провести', disabled: !!reason, title: reason, run: () => equip.create(row) }],
+    })
+  }
+  const shortages = lists?.filter((l) => l.shortageCount > 0) ?? []
+  for (const l of shortages) {
+    entries.push({
+      level: ReadinessLevel.PROBLEM,
+      title: t('Недостача по {n} позициям', l.shortageCount),
+      lines: [],
+      links: [
+        {
+          text: 'Опись',
+          suffix: t('от {date}', { date: formatDateTime(l.createdDt) }),
+          title: textOf(l.equipListTemplate),
+          run: () => equip.open(l, row.number),
+        },
+      ],
+    })
+  }
+  if (lists?.length && !shortages.length) ready.push(t('Вагон экипирован'))
+  // проблем нет — одна плашка вместо выполненных пунктов; пока описи не загружены, готовым вагон не называется
+  return { entries, ready: lists && !entries.length ? [t('Вагон готов')] : ready, links }
+}

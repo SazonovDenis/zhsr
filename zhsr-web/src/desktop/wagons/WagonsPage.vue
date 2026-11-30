@@ -36,18 +36,13 @@
           :source="dictSource('Station')"
           style="width: 11.9rem"
         />
-        <CbList
+        <TripCbList
           v-model="filter.trip"
-          single
           placeholder="Рейс"
           :values="tripChoices"
           :source="tripLoad"
           style="width: 26.6rem"
-        >
-          <template #option="{ item }">
-            <TripOptionView :trip="tripOptionOf(item)" class="trip-option--list" />
-          </template>
-        </CbList>
+        />
         <CbButton
           v-model="filter.locationKinds"
           label="Расположение"
@@ -114,10 +109,10 @@ import { dictChoices, dictSource } from '@/shared/dict/dictChoices'
 import { provideBusy } from '@/shared/busy'
 import { dictManager } from '@/shared/dict/DictManager'
 import { useLoad } from '@/shared/loadable'
+import TripCbList from '@/shared/trips/TripCbList.vue'
+import { tripOptionItem } from '@/shared/trips/tripOptionItem'
 import DesktopFrame from '../frame/DesktopFrame.vue'
 import { useSidePanel } from '../frame/useSidePanel'
-import { tripOptionItem, tripOptionOf } from '../trips/tripOptionItem'
-import TripOptionView from '../trips/TripOptionView.vue'
 import WagonPanel from './WagonPanel.vue'
 import WagonNewDialog from './WagonNewDialog.vue'
 import { addWagonReason, TRANSFER_TARGETS, wagonTransfers } from './wagonActions'
@@ -218,7 +213,7 @@ const selected = computed(() => rows.value.find((row) => row.id === selectedId.v
 // фильтр «Рейс»: все рейсы, у каждого — его маршрут (остановки, длина и вид маршрута в строке рейса)
 const trips = shallowRef<TripOption[]>([])
 // у выбранного рейса — ещё плановое отправление: регулярный рейс отличается от других только им
-const tripChoices = computed(() => trips.value.map((trip) => tripOptionItem(trip, true)))
+const tripChoices = computed(() => trips.value.map(tripOptionItem))
 
 // ошибка загрузки показывается на месте строк таблицы
 const loadError = ref<ShownError | null>(null)

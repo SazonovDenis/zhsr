@@ -105,7 +105,7 @@ import PickSheet from './PickSheet.vue'
 
 /**
  * Ответственные за вагоны на телефоне — точно видом первого шага экрана «Ответственные за вагоны» (ResponsiblesPage):
- * переключатель «Вагоны» / «Бригада» / «Сотрудники станции» (всегда, у станции без депо — пустой список) и строки — у
+ * переключатель «Вагоны» / «Бригада» / «Сотрудники станции» (последний — когда задана station) и строки — у
  * вагона его ответственные, у сотрудника его вагоны; касание строки — выбор нескольких в листе снизу. Кандидаты —
  * сотрудники депо станции station, бригада рейса trip и бригады рейсов поезда вагонов. v-model — ответственные по
  * номеру вагона; вагона нет или пусто — ответственный не назначен.
@@ -152,12 +152,19 @@ const nameOf = (id: number) => {
 type Mode = 'wagons' | 'conductors' | 'station'
 const mode = ref<Mode>('wagons')
 const hasStation = computed(() => candidates.value.some((c) => c.depotStaff && c.crewDutyType === null))
-// «Сотрудники станции» — всегда: у станции без депо список пуст, с подписью «Нет сотрудников станции»
-const modes: ChoiceItem[] = [
+// «Сотрудники станции» — когда есть станция: у станции без депо список пуст, с подписью «Нет сотрудников станции»;
+// без станции ответственных выбирают только из бригады
+const modes = computed<ChoiceItem[]>(() => [
   { id: 'wagons', text: 'Вагоны' },
   { id: 'conductors', text: 'Бригада' },
-  { id: 'station', text: 'Сотрудники станции' },
-]
+  ...(props.station === null ? [] : [{ id: 'station', text: 'Сотрудники станции' }]),
+])
+watch(
+  () => props.station,
+  (station) => {
+    if (station === null && mode.value === 'station') mode.value = 'wagons'
+  },
+)
 const emptyText = computed(() => {
   if (mode.value === 'wagons') return 'Вагоны не выбраны'
   return mode.value === 'conductors' ? 'Бригада рейса не назначена' : 'Нет сотрудников станции'

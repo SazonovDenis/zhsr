@@ -20,12 +20,12 @@ export interface StopGroup {
   /** период рейса по расписанию, ISO: отправление и прибытие */
   from: string
   to: string
-  /** рейс для богатого выбора (TripOptionView); null — сервер его не отдал */
+  /** рейс для богатого выбора (TripCbList); null — сервер его не отдал */
   option: TripOption | null
 }
 
 /**
- * Выбор в окнах прицепки и отцепки: fact — факт или план; time — время (план на остановке — время стоянки); station —
+ * Выбор на экранах прицепки и отцепки: fact — факт или план; time — время (план на остановке — время стоянки); station —
  * вне рейса: станция; routeStation — остановка рейса; seq — прицепка: позиция первого вагона, null — в конец;
  * comment — основания, примечания. Рейс сервер находит сам по поезду и остановке.
  */
@@ -41,10 +41,15 @@ export interface ChangeChoice {
 /** Выбор окна «Прицепить вагоны»: id вагонов и как прицепить. */
 export interface AttachChoice extends ChangeChoice {
   wagons: number[]
+  /** ответственные, общие для всех вагонов: пусто — не назначены; у плана null — не выбраны */
+  responsibleUsrs?: number[] | null
 }
 
 /** Тело запроса прицепки или отцепки из выбора окна. */
-export function changeBody(wagons: number[], choice: ChangeChoice): TrainChangeBody {
+export function changeBody(
+  wagons: number[],
+  choice: ChangeChoice & { responsibleUsrs?: number[] | null },
+): TrainChangeBody {
   return {
     wagons,
     fact: choice.fact,
@@ -53,7 +58,7 @@ export function changeBody(wagons: number[], choice: ChangeChoice): TrainChangeB
     routeStation: choice.routeStation,
     seq: choice.seq,
     comment: choice.comment,
-    responsibleUsrs: [],
+    responsibleUsrs: choice.responsibleUsrs === undefined ? [] : choice.responsibleUsrs,
   }
 }
 
@@ -65,14 +70,21 @@ export function tripStops(trip: { routeStations: number[]; stops: number[]; stop
 }
 
 /**
- * Рейсы поезда в статусе «план» и «выполняется» с остановками — для выбора места в окнах прицепки и отцепки; у рейсов
+ * Рейсы поезда в статусе «план» и «выполняется» с остановками — для выбора места на экранах прицепки и отцепки; у рейсов
  * в статусе «план» — ещё вид для богатого выбора (варианты рейсов, как у фильтра «Рейс» списка вагонов).
  */
 export async function loadStopGroups(train: TrainCard): Promise<StopGroup[]> {
   if (train.trips.length === 0) return []
   const [crews, options] = await Promise.all([
     Promise.all(train.trips.map((tr) => fetchTripCrew(tr.id))),
-    fetchTripOptions({ route: null, station: null, from: null, to: null, states: [TripStatus.PLANNED] }),
+    fetchTripOptions({
+      train: train.id,
+      route: null,
+      station: null,
+      from: null,
+      to: null,
+      states: [TripStatus.PLANNED],
+    }),
   ])
   const byId = new Map(options.map((o) => [o.id, o]))
   return crews.map((c) => ({

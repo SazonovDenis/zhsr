@@ -33,18 +33,13 @@
         :source="dictSource('Station')"
         style="width: 11.9rem"
       />
-      <CbList
+      <TripCbList
         v-model="filter.trip"
-        single
         placeholder="Рейс"
         :values="tripChoices"
         :source="tripLoad"
         style="width: 26.6rem"
-      >
-        <template #option="{ item }">
-          <TripOptionView :trip="tripOptionOf(item)" class="trip-option--list" />
-        </template>
-      </CbList>
+      />
       <CbList
         v-model="filter.train"
         single
@@ -105,11 +100,11 @@ import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
 import { notifyError, shownError } from '@/shared/errors'
 import { useLoad } from '@/shared/loadable'
+import TripCbList from '@/shared/trips/TripCbList.vue'
+import { tripOptionItem } from '@/shared/trips/tripOptionItem'
 import { roleReason } from '@/shared/roleReason'
 import { loadCurrentUser } from '@/shared/user'
 import DesktopFrame from '../frame/DesktopFrame.vue'
-import { tripOptionItem, tripOptionOf } from '../trips/tripOptionItem'
-import TripOptionView from '../trips/TripOptionView.vue'
 import { staffColumns } from './staffColumns'
 import StaffPeriodDialog from './StaffPeriodDialog.vue'
 import { useKeptSelection } from '../frame/keptSelection'
@@ -217,7 +212,7 @@ async function edit(row: StaffRow | null) {
 
 // фильтр «Рейс»: рейсы в статусе «план» и «выполняется», у каждого — его маршрут
 const trips = shallowRef<TripOption[]>([])
-const tripChoices = computed(() => trips.value.map((trip) => tripOptionItem(trip, true)))
+const tripChoices = computed(() => trips.value.map(tripOptionItem))
 const tripLoad = useLoad(async () => {
   const [, list] = await Promise.all([
     dictManager.prepareDict('Station'),

@@ -1,9 +1,9 @@
 <template>
   <section class="request-section">
-    <div class="request-section__head">
+    <GroupTitle class="request-section__head">
       <span>{{ title }}</span>
       <span class="request-section__count q-py-none q-px-sm">{{ requests.length + queued.length }}</span>
-    </div>
+    </GroupTitle>
     <div class="request-section__card">
       <RequestRow v-for="r in queued" :key="r.id" :request="r" queued />
       <RequestRow v-for="r in requests" :key="r.id" :request="r" />
@@ -14,6 +14,7 @@
 
 <script setup lang="ts">
 import type { RepairRequest } from '@/api/requests'
+import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import type { QueuedRequest } from '@/shared/offline/outbox'
 import RequestRow from './RequestRow.vue'
 
@@ -36,12 +37,6 @@ withDefaults(defineProps<{ title: string; requests: RepairRequest[]; queued?: Qu
 .request-section__head {
   // отступ под подписью группы — на треть меньше промежутка между блоками (0.5rem)
   margin-bottom: calc(-0.5rem / 3);
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: $zs-text-muted;
-  font-size: 0.9rem;
-  font-weight: 700;
 }
 
 .request-section__count {
