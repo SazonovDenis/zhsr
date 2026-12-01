@@ -274,7 +274,7 @@ const rows = computed(() => {
       const usrs = usrsOf(w.wagon.id)
       return {
         id: w.wagon.id,
-        title: `${w.seq}. ${w.wagon.number}`,
+        title: `${w.num}. ${w.wagon.number}`,
         sub: usrs.length > 0 ? usrs.map(nameOf).join(', ') : t('не назначен'),
         changed: !sameSet(usrs, currentOf(w.wagon.id)),
         warnings: data.value ? draftConductorWarnings(data.value, draft.value, w.wagon.id) : [],

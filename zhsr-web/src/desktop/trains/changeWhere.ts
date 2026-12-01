@@ -174,18 +174,22 @@ export function useChangeWhere(o: {
       (m) => m.wagon.wagon !== init?.wagon,
     ),
   )
-  /** Позиции прицепки: «1 — перед 12345» … «в конец». */
+  /** Позиции прицепки: «перед №3 — 12345» … «в конец»; №3 — номер в поезде. */
   const seqChoices = computed<ChoiceItem[]>(() => [
     ...composition.value.map((w, i) => ({
       id: i + 1,
-      text: t('{n} — перед {number}', { n: i + 1, number: w.wagon.number }),
+      text: t('перед №{num} — {number}', { num: w.state.num, number: w.wagon.number }),
     })),
     { id: Number.MAX_SAFE_INTEGER, text: t('в конец') },
   ])
-  // позиция, которой больше нет в составе (сменили вид или время), — снова в конец
-  watch(composition, (list) => {
-    if (state.seq > list.length) state.seq = Number.MAX_SAFE_INTEGER
-  })
+  // позиция, которой нет в составе (сменили вид или время; у плана записана позиция за последним вагоном), — в конец
+  watch(
+    composition,
+    (list) => {
+      if (state.seq > list.length) state.seq = Number.MAX_SAFE_INTEGER
+    },
+    { immediate: true },
+  )
 
   /** Выбор окна; не всё заполнено — текст ошибки. */
   function build(): ChangeChoice | string {

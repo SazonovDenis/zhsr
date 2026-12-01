@@ -3,32 +3,44 @@ package kz.zhsr.app.service;
 import kz.kis.kiscore.model.DbRec;
 import kz.kis.kiscore.utils.UtDb;
 import kz.kis.kisdbtools.repository.Db;
-import kz.zhsr.app.constants.TrainJournalCode;
+import kz.zhsr.app.constants.TrainWagonChangeType;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
- * Записи общего журнала поезда - прицепки и отцепки (train_wagon_change) и смены порядка вагонов (train_wagon_seq).
- * У загруженной записи есть поле code - TrainJournalCode (имя таблицы); у смены порядка - ещё новый порядок
- * ({@link #order}), а полей wagon, change_type и seq нет. Запись определяют code и id.
+ * Записи журнала поезда: операция (train_wagon_change) с её вагонами (train_wagon_change_item) и изменениями журналов
+ * вагона (train_wagon_change_effect). У загруженной записи есть поле change_type - TrainWagonChangeType. Прицепка и
+ * отцепка - операция с одним вагоном: в записи и поля его строки (wagon, seq, num) и изменений журналов вагона
+ * (wagon_location, wagon_status, wagon_responsible, closed_wagon_responsible). У порядка и нумерации этих полей нет,
+ * вагоны - {@link #items}. id записи - train_wagon_change.id.
  */
 @Service
 public class TrainJournalStore {
 
-    private static final String CODE = "code";
-    private static final String ORDER = "wagon_order";
-    private static final Set<String> CODES = Set.of(TrainJournalCode.TRAIN_WAGON_CHANGE,
-            TrainJournalCode.TRAIN_WAGON_SEQ);
+    private static final String TABLE = "train_wagon_change";
+    private static final String ITEM = "train_wagon_change_item";
+    private static final String EFFECT = "train_wagon_change_effect";
+    private static final String ITEMS = "items";
+
+    /** Поля изменений журналов вагона (train_wagon_change_effect). */
+    private static final List<String> EFFECT_FIELDS = List.of("wagon_location", "wagon_status", "wagon_responsible",
+            "closed_wagon_responsible");
+
+    private static final List<Integer> ONE_WAGON = List.of(TrainWagonChangeType.ATTACH, TrainWagonChangeType.DETACH);
+
+    /** Вагон операции порядка и нумерации: позиция и номер в поезде. */
+    record Item(long wagon, int seq, int num) {
+    }
 
     /**
-     * Порядок записей журнала: по времени; в один момент смена порядка - после прицепок и отцепок; затем по id.
+     * Порядок записей журнала: по времени; в один момент порядок и нумерация - после прицепок и отцепок; затем по id.
      */
     static final Comparator<DbRec> JOURNAL_ORDER = Comparator.<DbRec, OffsetDateTime>comparing(
                     r -> r.getDateTimeTZ("dt"))
@@ -41,96 +53,183 @@ public class TrainJournalStore {
         this.db = db;
     }
 
-    static String code(DbRec rec) {
-        return rec.getString(CODE);
-    }
-
-    /** Это запись смены порядка вагонов. */
+    /** Это операция порядка и нумерации вагонов. */
     static boolean isSeq(DbRec rec) {
-        return TrainJournalCode.TRAIN_WAGON_SEQ.equals(code(rec));
+        return rec.getInt("change_type") == TrainWagonChangeType.SEQ_NUM;
     }
 
-    /** Запись - прицепка или отцепка вида type (TrainWagonChangeType). */
+    /** Запись - операция вида type (TrainWagonChangeType). */
     static boolean isType(DbRec rec, int type) {
-        return !isSeq(rec) && rec.getInt("change_type") == type;
+        return rec.getInt("change_type") == type;
     }
 
-    /** Новый порядок записи смены порядка: id вагонов по позициям. */
+    /** Вагоны операции порядка и нумерации, по позиции. */
     @SuppressWarnings("unchecked")
-    static List<Long> order(DbRec rec) {
-        return (List<Long>) rec.get(ORDER);
+    static List<Item> items(DbRec rec) {
+        return (List<Item>) rec.get(ITEMS);
     }
 
-    /** Записи обеих таблиц по равенству полей, которые есть в обеих (как Db.loadList), в порядке журнала. */
+    /** Записи всех видов по равенству полей операции (как Db.loadList), в порядке журнала. */
     List<DbRec> list(Map<String, Object> params) throws Exception {
-        List<DbRec> res = new ArrayList<>(list(TrainJournalCode.TRAIN_WAGON_CHANGE, params));
-        res.addAll(list(TrainJournalCode.TRAIN_WAGON_SEQ, params));
+        List<DbRec> recs = db.loadList(TABLE, params);
+        if (recs.isEmpty()) {
+            return new ArrayList<>();
+        }
+        List<DbRec> res = join(recs, db.loadList(ITEM, Map.of("train_wagon_change", ids(recs))));
         res.sort(JOURNAL_ORDER);
         return res;
     }
 
-    /** Записи таблицы code по равенству её полей (как Db.loadList). */
-    List<DbRec> list(String code, Map<String, Object> params) throws Exception {
-        List<DbRec> recs = db.loadList(table(code), params);
-        recs.forEach(r -> r.put(CODE, code));
-        if (TrainJournalCode.TRAIN_WAGON_SEQ.equals(code) && !recs.isEmpty()) {
-            Map<Long, List<DbRec>> items = UtDb.collectGroupBy_records(db.loadList("train_wagon_seq_item",
-                    Map.of("train_wagon_seq", UtDb.<Long>uniqueValues(recs, "id"))), "train_wagon_seq");
-            for (DbRec rec : recs) {
-                rec.put(ORDER, items.getOrDefault(rec.getLong("id"), List.of()).stream()
-                        .sorted(Comparator.comparingInt(r -> r.getInt("seq")))
-                        .map(r -> r.getLong("wagon"))
-                        .toList());
+    /**
+     * Прицепки и отцепки по равенству полей операции и полей wagon и change_type (значение или список), в порядке
+     * журнала.
+     */
+    public List<DbRec> wagonChanges(Map<String, Object> params) throws Exception {
+        Map<String, Object> change = new HashMap<>(params);
+        Map<String, Object> item = new HashMap<>();
+        Object type = change.remove("change_type");
+        item.put("change_type", type == null ? ONE_WAGON : type);
+        Object wagon = change.remove("wagon");
+        List<DbRec> items = null;
+        if (wagon != null) {
+            if (wagon instanceof Collection<?> wagons && wagons.isEmpty()) {
+                return new ArrayList<>();
             }
+            item.put("wagon", wagon);
+            items = db.loadList(ITEM, item);
+            if (items.isEmpty()) {
+                return new ArrayList<>();
+            }
+            change.put("id", UtDb.<Long>uniqueValues(items, "train_wagon_change"));
         }
-        return recs;
+        List<DbRec> recs = db.loadList(TABLE, change);
+        if (recs.isEmpty()) {
+            return new ArrayList<>();
+        }
+        if (items == null) {
+            item.put("train_wagon_change", ids(recs));
+            items = db.loadList(ITEM, item);
+        }
+        List<DbRec> res = join(recs, items);
+        res.sort(JOURNAL_ORDER);
+        return res;
     }
 
     /** Запись; нет - null. */
-    DbRec load(String code, long id) throws Exception {
-        List<DbRec> recs = list(code, Map.of("id", id));
+    DbRec load(long id) throws Exception {
+        List<DbRec> recs = list(Map.of("id", id));
         return recs.isEmpty() ? null : recs.get(0);
     }
 
-    /** Изменить запись таблицы code; values - с id. */
-    void update(String code, Map<String, Object> values) throws Exception {
-        db.updateRec(table(code), values);
+    /** Изменить поля операции; values - с id. */
+    void update(Map<String, Object> values) throws Exception {
+        db.updateRec(TABLE, values);
     }
 
-    /** Удалить запись; строки порядка смены порядка удаляются вместе с ней. */
-    void delete(String code, long id) throws Exception {
-        db.deleteRec(table(code), id);
+    /** Изменить позицию и номер вагона прицепки id. */
+    void updateAttach(long id, int seq, int num) throws Exception {
+        db.updateRec(ITEM, Map.of("seq", seq, "num", num), Map.of("train_wagon_change", id));
+    }
+
+    /** Удалить операцию; строки и изменения журналов вагона удаляются вместе с ней. */
+    void delete(long id) throws Exception {
+        db.deleteRec(TABLE, id);
     }
 
     /**
-     * Добавить смену порядка.
+     * Добавить прицепку или отцепку.
      *
-     * @param values поля train_wagon_seq без id
-     * @param order  id вагонов по позициям
+     * @param values поля train_wagon_change без id
+     * @param seq    прицепка: позиция; отцепка - null
+     * @param num    прицепка: номер вагона в поезде; отцепка - null
+     * @param effect изменения журналов вагона (поля train_wagon_change_effect); пусто - факт их не менял
      */
-    void insertSeq(Map<String, Object> values, List<Long> order) throws Exception {
-        insertItems(db.insertRec(TrainJournalCode.TRAIN_WAGON_SEQ, new HashMap<>(values)), order);
+    long insert(Map<String, Object> values, long wagon, int changeType, Integer seq, Integer num,
+                Map<String, Object> effect) throws Exception {
+        long id = db.insertRec(TABLE, new HashMap<>(values));
+        Map<String, Object> item = new HashMap<>();
+        item.put("train_wagon_change", id);
+        item.put("wagon", wagon);
+        item.put("change_type", changeType);
+        item.put("seq", seq);
+        item.put("num", num);
+        long itemId = db.insertRec(ITEM, item);
+        if (effect.values().stream().anyMatch(v -> v != null)) {
+            Map<String, Object> rec = new HashMap<>(effect);
+            rec.put("train_wagon_change_item", itemId);
+            db.insertRec(EFFECT, rec);
+        }
+        return id;
     }
 
-    /** Заменить новый порядок смены порядка id. */
-    void setOrder(long id, List<Long> order) throws Exception {
-        db.deleteRec("train_wagon_seq_item", Map.of("train_wagon_seq", id));
-        insertItems(id, order);
+    /**
+     * Добавить порядок и нумерацию.
+     *
+     * @param values поля train_wagon_change без id
+     * @param items  все вагоны состава
+     */
+    void insertSeq(Map<String, Object> values, List<Item> items) throws Exception {
+        insertItems(db.insertRec(TABLE, new HashMap<>(values)), items);
     }
 
-    private void insertItems(long seqId, List<Long> order) throws Exception {
-        for (int i = 0; i < order.size(); i++) {
-            db.insertRec("train_wagon_seq_item", Map.of("train_wagon_seq", seqId, "wagon", order.get(i),
-                    "seq", i + 1));
+    /** Заменить вагоны операции порядка и нумерации id. */
+    void setItems(long id, List<Item> items) throws Exception {
+        db.deleteRec(ITEM, Map.of("train_wagon_change", id));
+        insertItems(id, items);
+    }
+
+    private void insertItems(long id, List<Item> items) throws Exception {
+        for (Item item : items) {
+            db.insertRec(ITEM, Map.of("train_wagon_change", id, "wagon", item.wagon(),
+                    "change_type", TrainWagonChangeType.SEQ_NUM, "seq", item.seq(), "num", item.num()));
         }
     }
 
-    /** Имя таблицы по коду из запроса. */
-    private static String table(String code) {
-        if (!CODES.contains(code)) {
-            throw ApiException.badRequest("Неизвестный вид записи журнала поезда");
+    private static List<Long> ids(List<DbRec> recs) throws Exception {
+        return List.copyOf(UtDb.<Long>uniqueValues(recs, "id"));
+    }
+
+    /** Записи из операций и их строк; операция без строки из items пропускается. */
+    private List<DbRec> join(List<DbRec> recs, List<DbRec> items) throws Exception {
+        if (items.isEmpty()) {
+            return new ArrayList<>();
         }
-        return code;
+        Map<Long, List<DbRec>> byChange = UtDb.collectGroupBy_records(items, "train_wagon_change");
+        List<Long> oneWagon = items.stream()
+                .filter(i -> i.getInt("change_type") != TrainWagonChangeType.SEQ_NUM)
+                .map(i -> i.getLong("id")).toList();
+        Map<Long, DbRec> effects = new HashMap<>();
+        if (!oneWagon.isEmpty()) {
+            for (DbRec e : db.loadList(EFFECT, Map.of("train_wagon_change_item", oneWagon))) {
+                effects.put(e.getLong("train_wagon_change_item"), e);
+            }
+        }
+        List<DbRec> res = new ArrayList<>();
+        for (DbRec rec : recs) {
+            List<DbRec> own = byChange.get(rec.getLong("id"));
+            if (own == null) {
+                continue;
+            }
+            DbRec first = own.get(0);
+            int type = first.getInt("change_type");
+            rec.put("change_type", type);
+            if (type == TrainWagonChangeType.SEQ_NUM) {
+                rec.put(ITEMS, own.stream()
+                        .map(i -> new Item(i.getLong("wagon"), i.getInt("seq"), i.getInt("num")))
+                        .sorted(Comparator.comparingInt(Item::seq))
+                        .toList());
+            } else {
+                rec.put("wagon", first.get("wagon"));
+                rec.put("seq", first.get("seq"));
+                rec.put("num", first.get("num"));
+                DbRec effect = effects.get(first.getLong("id"));
+                for (String field : EFFECT_FIELDS) {
+                    rec.put(field, effect == null ? null : effect.get(field));
+                }
+            }
+            res.add(rec);
+        }
+        return res;
     }
 
 }

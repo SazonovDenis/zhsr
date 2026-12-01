@@ -12,7 +12,6 @@ import kz.zhsr.app.constants.CrewDuty;
 import kz.zhsr.app.constants.ActiveState;
 import kz.zhsr.app.constants.LocationType;
 import kz.zhsr.app.constants.RoleType;
-import kz.zhsr.app.constants.TrainJournalCode;
 import kz.zhsr.app.constants.TrainWagonChangeType;
 import kz.zhsr.app.constants.TrainWagonKind;
 import kz.zhsr.app.constants.TrainWagonPlanStatus;
@@ -36,7 +35,7 @@ import kz.zhsr.app.dto.train.TrainRowWagon;
 import kz.zhsr.app.dto.train.TrainState;
 import kz.zhsr.app.dto.train.TrainTripMark;
 import kz.zhsr.app.dto.train.TrainWagon;
-import kz.zhsr.app.dto.train.TrainWagonSeqItem;
+import kz.zhsr.app.dto.train.TrainWagonChangeItem;
 import kz.zhsr.app.dto.train.WagonBusy;
 import kz.zhsr.app.dto.train.WagonProblem;
 import kz.zhsr.app.dto.trip.TripCrew;
@@ -50,6 +49,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -62,9 +62,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Поезд (Ф-ПОЕ-00, Ф-ПОЕ-01, Ф-ПОЕ-02), прицепка и отцепка вагонов и смена порядка вагонов: фактом и планом, вне
+ * Поезд (Ф-ПОЕ-00, Ф-ПОЕ-01, Ф-ПОЕ-02), прицепка и отцепка вагонов, порядок и нумерация вагонов: фактом и планом, вне
  * рейса и в рейсе (Ф-РЕЙ-02, Ф-АКТ-01). Состав поезда - техника «журнал и состояние»
- * (doc/db-doc/journal-state-plan-fact.md): журнал поезда (train_wagon_change и train_wagon_seq) хранит события плана и
+ * (doc/db-doc/journal-state-plan-fact.md): журнал поезда (train_wagon_change) хранит события плана и
  * факта, участие вагонов train_wagon - историю состава по факту и ожидаемый состав; строит участие
  * {@link TrainJournal}. Записи двух таблиц сервис обрабатывает как один журнал ({@link TrainJournalStore}). Смена порядка
  * не меняет журналы вагона; рейс, остановка, станция, время, права, отметка, отмена и удаление - как у отцепки.
@@ -98,10 +98,12 @@ public class TrainService {
     }
 
     /**
-     * Прицепка или отцепка вагонов или смена порядка вагонов.
+     * Прицепка или отцепка вагонов или порядок и нумерация вагонов.
      *
-     * @param wagons          номера вагонов; прицепляются подряд с позиции seq; смена порядка - все вагоны поезда в
+     * @param wagons          id вагонов; прицепляются подряд с позиции seq; порядок и нумерация - все вагоны поезда в
      *                        новом порядке
+     * @param nums            прицепка, порядок и нумерация: номера вагонов в поезде, по одному на вагон из wagons;
+     *                        null (весь список или номер) - номер по порядку; у отцепки не нужны
      * @param fact            true - факт (уже совершилась), false - план
      * @param time            факт: фактическое время, null - сейчас; план: плановое время, у плана в рейсе null - время
      *                        стоянки на остановке по расписанию
@@ -114,7 +116,7 @@ public class TrainService {
      * @param responsibleUsrs ответственные за вагоны: у факта в рейсе в статусе «выполняется» - пусто, если не назначены;
      *                        у плана в рейсе - выбранные заранее: пусто - «не назначен», null - не выбраны
      */
-    public record ChangeBody(List<Long> wagons, boolean fact, OffsetDateTime time, Long station,
+    public record ChangeBody(List<Long> wagons, List<Integer> nums, boolean fact, OffsetDateTime time, Long station,
                              Long routeStation, Integer seq, String comment, List<Long> responsibleUsrs) {
     }
 
@@ -124,10 +126,11 @@ public class TrainService {
      * @param time            фактическое время; null - сейчас
      * @param station         фактическая станция плана вне рейса; null - станция плана
      * @param seq             прицепка: фактическая позиция; null - позиция плана
+     * @param num             прицепка: номер вагона в поезде; null - номер плана, а занят он - свободный
      * @param comment         основания, примечания факта; null - как у плана
      * @param responsibleUsrs ответственные за вагон - у отметки в рейсе в статусе «выполняется»; пусто - не назначены
      */
-    public record MarkBody(OffsetDateTime time, Long station, Integer seq, String comment,
+    public record MarkBody(OffsetDateTime time, Long station, Integer seq, Integer num, String comment,
                            List<Long> responsibleUsrs) {
     }
 
@@ -247,7 +250,7 @@ public class TrainService {
             if (c.getWagon() != null) {
                 wagons.add(c.getWagon().getId());
             }
-            c.getTrainWagonSeqItem().forEach(item -> wagons.add(item.getWagon().getId()));
+            c.getTrainWagonChangeItem().forEach(item -> wagons.add(item.getWagon().getId()));
         }
         card.setTrainWagons(wagons(List.copyOf(wagons), TrainWagon.class));
         card.setLastFactDt(trainJournal.lastFact(id));
@@ -327,6 +330,7 @@ public class TrainService {
         for (Map.Entry<Long, DbRec> e : byWagon.entrySet()) {
             TripCrew.Wagon w = info.get(e.getKey());
             w.setSeq(e.getValue().getInt("seq"));
+            w.setNum(e.getValue().getInt("num"));
             w.setRiding(status == TripStatus.IN_PROGRESS
                     ? Objects.equals(w.getLocationType(), LocationType.TRIP) && w.getTrip() != null
                     && w.getTrip().getId() == trip.getId()
@@ -348,7 +352,7 @@ public class TrainService {
     }
 
     /**
-     * Прицепки, отцепки и смены порядка рейса: записи Факта и ожидающие записи Плана, по времени.
+     * Операции с составом в рейсе: записи Факта и ожидающие записи Плана, по времени.
      */
     List<TrainChange> tripChanges(long trip) throws Exception {
         List<DbRec> recs = journalStore.list(Map.of("trip", trip, "kind", TrainWagonKind.FACT));
@@ -369,18 +373,13 @@ public class TrainService {
         List<TrainChange> res = changes(recs, me);
         if (status == TrainWagonPlanStatus.DONE && !res.isEmpty()) {
             // отработанный план: факт, который его отработал; отменить подтверждение - удалить этот факт (undo)
-            List<DbRec> factRecs = new ArrayList<>();
-            for (Map.Entry<String, List<Long>> e : res.stream().collect(Collectors.groupingBy(TrainChange::getCode,
-                    Collectors.mapping(TrainChange::getId, Collectors.toList()))).entrySet()) {
-                factRecs.addAll(journalStore.list(e.getKey(), Map.of("plan", e.getValue(),
-                        "kind", TrainWagonKind.FACT)));
-            }
-            Map<String, TrainChange> byPlan = new HashMap<>();
-            for (TrainChange f : changes(factRecs, me)) {
-                byPlan.put(key(f.getCode(), f.getPlan()), f);
+            Map<Long, TrainChange> byPlan = new HashMap<>();
+            for (TrainChange f : changes(journalStore.list(Map.of("plan", res.stream().map(TrainChange::getId).toList(),
+                    "kind", TrainWagonKind.FACT)), me)) {
+                byPlan.put(f.getPlan(), f);
             }
             for (TrainChange c : res) {
-                TrainChange f = byPlan.get(key(c.getCode(), c.getId()));
+                TrainChange f = byPlan.get(c.getId());
                 if (f == null) {
                     continue;
                 }
@@ -404,7 +403,7 @@ public class TrainService {
             return;
         }
         for (DbRec p : plans) {
-            journalStore.update(TrainJournalStore.code(p), Map.of("id", p.getLong("id"),
+            journalStore.update(Map.of("id", p.getLong("id"),
                     "dt", p.getDateTimeTZ("dt").plus(shift)));
         }
         trainJournal.rebuildPlan(train);
@@ -424,7 +423,7 @@ public class TrainService {
             return;
         }
         for (DbRec p : plans) {
-            journalStore.update(TrainJournalStore.code(p), Map.of("id", p.getLong("id"),
+            journalStore.update(Map.of("id", p.getLong("id"),
                     "plan_status", TrainWagonPlanStatus.CANCELLED));
         }
         trainJournal.rebuildPlan(train);
@@ -500,14 +499,14 @@ public class TrainService {
     }
 
     /**
-     * Предупреждения перед действием над записью журнала (GET /train-journal/{code}/{id}/wagon-problems): что будет
-     * мешать планам вагона после отмены плана, возврата плана или удаления факта. У смены порядка вагонов пусто.
+     * Предупреждения перед действием над записью журнала (GET /train-journal/{id}/wagon-problems): что будет
+     * мешать планам вагона после отмены плана, возврата плана или удаления факта. У порядка и нумерации пусто.
      *
      * @param action cancel - отмена плана, restore - возврат плана, undo - удаление факта
      */
-    public List<PlanProblem> journalProblems(String code, long changeId, String action) throws Exception {
+    public List<PlanProblem> journalProblems(long changeId, String action) throws Exception {
         currentUserService.get();
-        DbRec change = requireChange(code, changeId);
+        DbRec change = requireChange(changeId);
         if (TrainJournalStore.isSeq(change)) {
             return new ArrayList<>();
         }
@@ -610,6 +609,7 @@ public class TrainService {
         Place place = placeFor(id, body);
         requireRight(me, place, body.fact());
         List<Long> wagons = wagons(body);
+        Map<Long, Integer> chosenNums = nums(body);
         OffsetDateTime time = time(body, place);
         if (place.trip() == null && place.station() == 0) {
             throw ApiException.badRequest("Укажите станцию прицепки");
@@ -620,17 +620,17 @@ public class TrainService {
         try {
             int kind = body.fact() ? TrainWagonKind.FACT : TrainWagonKind.PLAN;
             int seq = position(id, kind, time, body.seq());
+            List<Integer> nums = attachNums(composition(id, body.fact(), time), wagons, chosenNums, seq);
             for (int i = 0; i < wagons.size(); i++) {
                 DbRec wagon = requireWagon(wagons.get(i));
                 if (body.fact()) {
-                    insertFact(id, wagon, TrainWagonChangeType.ATTACH, time, seq + i, place, null, body.comment(),
-                            body.responsibleUsrs(), me);
+                    insertFact(id, wagon, TrainWagonChangeType.ATTACH, time, seq + i, nums.get(i), place, null,
+                            body.comment(), body.responsibleUsrs(), me);
                 } else {
                     requireWorking(wagon);
                     requireNotIn(id, wagon, TrainWagonKind.PLAN, time);
-                    db.insertRec("train_wagon_change", changeValues(id, wagon.getLong("id"),
-                            TrainWagonChangeType.ATTACH, TrainWagonKind.PLAN, time, seq + i, place, null, me,
-                            body.comment()));
+                    journalStore.insert(changeValues(id, TrainWagonKind.PLAN, time, place, null, me, body.comment()),
+                            wagon.getLong("id"), TrainWagonChangeType.ATTACH, seq + i, nums.get(i), Map.of());
                     setPlanResponsibles(id, wagon.getLong("id"), TrainWagonChangeType.ATTACH, place, time,
                             body.responsibleUsrs());
                 }
@@ -673,7 +673,7 @@ public class TrainService {
                 String number = wagon.getString("number");
                 if (body.fact()) {
                     Place p = place.trip() == null ? stationOf(wagon, time) : place;
-                    insertFact(id, wagon, TrainWagonChangeType.DETACH, time, null, p, null, body.comment(),
+                    insertFact(id, wagon, TrainWagonChangeType.DETACH, time, null, null, p, null, body.comment(),
                             body.responsibleUsrs(), me);
                 } else {
                     if (trainJournal.at(id, TrainWagonKind.PLAN, time).stream()
@@ -681,14 +681,12 @@ public class TrainService {
                         throw ApiException.conflict("На момент " + format(time) + " вагона " + number
                                 + " в поезде по плану уже нет");
                     }
-                    if (db.loadRec("train_wagon_change", Map.of("train", id, "wagon", wagonId, "kind",
-                            TrainWagonKind.PLAN, "plan_status", TrainWagonPlanStatus.WAITING,
-                            "change_type", TrainWagonChangeType.DETACH)) != null) {
+                    if (waitingOf(id, wagonId, TrainWagonChangeType.DETACH) != null) {
                         throw ApiException.conflict("У вагона " + number + " уже запланирована отцепка");
                     }
                     Place p = place.trip() == null && place.station() == 0 ? currentStationOf(wagon, time) : place;
-                    db.insertRec("train_wagon_change", changeValues(id, wagonId, TrainWagonChangeType.DETACH,
-                            TrainWagonKind.PLAN, time, null, p, null, me, body.comment()));
+                    journalStore.insert(changeValues(id, TrainWagonKind.PLAN, time, p, null, me, body.comment()),
+                            wagonId, TrainWagonChangeType.DETACH, null, null, Map.of());
                     tripResponsibleService.releasePlanned(id, wagonId, time);
                     setPlanResponsibles(id, wagonId, TrainWagonChangeType.DETACH, p, time, body.responsibleUsrs());
                 }
@@ -714,8 +712,9 @@ public class TrainService {
     }
 
     /**
-     * Сменить порядок вагонов поезда фактом или планом (POST /trains/{id}/seq): body.wagons - все вагоны поезда в
-     * новом порядке: факт - вагоны текущего состава, план - ожидаемого состава на плановое время.
+     * Задать порядок и нумерацию вагонов поезда фактом или планом (POST /trains/{id}/seq): body.wagons - все вагоны
+     * поезда в новом порядке, body.nums - их номера: факт - вагоны текущего состава, план - ожидаемого состава на
+     * плановое время.
      */
     @Transactional
     public TrainCard seq(long id, ChangeBody body) throws Exception {
@@ -723,22 +722,22 @@ public class TrainService {
         requireActive(id);
         Place place = placeFor(id, body);
         requireRight(me, place, body.fact());
-        List<Long> order = wagons(body);
+        List<TrainJournalStore.Item> items = seqItems(body);
         OffsetDateTime time = time(body, place);
         try {
             if (body.fact()) {
                 requireTrainFactTime(id, time);
             }
-            List<Long> composition = composition(id, body.fact(), time);
-            requireNewOrder(composition, order);
+            List<TrainJournalStore.Item> composition = composition(id, body.fact(), time);
+            requireNewSeqNum(composition, items);
             Place where = place.trip() == null && place.station() == 0
-                    ? currentStationOf(requireWagon(composition.get(0)), time) : place;
+                    ? currentStationOf(requireWagon(composition.get(0).wagon()), time) : place;
             if (body.fact()) {
-                insertSeqFact(id, order, time, where, null, body.comment(), me);
+                insertSeqFact(id, items, time, where, null, body.comment(), me);
                 trainJournal.applyFact(id, time);
             } else {
-                journalStore.insertSeq(seqValues(id, TrainWagonKind.PLAN, time, where, null, me, body.comment()),
-                        order);
+                journalStore.insertSeq(changeValues(id, TrainWagonKind.PLAN, time, where, null, me, body.comment()),
+                        items);
             }
             trainJournal.rebuildPlan(id);
         } catch (ApiException e) {
@@ -751,13 +750,13 @@ public class TrainService {
     }
 
     /**
-     * Отметить исполнение плана прицепки или отцепки (POST /train-journal/{code}/{id}/done): факт по плану, план -
+     * Отметить исполнение плана прицепки или отцепки (POST /train-journal/{id}/done): факт по плану, план -
      * «отработан». Время, станцию плана вне рейса и позицию прицепки можно исправить.
      */
     @Transactional
-    public TrainCard mark(String code, long changeId, MarkBody body) throws Exception {
+    public TrainCard mark(long changeId, MarkBody body) throws Exception {
         CurrentUser me = currentUserService.get();
-        DbRec plan = requireChange(code, changeId);
+        DbRec plan = requireChange(changeId);
         if (plan.getInt("kind") != TrainWagonKind.PLAN
                 || plan.getInt("plan_status") != TrainWagonPlanStatus.WAITING) {
             throw ApiException.conflict("Отмечается только ожидающий план прицепки или отцепки");
@@ -768,7 +767,7 @@ public class TrainService {
                 plan.getLong("station"));
         boolean reorder = TrainJournalStore.isSeq(plan);
         if (!canMark(me, place)) {
-            String what = reorder ? "Смену порядка вагонов" : "Прицепку и отцепку";
+            String what = reorder ? "Порядок и нумерацию вагонов" : "Прицепку и отцепку";
             throw ApiException.forbidden(place.trip() == null
                     ? what + " вне рейса отмечает планировщик вагонов"
                     : what + " рейса отмечает начальник поезда рейса");
@@ -790,9 +789,10 @@ public class TrainService {
         boolean attach = plan.getInt("change_type") == TrainWagonChangeType.ATTACH;
         try {
             Integer seq = attach ? (body.seq() != null ? body.seq() : Integer.valueOf(plan.getInt("seq"))) : null;
-            insertFact(train, wagon, plan.getInt("change_type"), time, seq, place, changeId,
+            Integer num = attach ? markNum(composition(train, true, time), body.num(), plan.getInt("num"), seq) : null;
+            insertFact(train, wagon, plan.getInt("change_type"), time, seq, num, place, changeId,
                     body.comment() != null ? body.comment() : plan.getString("comment"), body.responsibleUsrs(), me);
-            journalStore.update(code, Map.of("id", changeId, "plan_status", TrainWagonPlanStatus.DONE));
+            journalStore.update(Map.of("id", changeId, "plan_status", TrainWagonPlanStatus.DONE));
             trainJournal.applyFact(train, time);
             trainJournal.rebuildPlan(train);
             if (!attach) {
@@ -808,18 +808,19 @@ public class TrainService {
     }
 
     /**
-     * Исправить запись журнала (PUT /train-journal/{code}/{id}). Ожидающий план - целиком: плановое время, место (станция или
+     * Исправить запись журнала (PUT /train-journal/{id}). Ожидающий план - целиком: плановое время, место (станция или
      * остановка рейса), позиция прицепки, основания; проверки - как у нового плана на новое время. Факт - только
      * основания и примечания: время и место факта меняют журналы вагона, ошибочный факт удаляется и вносится заново.
      * Права: план - как у отмены плана (и на новое место - как у нового плана), факт - как у удаления факта.
      *
-     * @param body у плана - время, станция или остановка, позиция и основания (wagons и fact не используются); у факта -
+     * @param body у плана - время, станция или остановка, позиция, номер прицепки (nums - один номер) и основания
+     *             (wagons и fact не используются; у порядка и нумерации wagons и nums - как при создании); у факта -
      *             только comment
      */
     @Transactional
-    public TrainCard edit(String code, long changeId, ChangeBody body) throws Exception {
+    public TrainCard edit(long changeId, ChangeBody body) throws Exception {
         CurrentUser me = currentUserService.get();
-        DbRec change = requireChange(code, changeId);
+        DbRec change = requireChange(changeId);
         long train = change.getLong("train");
         Map<Long, DbRec> tripsById = new HashMap<>();
         Long tripId = change.getLong("trip");
@@ -834,7 +835,7 @@ public class TrainService {
             values.put("id", changeId);
             values.put("comment", comment);
             try {
-                journalStore.update(code, values);
+                journalStore.update(values);
             } catch (Exception e) {
                 throw DbErrors.translate(e);
             }
@@ -846,13 +847,13 @@ public class TrainService {
         if (!canCancelPlan(me, old)) {
             throw ApiException.forbidden("План исправляет планировщик вагонов или начальник поезда рейса");
         }
-        ChangeBody plan = new ChangeBody(List.of(), false, body.time(), body.station(), body.routeStation(),
+        ChangeBody plan = new ChangeBody(List.of(), null, false, body.time(), body.station(), body.routeStation(),
                 body.seq(), comment, List.of());
         Place place = placeFor(train, plan);
         requireRight(me, place, false);
         OffsetDateTime time = time(plan, place);
         if (TrainJournalStore.isSeq(change)) {
-            return editOrder(changeId, train, wagons(body), place, time, comment);
+            return editSeq(changeId, train, seqItems(body), place, time, comment);
         }
         DbRec wagon = db.loadRec("wagon", change.getLong("wagon"));
         long wagonId = wagon.getLong("id");
@@ -862,7 +863,7 @@ public class TrainService {
             switchPlanResponsibles(change, old, WagonResponsiblePlanStatus.WAITING,
                     WagonResponsiblePlanStatus.CANCELLED);
             // проверки - по ожидаемому составу без исправляемого плана: он на время проверок отменён
-            journalStore.update(code, Map.of("id", changeId, "plan_status", TrainWagonPlanStatus.CANCELLED));
+            journalStore.update(Map.of("id", changeId, "plan_status", TrainWagonPlanStatus.CANCELLED));
             trainJournal.rebuildPlan(train);
             Integer seq = null;
             Place where = place;
@@ -887,12 +888,17 @@ public class TrainService {
             values.put("id", changeId);
             values.put("plan_status", TrainWagonPlanStatus.WAITING);
             values.put("dt", time);
-            values.put("seq", seq);
             values.put("station", where.station());
             values.put("trip", where.trip() == null ? null : where.trip().getLong("id"));
             values.put("route_station", where.routeStation());
             values.put("comment", comment);
-            journalStore.update(code, values);
+            if (attach) {
+                Integer chosen = body.nums() == null || body.nums().isEmpty() ? null : body.nums().get(0);
+                journalStore.updateAttach(changeId, seq,
+                        attachNums(composition(train, false, time), List.of(wagonId),
+                                Collections.singletonMap(wagonId, chosen), seq).get(0));
+            }
+            journalStore.update(values);
             if (!attach) {
                 tripResponsibleService.releasePlanned(train, wagonId, time);
             }
@@ -909,13 +915,13 @@ public class TrainService {
     }
 
     /**
-     * Отменить план прицепки или отцепки (POST /train-journal/{code}/{id}/cancel): статус «отменён», ожидаемый состав
+     * Отменить план прицепки или отцепки (POST /train-journal/{id}/cancel): статус «отменён», ожидаемый состав
      * перестраивается.
      */
     @Transactional
-    public TrainCard cancelPlan(String code, long changeId) throws Exception {
+    public TrainCard cancelPlan(long changeId) throws Exception {
         CurrentUser me = currentUserService.get();
-        DbRec plan = requireChange(code, changeId);
+        DbRec plan = requireChange(changeId);
         if (plan.getInt("kind") != TrainWagonKind.PLAN
                 || plan.getInt("plan_status") != TrainWagonPlanStatus.WAITING) {
             throw ApiException.conflict("Отменяется только ожидающий план прицепки или отцепки");
@@ -929,7 +935,7 @@ public class TrainService {
         try {
             switchPlanResponsibles(plan, place, WagonResponsiblePlanStatus.WAITING,
                     WagonResponsiblePlanStatus.CANCELLED);
-            journalStore.update(code, Map.of("id", changeId, "plan_status", TrainWagonPlanStatus.CANCELLED));
+            journalStore.update(Map.of("id", changeId, "plan_status", TrainWagonPlanStatus.CANCELLED));
             trainJournal.rebuildPlan(train);
             if (TrainJournalStore.isType(plan, TrainWagonChangeType.ATTACH)) {
                 tripResponsibleService.releasePlanned(train, plan.getLong("wagon"), null);
@@ -945,16 +951,16 @@ public class TrainService {
     }
 
     /**
-     * Вернуть отменённый план прицепки или отцепки (POST /train-journal/{code}/{id}/restore): статус снова «ожидает», ожидаемый
+     * Вернуть отменённый план прицепки или отцепки (POST /train-journal/{id}/restore): статус снова «ожидает», ожидаемый
      * состав перестраивается. Проверки - как у нового плана на его время: прицепка - вагон рабочего парка, не в поезде и
      * свободен (расформированный поезд снова открывается); отцепка - вагон в ожидаемом составе, другой отцепки у вагона
      * не запланировано. План с прошедшим плановым временем не возвращается: он стал бы ожидающим задним числом (раньше
      * уже отправленных рейсов) - нужен новый план. Права - как у отмены плана.
      */
     @Transactional
-    public TrainCard restorePlan(String code, long changeId) throws Exception {
+    public TrainCard restorePlan(long changeId) throws Exception {
         CurrentUser me = currentUserService.get();
-        DbRec plan = requireChange(code, changeId);
+        DbRec plan = requireChange(changeId);
         if (plan.getInt("kind") != TrainWagonKind.PLAN
                 || plan.getInt("plan_status") != TrainWagonPlanStatus.CANCELLED) {
             throw ApiException.conflict("Возвращается только отменённый план прицепки или отцепки");
@@ -991,14 +997,12 @@ public class TrainService {
                     throw ApiException.conflict("На момент " + format(time) + " вагона " + wagon.getString("number")
                             + " в поезде по плану уже нет");
                 }
-                if (db.loadRec("train_wagon_change", Map.of("train", train, "wagon", wagonId, "kind",
-                        TrainWagonKind.PLAN, "plan_status", TrainWagonPlanStatus.WAITING,
-                        "change_type", TrainWagonChangeType.DETACH)) != null) {
+                if (waitingOf(train, wagonId, TrainWagonChangeType.DETACH) != null) {
                     throw ApiException.conflict("У вагона " + wagon.getString("number")
                             + " уже запланирована отцепка");
                 }
             }
-            journalStore.update(code, Map.of("id", changeId, "plan_status", TrainWagonPlanStatus.WAITING));
+            journalStore.update(Map.of("id", changeId, "plan_status", TrainWagonPlanStatus.WAITING));
             trainJournal.rebuildPlan(train);
             if (!reorder) {
                 requireConsistent(train, wagon, plan.getInt("change_type"), time);
@@ -1013,15 +1017,15 @@ public class TrainService {
     }
 
     /**
-     * Удалить ошибочный факт прицепки или отцепки без истории (DELETE /train-journal/{code}/{id}): факт, после которого вагон
+     * Удалить ошибочный факт прицепки или отцепки без истории (DELETE /train-journal/{id}): факт, после которого вагон
      * больше не прицепляли и не отцепляли (ни в каком поезде); прицепки и отцепки других вагонов не мешают. Записи
      * журналов вагона, которые открыл факт, удаляются, прежние снова текущие (они должны быть ещё текущими); участие
      * поезда с этого времени строится заново по оставшимся фактам; отработанный фактом план - снова «ожидает».
      */
     @Transactional
-    public TrainCard undo(String code, long changeId) throws Exception {
+    public TrainCard undo(long changeId) throws Exception {
         CurrentUser me = currentUserService.get();
-        DbRec change = requireChange(code, changeId);
+        DbRec change = requireChange(changeId);
         if (change.getInt("kind") != TrainWagonKind.FACT) {
             throw ApiException.conflict("Удаляется только факт прицепки или отцепки");
         }
@@ -1039,7 +1043,7 @@ public class TrainService {
         long wagon = change.getLong("wagon");
         OffsetDateTime dt = change.getDateTimeTZ("dt");
         // более поздние факты этого же вагона - в этом поезде или в другом (там вагон оказался бы в двух поездах сразу)
-        for (DbRec r : db.loadList("train_wagon_change", Map.of("wagon", wagon, "kind", TrainWagonKind.FACT))) {
+        for (DbRec r : journalStore.wagonChanges(Map.of("wagon", wagon, "kind", TrainWagonKind.FACT))) {
             OffsetDateTime rdt = r.getDateTimeTZ("dt");
             boolean after = rdt.isAfter(dt) || (rdt.isEqual(dt) && r.getLong("id") > changeId);
             if (r.getLong("train").longValue() != train && !rdt.isBefore(dt)) {
@@ -1070,7 +1074,7 @@ public class TrainService {
                 }
             }
             // запись журнала ссылается на записи журналов вагона: сначала она, затем они
-            db.deleteRec("train_wagon_change", changeId);
+            journalStore.delete(changeId);
             if (opened != null) {
                 wagonJournal.undo(opened);
             } else if (change.get("wagon_responsible") != null || change.get("closed_wagon_responsible") != null) {
@@ -1080,7 +1084,7 @@ public class TrainService {
             }
             Long plan = change.getLong("plan");
             if (plan != null) {
-                db.updateRec("train_wagon_change", Map.of("id", plan, "plan_status", TrainWagonPlanStatus.WAITING));
+                journalStore.update(Map.of("id", plan, "plan_status", TrainWagonPlanStatus.WAITING));
                 switchPlanResponsibles(plan, WagonResponsiblePlanStatus.DONE, WagonResponsiblePlanStatus.WAITING);
             }
             trainJournal.applyFact(train, dt);
@@ -1099,21 +1103,23 @@ public class TrainService {
         return card(train);
     }
 
-    // --- внутреннее: смена порядка
+    // --- внутреннее: порядок и нумерация
 
-    /** Отметить исполнение плана смены порядка: порядок плана - по текущему составу поезда. */
+    /**
+     * Отметить исполнение плана порядка и нумерации: порядок и номера плана - по текущему составу поезда
+     * ({@link TrainJournal#applied}).
+     */
     private TrainCard markOrder(DbRec plan, Place place, OffsetDateTime time, String comment, CurrentUser me)
             throws Exception {
         long train = plan.getLong("train");
         try {
             requireTrainFactTime(train, time);
-            List<Long> order = new ArrayList<>(composition(train, true, time));
-            if (order.isEmpty()) {
+            List<TrainJournalStore.Item> composition = composition(train, true, time);
+            if (composition.isEmpty()) {
                 throw ApiException.conflict("В поезде нет вагонов");
             }
-            TrainJournal.reorder(order, wagon -> wagon, TrainJournalStore.order(plan));
-            insertSeqFact(train, order, time, place, plan.getLong("id"),
-                    comment != null ? comment : plan.getString("comment"), me);
+            insertSeqFact(train, TrainJournal.applied(composition, TrainJournalStore.items(plan)), time, place,
+                    plan.getLong("id"), comment != null ? comment : plan.getString("comment"), me);
             trainJournal.applyFact(train, time);
             trainJournal.rebuildPlan(train);
         } catch (ApiException e) {
@@ -1125,18 +1131,17 @@ public class TrainService {
         return card(train);
     }
 
-    /** Исправить ожидающий план смены порядка: порядок, время, место и основания. */
-    private TrainCard editOrder(long id, long train, List<Long> order, Place place, OffsetDateTime time,
-                                String comment) throws Exception {
-        String code = TrainJournalCode.TRAIN_WAGON_SEQ;
+    /** Исправить ожидающий план порядка и нумерации: порядок, номера, время, место и основания. */
+    private TrainCard editSeq(long id, long train, List<TrainJournalStore.Item> items, Place place,
+                              OffsetDateTime time, String comment) throws Exception {
         try {
             // проверки - по ожидаемому составу без исправляемого плана: он на время проверок отменён
-            journalStore.update(code, Map.of("id", id, "plan_status", TrainWagonPlanStatus.CANCELLED));
+            journalStore.update(Map.of("id", id, "plan_status", TrainWagonPlanStatus.CANCELLED));
             trainJournal.rebuildPlan(train);
-            List<Long> composition = composition(train, false, time);
-            requireNewOrder(composition, order);
+            List<TrainJournalStore.Item> composition = composition(train, false, time);
+            requireNewSeqNum(composition, items);
             Place where = place.trip() == null && place.station() == 0
-                    ? currentStationOf(requireWagon(composition.get(0)), time) : place;
+                    ? currentStationOf(requireWagon(composition.get(0).wagon()), time) : place;
             Map<String, Object> values = new HashMap<>();
             values.put("id", id);
             values.put("plan_status", TrainWagonPlanStatus.WAITING);
@@ -1145,8 +1150,8 @@ public class TrainService {
             values.put("trip", where.trip() == null ? null : where.trip().getLong("id"));
             values.put("route_station", where.routeStation());
             values.put("comment", comment);
-            journalStore.update(code, values);
-            journalStore.setOrder(id, order);
+            journalStore.update(values);
+            journalStore.setItems(id, items);
             trainJournal.rebuildPlan(train);
         } catch (ApiException e) {
             throw e;
@@ -1158,7 +1163,7 @@ public class TrainService {
     }
 
     /**
-     * Удалить ошибочный факт смены порядка: участие поезда с этого времени строится заново по оставшимся фактам,
+     * Удалить ошибочный факт порядка и нумерации: участие поезда с этого времени строится заново по оставшимся фактам,
      * отработанный фактом план - снова «ожидает». Права проверяет вызывающий. Факт вне рейса или до отправления не
      * удаляется, если поезд после него уходил в рейс.
      */
@@ -1168,11 +1173,10 @@ public class TrainService {
         OffsetDateTime dt = change.getDateTimeTZ("dt");
         try {
             requireNoTripSince(train, dt);
-            journalStore.delete(TrainJournalCode.TRAIN_WAGON_SEQ, id);
+            journalStore.delete(id);
             Long plan = change.getLong("plan");
             if (plan != null) {
-                journalStore.update(TrainJournalCode.TRAIN_WAGON_SEQ, Map.of("id", plan,
-                        "plan_status", TrainWagonPlanStatus.WAITING));
+                journalStore.update(Map.of("id", plan, "plan_status", TrainWagonPlanStatus.WAITING));
             }
             trainJournal.applyFact(train, dt);
             trainJournal.rebuildPlan(train);
@@ -1186,66 +1190,149 @@ public class TrainService {
     }
 
     /**
-     * Внести запись Факта смены порядка. Участие поезда применяет вызывающий ({@link TrainJournal#applyFact}).
+     * Внести запись Факта порядка и нумерации. Участие поезда применяет вызывающий ({@link TrainJournal#applyFact}).
      *
      * @param plan отработанный план; null - факт без плана: тогда факт отрабатывает первый по времени ожидающий план
-     *             смены порядка того же рейса или с временем не позже факта, если он есть
+     *             порядка и нумерации того же рейса или с временем не позже факта, если он есть
      */
-    private void insertSeqFact(long train, List<Long> order, OffsetDateTime time, Place place, Long plan,
-                               String comment, CurrentUser me) throws Exception {
-        String code = TrainJournalCode.TRAIN_WAGON_SEQ;
+    private void insertSeqFact(long train, List<TrainJournalStore.Item> items, OffsetDateTime time, Place place,
+                               Long plan, String comment, CurrentUser me) throws Exception {
         if (plan == null) {
-            List<DbRec> waiting = journalStore.list(code, Map.of("train", train, "kind", TrainWagonKind.PLAN,
-                    "plan_status", TrainWagonPlanStatus.WAITING)).stream()
-                    .sorted(TrainJournalStore.JOURNAL_ORDER).toList();
-            for (DbRec w : waiting) {
+            for (DbRec w : waiting(train).stream().filter(TrainJournalStore::isSeq).toList()) {
                 Long planTrip = w.getLong("trip");
                 boolean sameTrip = planTrip != null && place.trip() != null
                         && planTrip.longValue() == place.trip().getLong("id");
                 if (sameTrip || !w.getDateTimeTZ("dt").isAfter(time)) {
                     plan = w.getLong("id");
-                    journalStore.update(code, Map.of("id", plan, "plan_status", TrainWagonPlanStatus.DONE));
                     break;
                 }
             }
-        } else {
-            journalStore.update(code, Map.of("id", plan, "plan_status", TrainWagonPlanStatus.DONE));
         }
-        journalStore.insertSeq(seqValues(train, TrainWagonKind.FACT, time, place, plan, me, comment), order);
+        if (plan != null) {
+            journalStore.update(Map.of("id", plan, "plan_status", TrainWagonPlanStatus.DONE));
+        }
+        journalStore.insertSeq(changeValues(train, TrainWagonKind.FACT, time, place, plan, me, comment), items);
     }
 
-    /** Вагоны поезда по позициям: факт - текущий состав, план - ожидаемый на время time. */
-    private List<Long> composition(long train, boolean fact, OffsetDateTime time) throws Exception {
+    /** Состав поезда по позициям с номерами: факт - текущий, план - ожидаемый на время time. */
+    private List<TrainJournalStore.Item> composition(long train, boolean fact, OffsetDateTime time) throws Exception {
         List<DbRec> states = fact
                 ? db.loadSql(TrainSql.openStates(), Map.of("train", train, "kind", TrainWagonKind.FACT))
                 : trainJournal.at(train, TrainWagonKind.PLAN, time);
-        return states.stream().map(r -> r.getLong("wagon")).toList();
+        return states.stream()
+                .map(r -> new TrainJournalStore.Item(r.getLong("wagon"), r.getInt("seq"), r.getInt("num")))
+                .toList();
     }
 
-    /** Новый порядок - те же вагоны, что в составе, в другом порядке. */
-    private static void requireNewOrder(List<Long> composition, List<Long> order) {
-        if (composition.size() != order.size() || !new HashSet<>(composition).equals(new HashSet<>(order))) {
+    /** Те же вагоны, что в составе, и другой порядок или другие номера. */
+    private static void requireNewSeqNum(List<TrainJournalStore.Item> composition,
+                                         List<TrainJournalStore.Item> items) {
+        if (composition.size() != items.size()
+                || !composition.stream().map(TrainJournalStore.Item::wagon).collect(Collectors.toSet())
+                .equals(items.stream().map(TrainJournalStore.Item::wagon).collect(Collectors.toSet()))) {
             throw ApiException.conflict("Состав поезда на это время другой: откройте окно заново");
         }
-        if (composition.equals(order)) {
-            throw ApiException.badRequest("Порядок вагонов не изменён");
+        boolean same = true;
+        for (int i = 0; i < items.size(); i++) {
+            same &= composition.get(i).wagon() == items.get(i).wagon()
+                    && composition.get(i).num() == items.get(i).num();
+        }
+        if (same) {
+            throw ApiException.badRequest("Порядок и номера вагонов не изменены");
         }
     }
 
-    private static Map<String, Object> seqValues(long train, int kind, OffsetDateTime time, Place place, Long plan,
-                                                 CurrentUser me, String comment) {
-        Map<String, Object> values = new HashMap<>();
-        values.put("train", train);
-        values.put("kind", kind);
-        values.put("plan_status", kind == TrainWagonKind.PLAN ? Integer.valueOf(TrainWagonPlanStatus.WAITING) : null);
-        values.put("dt", time);
-        values.put("station", place.station());
-        values.put("trip", place.trip() == null ? null : place.trip().getLong("id"));
-        values.put("route_station", place.routeStation());
-        values.put("plan", plan);
-        values.put("usr", me.id());
-        values.put("comment", comment == null || comment.isBlank() ? null : comment.trim());
-        return values;
+    // --- внутреннее: номера
+
+    /** Номера из запроса по вагонам; вагон без номера в map не входит. */
+    private static Map<Long, Integer> nums(ChangeBody body) {
+        Map<Long, Integer> res = new HashMap<>();
+        if (body.nums() == null) {
+            return res;
+        }
+        if (body.nums().size() != body.wagons().size()) {
+            throw ApiException.badRequest("Номера не соответствуют вагонам");
+        }
+        for (int i = 0; i < body.nums().size(); i++) {
+            Integer num = body.nums().get(i);
+            if (num == null) {
+                continue;
+            }
+            if (num < 1) {
+                throw ApiException.badRequest("Номер вагона в поезде - с 1");
+            }
+            res.put(body.wagons().get(i), num);
+        }
+        return res;
+    }
+
+    private static ApiException numBusy(int num) {
+        return ApiException.conflict("Номер " + num + " в поезде уже занят: укажите другой");
+    }
+
+    /**
+     * Номера прицепляемых вагонов: заданные не повторяются между собой и с номерами состава; вагон без номера получает
+     * номер по порядку ({@link TrainJournal#freeNum}) своей позиции.
+     */
+    private static List<Integer> attachNums(List<TrainJournalStore.Item> composition, List<Long> wagons,
+                                            Map<Long, Integer> chosen, int seq) {
+        Set<Integer> used = composition.stream().map(TrainJournalStore.Item::num).collect(Collectors.toSet());
+        for (Long wagon : wagons) {
+            Integer num = chosen.get(wagon);
+            if (num != null && !used.add(num)) {
+                throw numBusy(num);
+            }
+        }
+        List<Integer> res = new ArrayList<>();
+        for (int i = 0; i < wagons.size(); i++) {
+            Integer num = chosen.get(wagons.get(i));
+            if (num == null) {
+                num = TrainJournal.freeNum(used, seq + i);
+                used.add(num);
+            }
+            res.add(num);
+        }
+        return res;
+    }
+
+    /** Номер прицепки при отметке плана: заданный (должен быть свободен), иначе номер плана или свободный. */
+    private static int markNum(List<TrainJournalStore.Item> composition, Integer chosen, int planned, int seq) {
+        Set<Integer> used = composition.stream().map(TrainJournalStore.Item::num).collect(Collectors.toSet());
+        if (chosen != null) {
+            if (chosen < 1) {
+                throw ApiException.badRequest("Номер вагона в поезде - с 1");
+            }
+            if (used.contains(chosen)) {
+                throw numBusy(chosen);
+            }
+            return chosen;
+        }
+        return used.contains(planned) ? TrainJournal.freeNum(used, seq) : planned;
+    }
+
+    /**
+     * Вагоны порядка и нумерации из запроса: позиция - по порядку wagons; вагон без номера получает номер по порядку;
+     * номера не повторяются.
+     */
+    private static List<TrainJournalStore.Item> seqItems(ChangeBody body) {
+        List<Long> wagons = wagons(body);
+        Map<Long, Integer> chosen = nums(body);
+        Set<Integer> used = new HashSet<>();
+        for (Integer num : chosen.values()) {
+            if (!used.add(num)) {
+                throw ApiException.badRequest("Номер " + num + " задан двум вагонам");
+            }
+        }
+        List<TrainJournalStore.Item> res = new ArrayList<>();
+        for (int i = 0; i < wagons.size(); i++) {
+            Integer num = chosen.get(wagons.get(i));
+            if (num == null) {
+                num = TrainJournal.freeNum(used, i + 1);
+                used.add(num);
+            }
+            res.add(new TrainJournalStore.Item(wagons.get(i), i + 1, num));
+        }
+        return res;
     }
 
     // --- внутреннее: прицепка и отцепка
@@ -1256,11 +1343,13 @@ public class TrainService {
      * ({@link TrainJournal#applyFact}).
      *
      * @param seq  прицепка: позиция
+     * @param num  прицепка: номер вагона в поезде
      * @param plan отработанный план; null - факт без плана: тогда факт отрабатывает ожидающий план того же вида у
      *             вагона того же рейса или с временем не позже факта, если он есть
      */
-    private void insertFact(long train, DbRec wagon, int type, OffsetDateTime time, Integer seq, Place place, Long plan,
-                            String comment, List<Long> responsibles, CurrentUser me) throws Exception {
+    private void insertFact(long train, DbRec wagon, int type, OffsetDateTime time, Integer seq, Integer num,
+                            Place place, Long plan, String comment, List<Long> responsibles, CurrentUser me)
+            throws Exception {
         long wagonId = wagon.getLong("id");
         String number = wagon.getString("number");
         requireFactTime(train, wagonId, time);
@@ -1286,14 +1375,13 @@ public class TrainService {
         // факт без плана отрабатывает ожидающий план того же вида у вагона - того же рейса или уже наступивший (не
         // позже факта): план не остаётся просроченным; будущий план другого рейса или вне рейса остаётся ожидающим
         if (plan == null) {
-            DbRec waiting = db.loadRec("train_wagon_change", Map.of("train", train, "wagon", wagonId, "kind",
-                    TrainWagonKind.PLAN, "plan_status", TrainWagonPlanStatus.WAITING, "change_type", type));
+            DbRec waiting = waitingOf(train, wagonId, type);
             Long planTrip = waiting == null ? null : waiting.getLong("trip");
             boolean sameTrip = planTrip != null && place.trip() != null
                     && planTrip.longValue() == place.trip().getLong("id");
             if (waiting != null && (sameTrip || !waiting.getDateTimeTZ("dt").isAfter(time))) {
                 plan = waiting.getLong("id");
-                db.updateRec("train_wagon_change", Map.of("id", plan, "plan_status", TrainWagonPlanStatus.DONE));
+                journalStore.update(Map.of("id", plan, "plan_status", TrainWagonPlanStatus.DONE));
             }
         }
         // до отправления отметка отцепки на станции отправления назначает вагону выбранных; читается до отработки выбора
@@ -1303,12 +1391,13 @@ public class TrainService {
         if (plan != null) {
             switchPlanResponsibles(plan, WagonResponsiblePlanStatus.WAITING, WagonResponsiblePlanStatus.DONE);
         }
-        Map<String, Object> values = changeValues(train, wagonId, type, TrainWagonKind.FACT, time, seq, place, plan, me,
-                comment);
+        Map<String, Object> values = changeValues(train, TrainWagonKind.FACT, time, place, plan, me, comment);
+        // что факт изменил в журналах вагона
+        Map<String, Object> effect = new HashMap<>();
         if (place.inProgress()) {
             long trip = place.trip().getLong("id");
             if (attach) {
-                putOpened(values, wagonJournal.move(wagonId, time, LocationType.TRIP, null, trip, WagonStatus.IN_TRIP,
+                putOpened(effect, wagonJournal.move(wagonId, time, LocationType.TRIP, null, trip, WagonStatus.IN_TRIP,
                         responsibles));
             } else {
                 DbRec info = db.loadRec("wagon_info", Map.of("wagon", wagonId));
@@ -1316,18 +1405,18 @@ public class TrainService {
                 if (UtCnv.toLong(info.get("location_type")) != LocationType.TRIP || infoTrip == null || infoTrip != trip) {
                     throw ApiException.conflict("Вагон " + number + " не едет в поезде рейса");
                 }
-                putOpened(values, wagonJournal.move(wagonId, time, LocationType.STATION, place.station(), null,
+                putOpened(effect, wagonJournal.move(wagonId, time, LocationType.STATION, place.station(), null,
                         WagonStatus.IN_IDLE, responsibles));
             }
         }
         if (afterDetach != null
                 && !WagonJournal.sameUsrs(afterDetach, wagonJournal.currentUsrs(List.of(wagonId)).get(wagonId))) {
-            Long planTrip = db.loadRec("train_wagon_change", plan).getLong("trip");
+            Long planTrip = db.loadRec("train_wagon_change", plan.longValue()).getLong("trip");
             WagonJournal.Responsibles changed = wagonJournal.assign(wagonId, time, afterDetach, planTrip, null);
-            values.put("wagon_responsible", changed.opened());
-            values.put("closed_wagon_responsible", changed.closed());
+            effect.put("wagon_responsible", changed.opened());
+            effect.put("closed_wagon_responsible", changed.closed());
         }
-        db.insertRec("train_wagon_change", values);
+        journalStore.insert(values, wagonId, type, seq, num, effect);
         if (!attach) {
             if (place.inProgress()) {
                 long trip = place.trip().getLong("id");
@@ -1737,17 +1826,13 @@ public class TrainService {
         return !db.loadList("trip", Map.of("train", train, "trip_status_type", TripStatus.IN_PROGRESS)).isEmpty();
     }
 
-    private static Map<String, Object> changeValues(long train, long wagon, int type, int kind, OffsetDateTime time,
-                                                    Integer seq, Place place, Long plan, CurrentUser me,
-                                                    String comment) {
+    private static Map<String, Object> changeValues(long train, int kind, OffsetDateTime time, Place place,
+                                                    Long plan, CurrentUser me, String comment) {
         Map<String, Object> values = new HashMap<>();
         values.put("train", train);
-        values.put("wagon", wagon);
         values.put("kind", kind);
         values.put("plan_status", kind == TrainWagonKind.PLAN ? Integer.valueOf(TrainWagonPlanStatus.WAITING) : null);
-        values.put("change_type", type);
         values.put("dt", time);
-        values.put("seq", seq);
         values.put("station", place.station());
         values.put("trip", place.trip() == null ? null : place.trip().getLong("id"));
         values.put("route_station", place.routeStation());
@@ -1755,6 +1840,13 @@ public class TrainService {
         values.put("usr", me.id());
         values.put("comment", comment == null || comment.isBlank() ? null : comment.trim());
         return values;
+    }
+
+    /** Ожидающий план прицепки или отцепки вагона в поезде; нет - null. */
+    private DbRec waitingOf(long train, long wagon, int changeType) throws Exception {
+        List<DbRec> plans = journalStore.wagonChanges(Map.of("train", train, "wagon", wagon, "kind",
+                TrainWagonKind.PLAN, "plan_status", TrainWagonPlanStatus.WAITING, "change_type", changeType));
+        return plans.isEmpty() ? null : plans.get(0);
     }
 
     private static void putOpened(Map<String, Object> values, WagonJournal.Opened opened) {
@@ -1888,23 +1980,23 @@ public class TrainService {
      */
     private List<TrainChange> changes(List<DbRec> recs, CurrentUser me) throws Exception {
         List<TrainChange> res = DbRecMapper.toList(recs, TrainChange.class);
-        Map<String, DbRec> planByKey = new HashMap<>();
-        for (Map.Entry<String, List<Long>> e : res.stream().filter(c -> c.getPlan() != null).collect(
-                Collectors.groupingBy(TrainChange::getCode, Collectors.mapping(TrainChange::getPlan,
-                        Collectors.toList()))).entrySet()) {
-            for (DbRec p : journalStore.list(e.getKey(), Map.of("id", e.getValue()))) {
-                planByKey.put(key(e.getKey(), p.getLong("id")), p);
+        Map<Long, DbRec> planById = new HashMap<>();
+        List<Long> planIds = res.stream().map(TrainChange::getPlan).filter(Objects::nonNull).toList();
+        if (!planIds.isEmpty()) {
+            for (DbRec p : db.loadList("train_wagon_change", Map.of("id", planIds))) {
+                planById.put(p.getLong("id"), p);
             }
         }
+        Map<Long, OffsetDateTime> lastFacts = new HashMap<>();
         OffsetDateTime now = OffsetDateTime.now();
         Map<Long, DbRec> tripsById = new HashMap<>();
         for (int i = 0; i < res.size(); i++) {
             TrainChange c = res.get(i);
             DbRec rec = recs.get(i);
             if (TrainJournalStore.isSeq(rec)) {
-                c.setTrainWagonSeqItem(items(TrainJournalStore.order(rec)));
+                c.setTrainWagonChangeItem(showItems(TrainJournalStore.items(rec)));
             }
-            DbRec plan = c.getPlan() == null ? null : planByKey.get(key(c.getCode(), c.getPlan()));
+            DbRec plan = c.getPlan() == null ? null : planById.get(c.getPlan());
             if (plan != null) {
                 c.setPlanDt(plan.getDateTimeTZ("dt"));
                 c.setPlanStation(plan.getLong("station"));
@@ -1912,6 +2004,7 @@ public class TrainService {
             boolean waiting = c.getKind() == TrainWagonKind.PLAN && c.getPlanStatus() != null
                     && c.getPlanStatus() == TrainWagonPlanStatus.WAITING;
             c.setOverdue(waiting && c.getDt().isBefore(now));
+            describeSeqNum(c, rec, waiting, lastFacts);
             Long trip = rec.getLong("trip");
             Place place = trip == null ? new Place(null, false, null, c.getStation(), -1, 0, null)
                     : placeOf(trip, c.getRouteStation(), tripsById);
@@ -2035,7 +2128,7 @@ public class TrainService {
      * @param marked выбранные при отметке; null - не выбраны
      */
     private List<Long> departureDetachResponsibles(long plan, List<Long> marked) throws Exception {
-        DbRec change = db.loadRec("train_wagon_change", plan);
+        DbRec change = journalStore.load(plan);
         if (change.get("trip") == null || change.getInt("change_type") != TrainWagonChangeType.DETACH) {
             return null;
         }
@@ -2050,7 +2143,7 @@ public class TrainService {
 
     /** То же по id записи плана прицепки или отцепки (train_wagon_change). */
     private void switchPlanResponsibles(long plan, int status, int newStatus) throws Exception {
-        DbRec change = db.loadRec("train_wagon_change", plan);
+        DbRec change = journalStore.load(plan);
         // у прицепки на станции отправления это план на рейс: его отрабатывает отметка отправления
         if (change.get("trip") != null && !(change.getInt("change_type") == TrainWagonChangeType.ATTACH
                 && isDepartureStop(db.loadSqlRec(TrainSql.trip(), Map.of("id", change.getLong("trip"))),
@@ -2068,21 +2161,76 @@ public class TrainService {
         }
     }
 
-    /** Ключ записи журнала в картах: id двух таблиц независимы. */
-    private static String key(String code, long id) {
-        return code + ":" + id;
-    }
-
-    /** Новый порядок для показа: вагоны по позициям. */
-    private static List<TrainWagonSeqItem> items(List<Long> order) {
-        List<TrainWagonSeqItem> res = new ArrayList<>();
-        for (int i = 0; i < order.size(); i++) {
-            TrainWagonSeqItem item = new TrainWagonSeqItem();
-            item.setWagon(new WagonRef(order.get(i)));
-            item.setSeq(i + 1);
+    /** Вагоны порядка и нумерации для показа, по позиции. */
+    private static List<TrainWagonChangeItem> showItems(List<TrainJournalStore.Item> items) {
+        List<TrainWagonChangeItem> res = new ArrayList<>();
+        for (TrainJournalStore.Item i : items) {
+            TrainWagonChangeItem item = new TrainWagonChangeItem();
+            item.setWagon(new WagonRef(i.wagon()));
+            item.setSeq(i.seq());
+            item.setNum(i.num());
             res.add(item);
         }
         return res;
+    }
+
+    /**
+     * Сведения о номерах и порядке, которые зависят от состава на время записи: у порядка и нумерации - что изменено
+     * относительно состава до неё; у ожидающего плана - номера, которые вагоны получат вместо заданных, если заданные
+     * заняты.
+     */
+    private void describeSeqNum(TrainChange c, DbRec rec, boolean waiting, Map<Long, OffsetDateTime> lastFacts)
+            throws Exception {
+        boolean fact = c.getKind() == TrainWagonKind.FACT;
+        boolean seqNum = TrainJournalStore.isSeq(rec);
+        if (!(fact && seqNum) && !(waiting && (seqNum || TrainJournalStore.isType(rec, TrainWagonChangeType.ATTACH)))) {
+            return;
+        }
+        long train = rec.getLong("train");
+        OffsetDateTime time = c.getDt();
+        if (!fact) {
+            // просроченный план действует с последнего факта поезда
+            if (!lastFacts.containsKey(train)) {
+                lastFacts.put(train, trainJournal.lastFact(train));
+            }
+            OffsetDateTime last = lastFacts.get(train);
+            if (last != null && time.isBefore(last)) {
+                time = last;
+            }
+        }
+        int kind = fact ? TrainWagonKind.FACT : TrainWagonKind.PLAN;
+        if (seqNum) {
+            List<DbRec> before = db.loadSql(TrainSql.statesBefore(), Map.of("train", train, "kind", kind,
+                    "time", time));
+            Map<Long, Integer> items = new LinkedHashMap<>();
+            TrainJournalStore.items(rec).forEach(i -> items.put(i.wagon(), i.num()));
+            List<Long> was = before.stream().map(r -> r.getLong("wagon")).filter(items::containsKey).toList();
+            List<Long> became = items.keySet().stream().filter(was::contains).toList();
+            c.setSeqChanged(!was.equals(became));
+            c.setNumChanged(before.stream().anyMatch(r -> items.containsKey(r.getLong("wagon").longValue())
+                    && items.get(r.getLong("wagon").longValue()) != r.getInt("num")));
+            Map<Long, Integer> prevNums = new HashMap<>();
+            before.forEach(r -> prevNums.put(r.getLong("wagon"), r.getInt("num")));
+            c.getTrainWagonChangeItem().forEach(item -> item.setPrevNum(prevNums.get(item.getWagon().getId())));
+        }
+        if (!waiting) {
+            return;
+        }
+        Map<Long, Integer> expected = new HashMap<>();
+        trainJournal.at(train, kind, time).forEach(r -> expected.put(r.getLong("wagon"), r.getInt("num")));
+        if (seqNum) {
+            for (TrainWagonChangeItem item : c.getTrainWagonChangeItem()) {
+                Integer num = expected.get(item.getWagon().getId());
+                if (num != null && num != item.getNum()) {
+                    item.setExpectedNum(num);
+                }
+            }
+        } else {
+            Integer num = expected.get(rec.getLong("wagon").longValue());
+            if (num != null && num != rec.getInt("num")) {
+                c.setExpectedNum(num);
+            }
+        }
     }
 
     private Place placeOf(long trip, Long routeStation, Map<Long, DbRec> tripsById) throws Exception {
@@ -2173,6 +2321,7 @@ public class TrainService {
                 TrainRowWagon ref = new TrainRowWagon();
                 ref.setId(w.getLong("wagon"));
                 ref.setNumber(w.getString("number"));
+                ref.setNum(w.getInt("num"));
                 ref.setWagonType(w.getLong("wagon_type"));
                 ref.setModelType(w.getLong("model_type"));
                 refs.add(ref);
@@ -2275,8 +2424,8 @@ public class TrainService {
         return train;
     }
 
-    private DbRec requireChange(String code, long id) throws Exception {
-        DbRec change = journalStore.load(code, id);
+    private DbRec requireChange(long id) throws Exception {
+        DbRec change = journalStore.load(id);
         if (change == null) {
             throw ApiException.notFound("Запись журнала поезда не найдена");
         }

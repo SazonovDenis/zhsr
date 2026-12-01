@@ -176,6 +176,8 @@ export interface CrewMember {
 export interface CrewWagon extends TrainWagon {
   /** позиция в поезде: на отправлении (у прицепляемого в пути — при прицепке) */
   seq: number
+  /** номер вагона в поезде тогда же */
+  num: number
   /**
    * вагон едет в поезде рейса: в рейсе «план» — на отправлении, «выполняется» — сейчас, «выполнен» — на прибытии;
    * иначе отцеплен или прицепляется в пути
@@ -192,6 +194,8 @@ export interface CouplingWagon {
   number: string
   /** отцепка: позиция вагона в поезде; прицепка — null */
   seq: number | null
+  /** отцепка: номер вагона в поезде; прицепка — null */
+  num: number | null
   /** тип вагона — id справочника WagonType */
   wagonType: number
   /** вид расположения — id справочника LocationKind */
@@ -336,6 +340,8 @@ export interface TripResponsibles {
     /** вагон: номер и тип — id справочника WagonType */
     wagon: { id: number; number: string; wagonType: number }
     seq: number
+    /** номер вагона в поезде */
+    num: number
     /** начало показанных ответственных — записи факта или плана, ISO; null — ответственных нет */
     dbeg: string | null
     /** показанные ответственные, по ФИО: факт или план слоя layer */
@@ -442,6 +448,8 @@ export async function coupleWagons(
     /** прицепка: позиция первого вагона в поезде, с 1; null — в конец */
     seq: number | null
     /** ответственные за вагоны; пусто — не назначены */
+    /** прицепка: номера вагонов в поезде, по одному на вагон */
+    nums?: number[]
     responsibleUsrs: number[]
   },
 ): Promise<TripCrew> {

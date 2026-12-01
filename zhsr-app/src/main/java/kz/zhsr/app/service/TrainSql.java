@@ -1,7 +1,7 @@
 package kz.zhsr.app.service;
 
 /**
- * SQL поезда, журнала поезда (train_wagon_change, train_wagon_seq) и участия вагонов в поезде (train_wagon):
+ * SQL поезда, журнала поезда (train_wagon_change, train_wagon_change_item) и участия вагонов в поезде (train_wagon):
  * {@link TrainService}, {@link TrainJournal}.
  */
 final class TrainSql {
@@ -63,7 +63,7 @@ final class TrainSql {
      */
     static String openWagons() {
         return """
-                select train_wagon.train, train_wagon.wagon, train_wagon.seq, wagon.number, wagon.wagon_type,
+                select train_wagon.train, train_wagon.wagon, train_wagon.seq, train_wagon.num, wagon.number, wagon.wagon_type,
                        wagon.model_type, wagon_info.location_type,
                        coalesce(wagon_info.station, wagon_info.depot, wagon_info.yard, wagon_info.trip) as place,
                        %s as station
@@ -78,7 +78,7 @@ final class TrainSql {
     /** Открытые записи участия поезда слоя kind, по позиции. Параметры train, kind. */
     static String openStates() {
         return """
-                select train_wagon.id, train_wagon.wagon, train_wagon.seq, train_wagon.dbeg
+                select train_wagon.id, train_wagon.wagon, train_wagon.seq, train_wagon.num, train_wagon.dbeg
                 from train_wagon
                 where train_wagon.train = :train and train_wagon.kind = :kind and train_wagon.dend is null
                 order by train_wagon.seq
@@ -88,7 +88,8 @@ final class TrainSql {
     /** Записи участия поезда слоя kind на момент time, по позиции. Параметры train, kind, time. */
     static String statesAt() {
         return """
-                select train_wagon.id, train_wagon.wagon, train_wagon.seq, train_wagon.dbeg, train_wagon.dend
+                select train_wagon.id, train_wagon.wagon, train_wagon.seq, train_wagon.num, train_wagon.dbeg,
+                       train_wagon.dend
                 from train_wagon
                 where train_wagon.train = :train and train_wagon.kind = :kind and train_wagon.dbeg <= :time
                   and (train_wagon.dend is null or train_wagon.dend > :time)
@@ -102,11 +103,26 @@ final class TrainSql {
      */
     static String statesBetween() {
         return """
-                select train_wagon.id, train_wagon.wagon, train_wagon.seq, train_wagon.dbeg, train_wagon.dend
+                select train_wagon.id, train_wagon.wagon, train_wagon.seq, train_wagon.num, train_wagon.dbeg,
+                       train_wagon.dend
                 from train_wagon
                 where train_wagon.train = :train and train_wagon.kind = :kind and train_wagon.dbeg < :to
                   and (train_wagon.dend is null or train_wagon.dend > :from)
                 order by train_wagon.dbeg, train_wagon.seq
+                """;
+    }
+
+    /**
+     * Записи участия поезда слоя kind, действовавшие непосредственно перед временем time, по позиции. Параметры train,
+     * kind, time.
+     */
+    static String statesBefore() {
+        return """
+                select train_wagon.wagon, train_wagon.seq, train_wagon.num
+                from train_wagon
+                where train_wagon.train = :train and train_wagon.kind = :kind and train_wagon.dbeg < :time
+                  and (train_wagon.dend is null or train_wagon.dend >= :time)
+                order by train_wagon.seq
                 """;
     }
 
@@ -129,20 +145,20 @@ final class TrainSql {
     /** Время последней записи Факта журнала поезда. Параметры train, fact. */
     static String lastTrainFact() {
         return """
-                select greatest(
-                           (select max(train_wagon_change.dt) from train_wagon_change
-                            where train_wagon_change.train = :train and train_wagon_change.kind = :fact),
-                           (select max(train_wagon_seq.dt) from train_wagon_seq
-                            where train_wagon_seq.train = :train and train_wagon_seq.kind = :fact)) as dt
+                select max(train_wagon_change.dt) as dt
+                from train_wagon_change
+                where train_wagon_change.train = :train and train_wagon_change.kind = :fact
                 """;
     }
 
-    /** Время последней записи Факта журнала вагона во всех поездах. Параметры wagon, fact. */
+    /** Время последнего факта прицепки или отцепки вагона во всех поездах. Параметры wagon, fact, attach, detach. */
     static String lastWagonFact() {
         return """
                 select max(train_wagon_change.dt) as dt
                 from train_wagon_change
-                where train_wagon_change.wagon = :wagon and train_wagon_change.kind = :fact
+                join train_wagon_change_item on train_wagon_change_item.train_wagon_change = train_wagon_change.id
+                where train_wagon_change_item.wagon = :wagon and train_wagon_change.kind = :fact
+                  and train_wagon_change_item.change_type in (:attach, :detach)
                 """;
     }
 
@@ -153,15 +169,16 @@ final class TrainSql {
         return """
                 select train_wagon_change.id
                 from train_wagon_change
-                where train_wagon_change.train = :train and train_wagon_change.wagon = :wagon
-                  and train_wagon_change.kind = :fact and train_wagon_change.change_type = :attach
+                join train_wagon_change_item on train_wagon_change_item.train_wagon_change = train_wagon_change.id
+                where train_wagon_change.train = :train and train_wagon_change_item.wagon = :wagon
+                  and train_wagon_change.kind = :fact and train_wagon_change_item.change_type = :attach
                   and train_wagon_change.dt <= :time
                 order by train_wagon_change.dt desc, train_wagon_change.id desc
                 limit 1
                 """;
     }
 
-    /** Число ожидающих записей Плана по поездам: до двух строк на поезд. Параметры trains, plan, waiting. */
+    /** Число ожидающих записей Плана по поездам. Параметры trains, plan, waiting. */
     static String waitingCounts() {
         return """
                 select train_wagon_change.train, count(*) as cnt
@@ -169,12 +186,6 @@ final class TrainSql {
                 where train_wagon_change.train = any(:trains) and train_wagon_change.kind = :plan
                   and train_wagon_change.plan_status = :waiting
                 group by train_wagon_change.train
-                union all
-                select train_wagon_seq.train, count(*) as cnt
-                from train_wagon_seq
-                where train_wagon_seq.train = any(:trains) and train_wagon_seq.kind = :plan
-                  and train_wagon_seq.plan_status = :waiting
-                group by train_wagon_seq.train
                 """;
     }
 
@@ -270,9 +281,11 @@ final class TrainSql {
                 select (select count(*) from train_wagon
                         where train_wagon.train = :train and train_wagon.kind = :fact and train_wagon.dend is null)
                      + (select count(*) from train_wagon_change
+                        join train_wagon_change_item
+                            on train_wagon_change_item.train_wagon_change = train_wagon_change.id
                         where train_wagon_change.train = :train and train_wagon_change.kind = :plan
                           and train_wagon_change.plan_status = :waiting
-                          and train_wagon_change.change_type = :attach) as cnt
+                          and train_wagon_change_item.change_type = :attach) as cnt
                 """;
     }
 

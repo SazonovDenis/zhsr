@@ -48,15 +48,27 @@ const model = defineModel<number[]>({ default: () => [] })
 
 const candidates = shallowRef<ResponsibleCandidate[]>([])
 
+/** От чего зависят кандидаты — одной строкой. */
+const paramsKey = () => JSON.stringify([props.station, props.trip, props.wagons])
+/** Для чего шла последняя загрузка. */
+let requested = ''
 const candidatesLoad = useLoad(async () => {
-  candidates.value = await fetchResponsibles(props.station, props.trip, props.wagons)
+  const key = (requested = paramsKey())
+  const list = await fetchResponsibles(props.station, props.trip, props.wagons)
+  // пока шла загрузка, выбор изменился: ответ устарел
+  if (key === paramsKey()) candidates.value = list
 })
 
-watch(
-  () => [props.station, props.trip, props.wagons.join(',')],
-  () => void candidatesLoad.run(),
-  { immediate: true },
-)
+/**
+ * Загрузить кандидатов. Во время идущей загрузки candidatesLoad.run новую не начинает: изменившееся за это время
+ * грузится после неё.
+ */
+async function reload() {
+  await candidatesLoad.run()
+  if (requested !== paramsKey()) await reload()
+}
+
+watch(paramsKey, () => void reload(), { immediate: true })
 
 /** Отмеченные сотрудники; никого — ответственных нет. */
 function onPick(ids: ChoiceId[]) {

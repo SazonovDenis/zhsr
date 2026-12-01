@@ -11,16 +11,22 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.ToLongFunction;
 
 /**
- * Участие вагонов в поезде (train_wagon) по журналу поезда: прицепки и отцепки (train_wagon_change) и смены порядка
- * вагонов (train_wagon_seq) - техника «журнал и состояние» (doc/db-doc/journal-state-plan-fact.md). Группа - вагоны
- * поезда: прицепка на позицию сдвигает вагоны с неё на 1 назад, отцепка - вагоны за отцепленным на 1 вперёд, смена
- * порядка переставляет вагоны ({@link #reorder}); каждое изменение позиции закрывает запись участия вагона и создаёт
- * новую.
+ * Участие вагонов в поезде (train_wagon) по журналу поезда (train_wagon_change): прицепки, отцепки и операции порядка
+ * и нумерации - техника «журнал и состояние» (doc/db-doc/journal-state-plan-fact.md). Группа - вагоны поезда:
+ * прицепка на позицию сдвигает вагоны с неё на 1 назад, отцепка - вагоны за отцепленным на 1 вперёд, операция порядка
+ * и нумерации переставляет вагоны ({@link #reorder}) и задаёт номера; каждое изменение позиции или номера закрывает
+ * запись участия вагона и создаёт новую.
+ * <p>
+ * Номер остаётся у вагона, пока его не изменит операция порядка и нумерации. Номера в составе не повторяются: если
+ * применение записей одного времени даёт повтор (противоречивые планы), номер сохраняют сначала вагоны операции порядка
+ * и нумерации, затем остальные вагоны состава, затем прицепляемые; прочие получают свободный ({@link #freeNum}).
  * <p>
  * Слой Факт - история: записи Факта журнала применяются при создании, временем не раньше последнего Факта поезда.
  * Слой План - ожидаемый состав: перестраивается целиком при каждом изменении журнала поезда - открытые записи Факта
@@ -30,12 +36,16 @@ import java.util.function.ToLongFunction;
 @Service
 public class TrainJournal {
 
-    /** Вагон в составе: позиция и открытая запись участия. */
+    /** Вагон в составе: позиция, номер и открытая запись участия. */
     private static final class Slot {
         final long wagon;
         /** train_wagon.id открытой записи; 0 - записи ещё нет */
         long record;
         int seq;
+        /** номер по открытой записи */
+        int num;
+        /** номер после применяемых событий */
+        int newNum;
         OffsetDateTime dbeg;
 
         Slot(long wagon) {
@@ -61,7 +71,8 @@ public class TrainJournal {
 
     /** Время последней записи Факта журнала вагона во всех поездах; фактов нет - null. */
     public OffsetDateTime lastWagonFact(long wagon) throws Exception {
-        DbRec rec = db.loadSqlRec(TrainSql.lastWagonFact(), Map.of("wagon", wagon, "fact", TrainWagonKind.FACT));
+        DbRec rec = db.loadSqlRec(TrainSql.lastWagonFact(), Map.of("wagon", wagon, "fact", TrainWagonKind.FACT,
+                "attach", TrainWagonChangeType.ATTACH, "detach", TrainWagonChangeType.DETACH));
         return rec == null || rec.get("dt") == null ? null : rec.getDateTimeTZ("dt");
     }
 
@@ -116,7 +127,7 @@ public class TrainJournal {
         List<Slot> order = new ArrayList<>();
         for (DbRec r : db.loadSql(TrainSql.openStates(), Map.of("train", train, "kind", TrainWagonKind.FACT))) {
             Slot s = slot(r);
-            s.record = insert(train, s.wagon, TrainWagonKind.PLAN, s.seq, s.dbeg);
+            s.record = insert(train, s.wagon, TrainWagonKind.PLAN, s.seq, s.num, s.dbeg);
             order.add(s);
         }
         OffsetDateTime last = lastFact(train);
@@ -141,10 +152,13 @@ public class TrainJournal {
         while (i < events.size()) {
             OffsetDateTime time = timeOf(events.get(i), floor);
             List<Slot> was = new ArrayList<>(order);
+            Set<Long> listed = new HashSet<>();
+            Set<Long> attached = new HashSet<>();
             while (i < events.size() && timeOf(events.get(i), floor).isEqual(time)) {
-                step(order, events.get(i));
+                step(order, events.get(i), listed, attached);
                 i++;
             }
+            resolveNums(order, listed, attached);
             commit(train, kind, was, order, time);
         }
     }
@@ -170,12 +184,85 @@ public class TrainJournal {
     }
 
     /**
-     * Прицепка ставит вагон на позицию (больше числа вагонов - последним), отцепка убирает, повтор не меняет; смена
-     * порядка переставляет вагоны.
+     * Номер для вагона на позиции pos, если номер не задан или занят: позиция, а занята и она - наименьший свободный.
      */
-    private static void step(List<Slot> order, DbRec event) {
+    static int freeNum(Set<Integer> used, int pos) {
+        if (!used.contains(pos)) {
+            return pos;
+        }
+        int num = 1;
+        while (used.contains(num)) {
+            num++;
+        }
+        return num;
+    }
+
+    /**
+     * Состав после операции порядка и нумерации: вагоны операции переставляются ({@link #reorder}) и получают её номера;
+     * остальные вагоны остаются на местах со своими номерами, занятый операцией номер заменяется свободным.
+     *
+     * @param composition состав до операции, по позиции
+     * @param items       вагоны операции
+     * @return все вагоны состава с новыми позициями и номерами
+     */
+    static List<TrainJournalStore.Item> applied(List<TrainJournalStore.Item> composition,
+                                                List<TrainJournalStore.Item> items) {
+        List<Slot> order = new ArrayList<>();
+        for (TrainJournalStore.Item item : composition) {
+            Slot s = new Slot(item.wagon());
+            s.newNum = item.num();
+            order.add(s);
+        }
+        Set<Long> listed = new HashSet<>();
+        reorderNums(order, items, listed);
+        resolveNums(order, listed, Set.of());
+        List<TrainJournalStore.Item> res = new ArrayList<>();
+        for (int i = 0; i < order.size(); i++) {
+            res.add(new TrainJournalStore.Item(order.get(i).wagon, i + 1, order.get(i).newNum));
+        }
+        return res;
+    }
+
+    private static void reorderNums(List<Slot> order, List<TrainJournalStore.Item> items, Set<Long> listed) {
+        reorder(order, s -> s.wagon, items.stream().map(TrainJournalStore.Item::wagon).toList());
+        for (TrainJournalStore.Item item : items) {
+            for (Slot s : order) {
+                if (s.wagon == item.wagon()) {
+                    s.newNum = item.num();
+                    listed.add(s.wagon);
+                }
+            }
+        }
+    }
+
+    /** Убрать повторы номеров: порядок, в котором вагоны сохраняют номер, - в описании класса. */
+    private static void resolveNums(List<Slot> order, Set<Long> listed, Set<Long> attached) {
+        List<Slot> byPriority = new ArrayList<>(order);
+        byPriority.sort(Comparator.comparingInt(s -> listed.contains(s.wagon) ? 0
+                : attached.contains(s.wagon) ? 2 : 1));
+        Set<Integer> used = new HashSet<>();
+        List<Slot> repeated = new ArrayList<>();
+        for (Slot s : byPriority) {
+            if (!used.add(s.newNum)) {
+                repeated.add(s);
+            }
+        }
+        for (Slot s : repeated) {
+            s.newNum = freeNum(used, order.indexOf(s) + 1);
+            used.add(s.newNum);
+        }
+    }
+
+    /**
+     * Прицепка ставит вагон на позицию (больше числа вагонов - последним), отцепка убирает, повтор не меняет; порядок и
+     * нумерация переставляет вагоны и задаёт номера.
+     *
+     * @param listed   вагоны, номер которых задала операция порядка и нумерации
+     * @param attached прицепленные вагоны
+     */
+    private static void step(List<Slot> order, DbRec event, Set<Long> listed, Set<Long> attached) {
         if (TrainJournalStore.isSeq(event)) {
-            reorder(order, s -> s.wagon, TrainJournalStore.order(event));
+            reorderNums(order, TrainJournalStore.items(event), listed);
             return;
         }
         long wagon = event.getLong("wagon");
@@ -190,21 +277,24 @@ public class TrainJournal {
                 return;
             }
             int pos = Math.min(Math.max(event.getInt("seq"), 1), order.size() + 1);
-            order.add(pos - 1, new Slot(wagon));
+            Slot slot = new Slot(wagon);
+            slot.newNum = event.getInt("num");
+            order.add(pos - 1, slot);
+            attached.add(wagon);
         } else if (index >= 0) {
             order.remove(index);
         }
     }
 
     /**
-     * Записать изменения состава временем time: у вагона, который ушёл или сменил позицию, запись закрывается (запись
+     * Записать изменения состава временем time: у вагона, который ушёл или сменил позицию или номер, запись закрывается (запись
      * этого же времени - удаляется); у вагона без открытой записи - создаётся. Сначала закрытие, затем создание.
      */
     private void commit(long train, int kind, List<Slot> was, List<Slot> order, OffsetDateTime time)
             throws Exception {
         for (Slot s : was) {
             int index = order.indexOf(s);
-            if (s.record != 0 && (index < 0 || index + 1 != s.seq)) {
+            if (s.record != 0 && (index < 0 || index + 1 != s.seq || s.newNum != s.num)) {
                 if (s.dbeg.isEqual(time)) {
                     db.deleteRec("train_wagon", s.record);
                 } else {
@@ -217,18 +307,20 @@ public class TrainJournal {
             Slot s = order.get(j);
             if (s.record == 0) {
                 s.seq = j + 1;
+                s.num = s.newNum;
                 s.dbeg = time;
-                s.record = insert(train, s.wagon, kind, s.seq, time);
+                s.record = insert(train, s.wagon, kind, s.seq, s.num, time);
             }
         }
     }
 
-    private long insert(long train, long wagon, int kind, int seq, OffsetDateTime dbeg) throws Exception {
+    private long insert(long train, long wagon, int kind, int seq, int num, OffsetDateTime dbeg) throws Exception {
         Map<String, Object> values = new HashMap<>();
         values.put("train", train);
         values.put("wagon", wagon);
         values.put("kind", kind);
         values.put("seq", seq);
+        values.put("num", num);
         values.put("dbeg", dbeg);
         return db.insertRec("train_wagon", values);
     }
@@ -237,6 +329,8 @@ public class TrainJournal {
         Slot s = new Slot(r.getLong("wagon"));
         s.record = r.getLong("id");
         s.seq = r.getInt("seq");
+        s.num = r.getInt("num");
+        s.newNum = s.num;
         s.dbeg = r.getDateTimeTZ("dbeg");
         return s;
     }

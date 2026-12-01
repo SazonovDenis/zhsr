@@ -12,30 +12,37 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Запись журнала поезда, план или факт: прицепка или отцепка вагона (train_wagon_change) или смена порядка вагонов
- * (train_wagon_seq). Что за запись, говорит code; запись определяют code и id; plan и fact - записи той же таблицы.
+ * Запись журнала поезда (train_wagon_change), план или факт: прицепка или отцепка вагона или порядок и нумерация
+ * вагонов. У прицепки и отцепки вагон - поля wagon, seq, num (строка train_wagon_change_item); у порядка и нумерации -
+ * trainWagonChangeItem.
  */
 @Getter
 @Setter
 public class TrainChange {
     private long id;
-    /** таблица записи: константы TrainJournalCode - вычисляемое */
-    private String code;
     private TrainRef train;
-    /** вагон прицепки или отцепки; у смены порядка null */
+    /** вагон прицепки или отцепки; у порядка и нумерации null */
     private WagonRef wagon;
-    /** смена порядка: новый порядок вагонов по позициям - вычисляемое; у прицепки и отцепки пусто */
-    private List<TrainWagonSeqItem> trainWagonSeqItem = List.of();
+    /** порядок и нумерация: все вагоны состава по позициям; у прицепки и отцепки пусто */
+    private List<TrainWagonChangeItem> trainWagonChangeItem = List.of();
     /** слой: константы TrainWagonKind */
     private int kind;
     /** статус плана: константы TrainWagonPlanStatus; у факта null */
     private Integer planStatus;
-    /** вид: константы TrainWagonChangeType; у смены порядка null */
+    /** вид: константы TrainWagonChangeType */
     private Integer changeType;
     /** время: у плана плановое, у факта фактическое */
     private OffsetDateTime dt;
-    /** позиция, на которую прицепляют вагон; у отцепки и смены порядка null */
+    /** позиция, на которую прицепляют вагон; иначе null */
     private Integer seq;
+    /** номер, с которым прицепляют вагон; иначе null */
+    private Integer num;
+    /** у ожидающего плана прицепки: номер, который вагон получит, если num занят; иначе null - вычисляемое */
+    private Integer expectedNum;
+    /** у порядка и нумерации (факт или ожидающий план): меняется порядок вагонов - вычисляемое */
+    private boolean seqChanged;
+    /** у порядка и нумерации (факт или ожидающий план): меняются номера вагонов - вычисляемое */
+    private boolean numChanged;
     private long station;
     /** рейс прицепки или отцепки; null - вне рейса */
     private TripRef trip;

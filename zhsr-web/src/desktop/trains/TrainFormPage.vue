@@ -11,7 +11,7 @@
           class="zs-soft-border"
           :disable="!!detachReason || actions.running.value"
           :title="detachReason || undefined"
-          :label="t('Сменить порядок')"
+          :label="t('Порядок и нумерация вагонов')"
           @click="actions.seq"
         />
         <q-btn

@@ -85,10 +85,10 @@ import CouplingFrame from './CouplingFrame.vue'
 import CouplingResponsibles from './CouplingResponsibles.vue'
 import { useCouplingResponsible } from './couplingResponsible'
 
-/** Вагон состава для выбора: строка списка вагонов (расположение сейчас и на момент) и позиция. */
+/** Вагон состава для выбора: строка списка вагонов (расположение сейчас и на момент) и номер в поезде. */
 interface PickRow extends WagonRow {
   key: number
-  seq: number
+  num: number
 }
 
 /**
@@ -165,7 +165,7 @@ const rows = computed<PickRow[]>(() => {
   return list.map((m) => {
     // вагона нет в ответе (не виден по роли) — поля вагона поезда, без расположения на момент
     const row = wagonRows.value.get(m.wagon.number) ?? ({ ...m.wagon, locationAt: null } as unknown as WagonRow)
-    return { ...row, id: m.wagon.wagon, key: m.wagon.wagon, seq: m.state.seq }
+    return { ...row, id: m.wagon.wagon, key: m.wagon.wagon, num: m.state.num }
   })
 })
 

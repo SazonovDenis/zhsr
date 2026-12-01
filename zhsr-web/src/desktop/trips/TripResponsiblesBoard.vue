@@ -161,7 +161,7 @@ const nameOf = (id: number) => {
 
 export interface WagonLine {
   id: number
-  seq: number
+  num: number
   number: string
   /** тип вагона — название из справочника WagonType */
   type: string
@@ -177,7 +177,7 @@ const wagonRows = computed<WagonLine[]>(() =>
     const changed = !sameSet(usrs, currentOf(w.wagon.id))
     return {
       id: w.wagon.id,
-      seq: w.seq,
+      num: w.num,
       number: w.wagon.number,
       type: dictManager.getValue('WagonType', w.wagon.wagonType),
       responsibles: usrs.length > 0 ? usrs.map(nameOf).join(', ') : t('не назначен'),
@@ -188,7 +188,7 @@ const wagonRows = computed<WagonLine[]>(() =>
 )
 
 const wagonColumns = defineColumns<WagonLine>([
-  { field: 'seq', title: '№', width: '2.2rem', dense: true },
+  { field: 'num', title: '№', width: '2.2rem', dense: true },
   { field: 'number', title: 'Вагон', width: '6rem', cellClass: 'zs-mono' },
   { field: 'type', title: 'Тип', width: 'minmax(0, 0.7fr)' },
   { field: 'responsibles', title: 'Ответственные' },

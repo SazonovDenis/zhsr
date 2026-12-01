@@ -1,10 +1,10 @@
 <template>
   <FormDialog
     v-model:show="show"
-    min-height="md"
+    min-height="lg"
     :title="title"
     ok-text="Сохранить"
-    width="60rem"
+    :width="withResponsible ? '75rem' : '60rem'"
     :running="running"
     :error="error"
     @ok="save"
@@ -14,34 +14,54 @@
       <WagonProblemList v-if="plan" :rows="problemRows" strip />
       <template v-else>{{ t('У факта исправляются только основания и примечания.') }}</template>
     </template>
-    <!-- план и факт — те же поля, что при прицепке и отцепке, заполненные значениями записи. План правится целиком, вид —
-         только «Планом»; у факта правятся только основания: время и место факта меняют журналы вагона -->
-    <ChangeWhereFields
-      ref="whereEl"
-      :card="card"
-      :groups="groups"
-      :station="change.station"
-      :fact-allowed="!plan"
-      :attach="attach"
-      :at="change.dt"
-      :plan="plan"
-      :initial="initial"
-      :fact="plan ? null : change"
-      :train-wagon-seq="seqChange"
-    />
-    <!-- план в рейсе: выбранные заранее ответственные -->
-    <FormField v-if="planInTrip && !seqChange" label="Ответственные за вагон">
-      <ResponsiblePicker
-        v-model="responsible"
-        :station="whereEl!.targetStation"
-        :trip="whereEl!.state.trip"
-        :current="change.responsibleUsrs"
+    <div class="change-edit row no-wrap q-gutter-x-md">
+      <!-- слева — поля записи -->
+      <div class="change-edit__left col column no-wrap">
+        <FormField v-if="!seqChange" label="Вагон">
+          <WagonOption
+            :number="change.wagon!.number"
+            :type="dictManager.getValue('WagonType', change.wagon!.wagonType)"
+          />
+        </FormField>
+        <!-- план и факт — те же поля, что при прицепке и отцепке, заполненные значениями записи. План правится целиком, вид —
+             только «Планом»; у факта правятся только основания: время и место факта меняют журналы вагона -->
+        <ChangeWhereFields
+          ref="whereEl"
+          :card="card"
+          :groups="groups"
+          :station="change.station"
+          :fact-allowed="!plan"
+          :attach="attach"
+          :at="change.dt"
+          :plan="plan"
+          :initial="initial"
+          :fact="plan ? null : change"
+          :train-wagon-seq="seqChange"
+        >
+          <!-- номер прицепки: у плана правится, у факта — только виден -->
+          <template #after-position>
+            <FormField label="Номер в поезде">
+              <TextInput v-if="plan" v-model="num" mono inputmode="numeric" width="14rem" placeholder="по порядку" />
+              <div v-else class="change-fact__value">{{ change.num }}</div>
+            </FormField>
+          </template>
+        </ChangeWhereFields>
+        <FormField v-if="seqChange" label="Порядок и нумерация вагонов">
+          <div class="change-fact__value">{{ seqNumText(change) }}</div>
+        </FormField>
+        <ErrorBox v-if="problemsError" :error="problemsError" />
+      </div>
+      <!-- план: выбранные заранее ответственные — столбцом справа во всю высоту окна, той же таблицей, что на экранах
+           прицепки и отцепки -->
+      <CouplingResponsibles
+        v-if="withResponsible"
+        v-model="responsible.choice.value"
+        :reason="responsible.reason.value"
+        :station="whereEl?.targetStation ?? null"
+        :trip="responsible.trip.value"
+        :crew-only="responsible.crewOnly.value"
       />
-    </FormField>
-    <FormField v-if="seqChange" label="Порядок вагонов">
-      <div class="change-fact__value">{{ seqText }}</div>
-    </FormField>
-    <ErrorBox v-if="problemsError" :error="problemsError" />
+    </div>
   </FormDialog>
 </template>
 
@@ -55,20 +75,25 @@ import { provideBusy } from '@/shared/busy'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import FormDialog from '@/shared/components/dialog/FormDialog.vue'
 import FormField from '@/shared/components/form/FormField.vue'
+import TextInput from '@/shared/components/form/TextInput.vue'
+import WagonOption from '@/shared/components/WagonOption.vue'
+import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
 import { formError, shownError } from '@/shared/errors'
 import { useWagonProblems } from '@/shared/trains/useWagonProblems'
 import WagonProblemList from '@/shared/trains/WagonProblemList.vue'
-import { isAttach, isSeq, isWaiting } from '@/shared/trains/trainJournal'
+import { isAttach, isSeq, isWaiting, seqNumText } from '@/shared/trains/trainJournal'
+import { parseNum } from '@/shared/trains/wagonNums'
 import type { StopGroup } from './attach'
 import type { ChangeInitial } from './changeWhere'
 import ChangeWhereFields from './ChangeWhereFields.vue'
-import ResponsiblePicker from '@/shared/wagons/ResponsiblePicker.vue'
+import CouplingResponsibles from './CouplingResponsibles.vue'
+import { useCouplingResponsible } from './couplingResponsible'
 
 /**
  * Исправление записи журнала поезда (Ф-ПОЕ-02). Ожидающий план — целиком: место (рейс и остановка или станция), плановое
- * время, у прицепки позиция, основания — теми же полями, что при прицепке и отцепке (ChangeWhereFields), заполненными
- * значениями плана; план смены порядка исправляет TrainWagonSeqDialog. Факт — те же поля ChangeWhereFields, доступны только основания и примечания; у смены порядка ниже — порядок вагонов. Проверки — на сервере. Открывается через openDialog,
+ * время, у прицепки позиция и номер в поезде, основания — теми же полями, что при прицепке и отцепке (ChangeWhereFields), заполненными
+ * значениями плана; план порядка и нумерации исправляет TrainWagonSeqDialog. Факт — те же поля ChangeWhereFields, доступны только основания и примечания; у порядка и нумерации ниже — порядок и номера вагонов. Проверки — на сервере. Открывается через openDialog,
  * результат — поезд после изменения.
  */
 const props = defineProps<{ card: TrainCard; change: TrainChange; groups: StopGroup[] }>()
@@ -81,15 +106,10 @@ const emit = defineEmits<{ done: [card: TrainCard] }>()
 const plan = computed(() => isWaiting(props.change))
 const attach = computed(() => isAttach(props.change))
 const seqChange = computed(() => isSeq(props.change))
-/** Новый порядок вагонов факта смены порядка: «1 — 12345, 2 — 67890». */
-const seqText = computed(() =>
-  [...props.change.trainWagonSeqItem]
-    .sort((a, b) => a.seq - b.seq)
-    .map((i) => `${i.seq} — ${i.wagon.number}`)
-    .join(', '),
-)
+// ответственных выбирают в плане прицепки или отцепки
+const withResponsible = computed(() => plan.value && !seqChange.value)
 const title = computed(() => {
-  if (isSeq(props.change)) return t('Основания смены порядка вагонов')
+  if (isSeq(props.change)) return t('Основания порядка и нумерации вагонов')
   return t(
     plan.value
       ? attach.value
@@ -119,7 +139,7 @@ const { rows: problemRows, error: problemsError } = useWagonProblems(() => {
   return {
     train: props.change.train.id,
     wagons: [props.change.wagon!.id],
-    changeType: props.change.changeType!,
+    changeType: props.change.changeType,
     fact: false,
     time: where.moment,
     station: where.targetStation,
@@ -127,9 +147,10 @@ const { rows: problemRows, error: problemsError } = useWagonProblems(() => {
     plan: props.change.id,
   }
 })
-const planInTrip = computed(() => plan.value && !!whereEl.value && whereEl.value.state.trip !== null)
-// выбранные заранее; никого — не выбраны
-const responsible = ref<number[]>(props.change.responsibleUsrs.map((u) => u.id))
+const responsible = useCouplingResponsible(() => whereEl.value, isAttach(props.change))
+// выбранные в плане отмечены
+responsible.choice.value = props.change.responsibleUsrs.map((u) => u.id)
+const num = ref(String(props.change.num ?? ''))
 const running = ref(false)
 // ошибка формы: проверки (formError) или запроса (shownError, запрос второй строкой); null — ошибки нет
 const error = ref<ShownError | null>(null)
@@ -143,12 +164,17 @@ async function save() {
       error.value = formError(choice)
       return
     }
-    const chosen = planInTrip.value && responsible.value.length > 0
+    const chosenNum = attach.value ? parseNum(num.value) : null
+    if (chosenNum === undefined) {
+      error.value = formError(t('Номер в поезде — число от 1'))
+      return
+    }
     body = {
       ...choice,
       wagons: [],
+      ...(attach.value ? { nums: [chosenNum] } : {}),
       fact: false,
-      responsibleUsrs: chosen ? responsible.value : null,
+      responsibleUsrs: responsible.usrs(),
     }
   } else {
     body = {
@@ -175,6 +201,16 @@ async function save() {
 </script>
 
 <style scoped lang="scss">
+// колонки — во всю высоту тела окна
+.change-edit {
+  flex: 1 0 auto;
+}
+
+.change-edit__left {
+  gap: 1rem;
+  min-width: 0;
+}
+
 .change-fact__value {
   color: $zs-text;
   font-weight: 400;

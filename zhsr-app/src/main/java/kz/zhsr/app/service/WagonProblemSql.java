@@ -34,11 +34,12 @@ final class WagonProblemSql {
     /** Время последней прицепки фактом каждого вагона к каждому поезду. Параметры wagons, fact, attach. */
     static String lastAttaches() {
         return """
-                select train_wagon_change.wagon, train_wagon_change.train, max(train_wagon_change.dt) as dt
+                select train_wagon_change_item.wagon, train_wagon_change.train, max(train_wagon_change.dt) as dt
                 from train_wagon_change
-                where train_wagon_change.wagon = any(:wagons) and train_wagon_change.kind = :fact
-                  and train_wagon_change.change_type = :attach
-                group by train_wagon_change.wagon, train_wagon_change.train
+                join train_wagon_change_item on train_wagon_change_item.train_wagon_change = train_wagon_change.id
+                where train_wagon_change_item.wagon = any(:wagons) and train_wagon_change.kind = :fact
+                  and train_wagon_change_item.change_type = :attach
+                group by train_wagon_change_item.wagon, train_wagon_change.train
                 """;
     }
 

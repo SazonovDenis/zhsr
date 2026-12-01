@@ -144,12 +144,13 @@ final class ListSql {
      */
     private static final String WAGON_AT_PLAN = """
             plan_last as (
-                select distinct on (train_wagon_change.wagon) train_wagon_change.wagon, train_wagon_change.change_type,
-                       train_wagon_change.station, train_wagon_change.trip
+                select distinct on (train_wagon_change_item.wagon) train_wagon_change_item.wagon,
+                       train_wagon_change_item.change_type, train_wagon_change.station, train_wagon_change.trip
                 from train_wagon_change
+                join train_wagon_change_item on train_wagon_change_item.train_wagon_change = train_wagon_change.id
                 where train_wagon_change.kind = :planKind and train_wagon_change.plan_status = :waiting
-                  and train_wagon_change.dt <= :at
-                order by train_wagon_change.wagon, train_wagon_change.dt desc, train_wagon_change.id desc),
+                  and train_wagon_change.dt <= :at and train_wagon_change_item.change_type in (:attach, :detach)
+                order by train_wagon_change_item.wagon, train_wagon_change.dt desc, train_wagon_change.id desc),
             wagon_at as (
                 select wagon.id,
                        case plan_last.change_type when :detach then cast(:stationType as bigint)

@@ -34,7 +34,7 @@ import { t } from '@/boot/i18n'
 import type { CellProps } from '@/shared/components/table/types'
 import { TRAIN_WAGON_SEQ_MOVE } from '../trainWagonSeqMove'
 
-/** Кнопки «Вверх» и «Вниз» строки окна «Сменить порядок»: у крайних строк кнопка наружу неактивна. */
+/** Кнопки «Вверх» и «Вниз» строки окна «Порядок и нумерация вагонов»: у крайних строк кнопка наружу неактивна. */
 defineProps<CellProps<{ wagon: number }>>()
 
 const move = inject(TRAIN_WAGON_SEQ_MOVE)!

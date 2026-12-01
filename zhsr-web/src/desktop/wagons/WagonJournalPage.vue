@@ -59,7 +59,7 @@ import { shownError } from '@/shared/errors'
 import { dayStart } from '@/shared/format'
 import ActCancelDialog from '../acts/ActCancelDialog.vue'
 import ChangeUndoDialog from '../trains/ChangeUndoDialog.vue'
-import { TrainJournalCode, TrainWagonChangeType } from '@/shared/constants/TrainWagonChange'
+import { TrainWagonChangeType } from '@/shared/constants/TrainWagonChange'
 import DesktopFrame from '../frame/DesktopFrame.vue'
 import type { JournalRow } from './journalColumns'
 import { journalColumns } from './journalColumns'
@@ -147,7 +147,6 @@ async function undo(row: JournalRow) {
   // plan — null: журнал вагона не отличает отметку плана от факта без плана
   const done = await openDialog<true>(ChangeUndoDialog, {
     change: {
-      code: TrainJournalCode.TRAIN_WAGON_CHANGE,
       id: row.act,
       changeType: attach ? TrainWagonChangeType.ATTACH : TrainWagonChangeType.DETACH,
       plan: null,

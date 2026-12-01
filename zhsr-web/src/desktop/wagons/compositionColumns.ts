@@ -21,7 +21,7 @@ export function pickColumn<Row>(cell: NonNullable<Column<Row>['cell']>): Column<
   return { field: 'id', title: '', width: '1.75rem', dense: true, cell } as Column<Row>
 }
 
-/** «Вагон»: порядковый номер в составе, если он есть у строки, и рядом номер вагона жирным, под ним тип и модель. */
+/** «Вагон»: номер в поезде, если он есть у строки, и рядом номер вагона жирным, под ним тип и модель. */
 export function wagonColumn<Row>(over: Partial<Column<Row>> = {}): Column<Row> {
   return {
     field: 'number' as Column<Row>['field'],

@@ -62,6 +62,14 @@
           <FieldLabel>{{ t('Позиция в поезде') }}</FieldLabel>
           <CbList v-model="card.seq.value" single no-clear :values="card.seqChoices.value" />
         </div>
+        <template v-if="attach">
+          <div v-for="w in chosen" :key="w.wagon" class="row items-center no-wrap q-gutter-x-sm">
+            <span>{{ t('Номер в поезде вагона {number}', { number: w.number }) }}</span>
+            <q-space />
+            <WagonNum :num="card.nums.value.get(w.wagon)!" @change="setNum(w.wagon, $event)" />
+          </div>
+          <ErrorBox v-if="numError" :error="numError" />
+        </template>
         <div class="coupling__field">
           <FieldLabel>{{ attach ? t('Время прицепки') : t('Время отцепки') }}</FieldLabel>
           <DatePicker v-model="card.time.value" with-time :date-text="attach ? 'Время прицепки' : 'Время отцепки'" />
@@ -76,7 +84,7 @@
       <ResponsibleBoard
         v-else
         v-model="responsibles"
-        :wagons="chosen"
+        :wagons="boardWagons"
         :station="card.station.value"
         :trip="Number(id)"
       />
@@ -110,6 +118,9 @@ import DatePicker from '@/shared/components/period/DatePicker.vue'
 import { dictManager } from '@/shared/dict/DictManager'
 import { isOnline } from '@/shared/network'
 import WagonProblemList from '@/shared/trains/WagonProblemList.vue'
+import WagonNum from '@/shared/trains/WagonNum.vue'
+import type { ShownError } from '@/shared/errors'
+import { formError } from '@/shared/errors'
 import { useCoupling } from '@/shared/trips/useCoupling'
 import TextInput from '@/shared/components/form/TextInput.vue'
 import { LocationType } from '@/shared/constants/systemDicts'
@@ -128,7 +139,7 @@ import WagonList from '../components/WagonList.vue'
  * Прицепка или отцепка в рейсе на телефоне (Ф-АКТ-01) — мастер из трёх шагов, вид задан кнопкой на главной
  * («Прицепка» или «Отцепка»), переключателя вида нет: 1) остановка и вагоны — список после выбора остановки, как выбор
  * вагона заявки (WagonList), с мультивыбором заливкой; у прицепки — поиск по цифрам номера; 2) позиция прицепки, время,
- * основания и примечания; 3) ответственные за отмеченные вагоны — видом первого шага экрана «Ответственные за вагоны»
+ * номера прицепляемых вагонов в поезде, основания и примечания; 3) ответственные за отмеченные вагоны — видом первого шага экрана «Ответственные за вагоны»
  * (ResponsibleBoard), у каждого вагона свои: вагоны с одинаковыми ответственными уходят одним запросом. Нужна связь.
  * Плановые прицепки и отцепки рейса подтверждают с главной.
  */
@@ -161,7 +172,8 @@ const wagonItems = computed<WagonListItem[]>(() =>
     .map((w) => ({
       key: w.number,
       number: w.number,
-      type: dictManager.getValue('WagonType', w.wagonType),
+      // у отцепки — с номером вагона в поезде
+      type: `${w.num === null ? '' : `${w.num}. `}${dictManager.getValue('WagonType', w.wagonType)}`,
       place: [
         !w.available
           ? card.whereText(w)
@@ -175,6 +187,18 @@ const wagonItems = computed<WagonListItem[]>(() =>
       badge: wagonBadge(currentUser.value, { number: w.number, trip: null } as RequestWagon, false),
     })),
 )
+
+/** Отмеченные вагоны с номерами в поезде: у прицепки — заданными, у отцепки — нынешними. */
+const boardWagons = computed(() =>
+  chosen.value.map((w) => ({ ...w, num: attach.value ? card.nums.value.get(w.wagon)! : w.num })),
+)
+
+// занятый номер — на шаге номеров
+const numError = ref<ShownError | null>(null)
+function setNum(wagon: number, num: number | null) {
+  card.setNum(wagon, num)
+  numError.value = null
+}
 
 function toggle(number: string) {
   const list = card.selected.value
@@ -224,6 +248,11 @@ async function onAction(key: string) {
     return
   }
   if (step.value < 2) {
+    const busyNum = step.value === 1 && attach.value ? card.busyNum() : null
+    if (busyNum !== null) {
+      numError.value = formError(t('Номер {num} в поезде уже занят', { num: busyNum }))
+      return
+    }
     step.value++
     return
   }

@@ -26,7 +26,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
- * Поезд (Ф-ПОЕ-00, Ф-ПОЕ-01, Ф-ПОЕ-02), прицепка и отцепка вагонов и смена порядка вагонов фактом и планом.
+ * Поезд (Ф-ПОЕ-00, Ф-ПОЕ-01, Ф-ПОЕ-02), прицепка и отцепка вагонов и порядок и нумерация вагонов фактом и планом.
  */
 @RestController
 public class TrainController {
@@ -71,10 +71,10 @@ public class TrainController {
     }
 
     /** Что будет мешать планам вагона после отмены плана, возврата плана или удаления факта. */
-    @GetMapping("/train-journal/{code}/{id}/wagon-problems")
-    public List<PlanProblem> journalProblems(@PathVariable String code, @PathVariable long id,
+    @GetMapping("/train-journal/{id}/wagon-problems")
+    public List<PlanProblem> journalProblems(@PathVariable long id,
                                              @RequestParam String action) throws Exception {
-        return trainService.journalProblems(code, id, action);
+        return trainService.journalProblems(id, action);
     }
 
     /** Рейсы и плановые прицепки вне рейса с неготовностью вагонов до времени to. */
@@ -124,41 +124,41 @@ public class TrainController {
         return trainService.detach(id, body);
     }
 
-    /** Сменить порядок вагонов фактом или планом. */
+    /** Задать порядок и нумерацию вагонов фактом или планом. */
     @PostMapping("/trains/{id}/seq")
     public TrainCard seq(@PathVariable long id, @RequestBody TrainService.ChangeBody body) throws Exception {
         return trainService.seq(id, body);
     }
 
     /** Отметить исполнение плана прицепки или отцепки: факт по плану. */
-    @PostMapping("/train-journal/{code}/{id}/done")
-    public TrainCard mark(@PathVariable String code, @PathVariable long id,
+    @PostMapping("/train-journal/{id}/done")
+    public TrainCard mark(@PathVariable long id,
                           @RequestBody TrainService.MarkBody body) throws Exception {
-        return trainService.mark(code, id, body);
+        return trainService.mark(id, body);
     }
 
     /** Отменить план прицепки или отцепки. */
-    @PutMapping("/train-journal/{code}/{id}")
-    public TrainCard edit(@PathVariable String code, @PathVariable long id,
+    @PutMapping("/train-journal/{id}")
+    public TrainCard edit(@PathVariable long id,
                           @RequestBody TrainService.ChangeBody body) throws Exception {
-        return trainService.edit(code, id, body);
+        return trainService.edit(id, body);
     }
 
-    @PostMapping("/train-journal/{code}/{id}/cancel")
-    public TrainCard cancelPlan(@PathVariable String code, @PathVariable long id) throws Exception {
-        return trainService.cancelPlan(code, id);
+    @PostMapping("/train-journal/{id}/cancel")
+    public TrainCard cancelPlan(@PathVariable long id) throws Exception {
+        return trainService.cancelPlan(id);
     }
 
     /** Вернуть отменённый план прицепки или отцепки. */
-    @PostMapping("/train-journal/{code}/{id}/restore")
-    public TrainCard restorePlan(@PathVariable String code, @PathVariable long id) throws Exception {
-        return trainService.restorePlan(code, id);
+    @PostMapping("/train-journal/{id}/restore")
+    public TrainCard restorePlan(@PathVariable long id) throws Exception {
+        return trainService.restorePlan(id);
     }
 
     /** Удалить ошибочный факт прицепки или отцепки без истории. */
-    @DeleteMapping("/train-journal/{code}/{id}")
-    public TrainCard undo(@PathVariable String code, @PathVariable long id) throws Exception {
-        return trainService.undo(code, id);
+    @DeleteMapping("/train-journal/{id}")
+    public TrainCard undo(@PathVariable long id) throws Exception {
+        return trainService.undo(id);
     }
 
 

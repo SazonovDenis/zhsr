@@ -34,10 +34,9 @@ import type { ExpectedTrain } from '@/shared/analytics/geoTrack'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
 import StatusBadge from '@/shared/components/StatusBadge.vue'
-import { TrainJournalCode } from '@/shared/constants/TrainWagonChange'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
-import { journalOf, momentBadgeText } from '@/shared/trains/trainJournal'
+import { journalOf, momentBadgeText, isSeq } from '@/shared/trains/trainJournal'
 import type { TrainMapView } from './trainMapView'
 
 /**
@@ -92,7 +91,7 @@ const badgeAt = computed(() => {
 const minuteOf = (time: number) => (chart.value ? (time - ms(chart.value.from)) / 60000 : 0)
 
 /**
- * Рейс, цикл которого показывается: у записи журнала — в чьих она записях (смена порядка — рейс записи или по времени), у
+ * Рейс, цикл которого показывается: у записи журнала — в чьих она записях (порядок и нумерация — рейс записи или по времени), у
  * рейса — он, «сейчас» — первый неприбывший, иначе последний.
  */
 const trip = computed<GeoTrip | null>(() => {
@@ -102,17 +101,16 @@ const trip = computed<GeoTrip | null>(() => {
   if (view.kind === 'trip') return trips.find((x) => x.id === view.trip) ?? null
   if (view.kind === 'now') return trips.find((x) => !x.arrivedDt) ?? last
   const c = view.change
-  const own =
-    c.code === TrainJournalCode.TRAIN_WAGON_CHANGE
-      ? trips.find((x) => x.changes.some((y) => y.id === c.id))
-      : trips.find((x) => x.id === c.trip?.id)
+  const own = !isSeq(c)
+    ? trips.find((x) => x.changes.some((y) => y.id === c.id))
+    : trips.find((x) => x.id === c.trip?.id)
   return own ?? trips.find((x) => tripTimes(x, loadedAt.value).arrival >= ms(view.at)) ?? last
 })
 
 /** Записи того же момента после выбранной в журнале: на карте они ещё не действуют. */
 function laterThan(c: TrainChange, at: number, cycle: GeoTrip): Set<number> {
-  // смена порядка идёт после прицепок и отцепок своего момента
-  if (c.code !== TrainJournalCode.TRAIN_WAGON_CHANGE) return new Set()
+  // порядок и нумерация идут после прицепок и отцепок своего момента
+  if (isSeq(c)) return new Set()
   return new Set(cycle.changes.filter((x) => ms(x.moment) === at && x.id > c.id).map((x) => x.id))
 }
 

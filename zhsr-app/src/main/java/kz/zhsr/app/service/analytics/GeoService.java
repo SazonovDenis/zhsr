@@ -28,6 +28,7 @@ import kz.zhsr.app.dto.ref.WagonRef;
 import kz.zhsr.app.service.ApiException;
 import kz.zhsr.app.service.StageService;
 import kz.zhsr.app.service.TrainJournal;
+import kz.zhsr.app.service.TrainJournalStore;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -67,9 +68,11 @@ public class GeoService {
     private final StageService stageService;
     private final TrainJournal trainJournal;
     private final RefResolver refResolver;
+    private final TrainJournalStore journalStore;
 
     public GeoService(Db db, CurrentUserService currentUserService, StageService stageService,
-                      TrainJournal trainJournal, RefResolver refResolver) {
+                      TrainJournal trainJournal, RefResolver refResolver, TrainJournalStore journalStore) {
+        this.journalStore = journalStore;
         this.db = db;
         this.currentUserService = currentUserService;
         this.stageService = stageService;
@@ -187,7 +190,7 @@ public class GeoService {
                 }
             }
             OffsetDateTime lastFact = trainJournal.lastFact(train);
-            List<DbRec> journal = db.loadList("train_wagon_change", Map.of("train", train));
+            List<DbRec> journal = journalStore.wagonChanges(Map.of("train", train));
             Map<Long, OffsetDateTime> times = new HashMap<>();
             journal.forEach(r -> times.put(r.getLong("id"), r.getDateTimeTZ("dt")));
             for (DbRec rec : journal) {

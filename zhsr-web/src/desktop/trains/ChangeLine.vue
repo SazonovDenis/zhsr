@@ -2,6 +2,7 @@
   <span class="change-line">
     <span :class="{ 'change-line__overdue': change.overdue }">{{ kind }}{{ text }}</span>
     <span v-if="deviation" class="change-line__muted">{{ deviation }}</span>
+    <span v-for="note in notes" :key="note" class="change-line__overdue">{{ note }}</span>
     <q-btn
       v-for="a in actions"
       :key="a.label"
@@ -26,12 +27,21 @@ import type { TrainChange } from '@/api/trains'
 import { t } from '@/boot/i18n'
 import { dictManager } from '@/shared/dict/DictManager'
 import { formatDateTime } from '@/shared/format'
-import { changeActions, deviationText, isAttach, isSeq, isWaiting } from '@/shared/trains/trainJournal'
+import {
+  changeActions,
+  deviationText,
+  isAttach,
+  isSeq,
+  isWaiting,
+  numNotes,
+  seqNumKey,
+} from '@/shared/trains/trainJournal'
 
 /**
- * Прицепка или отцепка вагона одной строкой с действиями: план — «прицепка по плану: Астана, 30.10 11:00, на 7» с
+ * Прицепка или отцепка вагона одной строкой с действиями: план — «прицепка по плану: Астана, 30.10 11:00, №12» с
  * «Отметить выполнение» и «Отменить план»; факт — «прицеплен: Астана, 28.10 06:00» с отклонением от плана и «Удалить факт».
- * Смена порядка — «смена порядка по плану» и «порядок вагонов изменён».
+ * Порядок и нумерация — «смена нумерации по плану» или «смена нумерации» (по тому, что меняется). У ожидающего плана с
+ * занятым номером — пояснение.
  * Кнопки видны всегда; недоступные — неактивны, причина во всплывающей подсказке. Справочник Station готовит страница.
  *
  * @prop change     запись журнала
@@ -46,23 +56,27 @@ const emit = defineEmits<{ mark: [change: TrainChange]; cancel: [change: TrainCh
 
 const waiting = computed(() => isWaiting(props.change))
 const deviation = computed(() => deviationText(props.change))
+const notes = computed(() => numNotes(props.change))
 
 /** Слово вида: план — «прицепка по плану», факт — «прицеплен». */
 const kind = computed(() => {
-  if (isSeq(props.change)) return waiting.value ? t('смена порядка по плану') : t('порядок вагонов изменён')
+  if (isSeq(props.change)) {
+    const what = t(seqNumKey(props.change)).toLowerCase()
+    return waiting.value ? t('{what} по плану', { what }) : what
+  }
   const attach = isAttach(props.change)
   if (waiting.value) return attach ? t('прицепка по плану') : t('отцепка по плану')
   return attach ? t('прицеплен') : t('отцеплен')
 })
 
-/** После слова вида: «: Астана, 30.10 11:00, на 7», у просроченного плана — «• просрочен». */
+/** После слова вида: «: Астана, 30.10 11:00, №7», у просроченного плана — «• просрочен». */
 const text = computed(() => {
   const c = props.change
   const where = dictManager.getValue('Station', c.station)
   const time = formatDateTime(c.dt)
-  const seq = isAttach(c) && c.seq !== null ? `, ${t('на {n}', { n: c.seq })}` : ''
+  const num = isAttach(c) && c.num !== null ? `, №${c.num}` : ''
   const overdue = waiting.value && c.overdue ? ` • ${t('просрочен')}` : ''
-  return `: ${where}, ${time}${seq}${overdue}`
+  return `: ${where}, ${time}${num}${overdue}`
 })
 
 const actions = computed(() =>

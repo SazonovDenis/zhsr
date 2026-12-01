@@ -1,8 +1,8 @@
 <template>
   <!-- фраза переводится целиком (порядок слов — у переводчика), слово вида и номер — подстановками -->
-  <i18n-t v-if="withSeq" keypath="{phrase} на {n}" tag="span" scope="global">
+  <i18n-t v-if="withNum" keypath="{phrase}, №{n}" tag="span" scope="global">
     <template #phrase><ChangePhrase :change="change" /></template>
-    <template #n>{{ change.seq }}</template>
+    <template #n>{{ change.num }}</template>
   </i18n-t>
   <ChangePhrase v-else :change="change" />
 </template>
@@ -15,10 +15,9 @@ import ChangePhrase from './ChangePhrase.vue'
 import { isAttach } from './trainJournal'
 
 /**
- * Запись журнала поезда одной фразой, как в журнале: «Прицепка вагона 27174 на 7» или «Отцепка вагона 15030», номер
- * вагона жирным моноширинным. Фраза переводится целиком: в казахском —
- * «27174 вагонын тіркеу, орын: 7». seq — показывать позицию прицепки.
+ * Запись журнала поезда одной фразой, как в журнале: «Прицепка вагона 27174, №7» (№7 — номер в поезде) или «Отцепка
+ * вагона 15030», номер вагона жирным моноширинным. Фраза переводится целиком.
  */
-const props = withDefaults(defineProps<{ change: TrainChange; seq?: boolean }>(), { seq: true })
-const withSeq = computed(() => props.seq && isAttach(props.change) && props.change.seq !== null)
+const props = defineProps<{ change: TrainChange }>()
+const withNum = computed(() => isAttach(props.change) && props.change.num !== null)
 </script>

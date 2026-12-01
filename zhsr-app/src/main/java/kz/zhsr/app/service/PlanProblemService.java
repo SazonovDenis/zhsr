@@ -38,9 +38,12 @@ public class PlanProblemService {
     private final Visibility visibility;
     private final WagonProblems wagonProblems;
     private final RefResolver refResolver;
+    private final TrainJournalStore journalStore;
 
     public PlanProblemService(Db db, CurrentUserService currentUserService, ListService listService,
-                              Visibility visibility, WagonProblems wagonProblems, RefResolver refResolver) {
+                              Visibility visibility, WagonProblems wagonProblems, RefResolver refResolver,
+                              TrainJournalStore journalStore) {
+        this.journalStore = journalStore;
         this.db = db;
         this.currentUserService = currentUserService;
         this.listService = listService;
@@ -90,7 +93,7 @@ public class PlanProblemService {
 
     /** Плановые прицепки вне рейса; у просроченной вагон нужен с настоящего момента. */
     private List<PlanProblem> attaches(OffsetDateTime to) throws Exception {
-        List<DbRec> plans = db.loadList("train_wagon_change", Map.of("kind", TrainWagonKind.PLAN,
+        List<DbRec> plans = journalStore.wagonChanges(Map.of("kind", TrainWagonKind.PLAN,
                         "plan_status", TrainWagonPlanStatus.WAITING, "change_type", TrainWagonChangeType.ATTACH))
                 .stream()
                 .filter(p -> p.get("trip") == null && !p.getDateTimeTZ("dt").isAfter(to))
@@ -102,7 +105,7 @@ public class PlanProblemService {
             long train = p.getLong("train");
             OffsetDateTime dt = p.getDateTimeTZ("dt");
             OffsetDateTime from = dt.isAfter(now) ? dt : now;
-            OffsetDateTime end = db.loadList("train_wagon_change", Map.of("train", train, "wagon", wagon,
+            OffsetDateTime end = journalStore.wagonChanges(Map.of("train", train, "wagon", wagon,
                             "kind", TrainWagonKind.PLAN, "plan_status", TrainWagonPlanStatus.WAITING,
                             "change_type", TrainWagonChangeType.DETACH))
                     .stream()

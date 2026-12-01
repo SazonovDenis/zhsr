@@ -692,7 +692,7 @@ public class TripService {
         DbRec change = changeAfter(id, trip, mark);
         if (change != null) {
             throw ApiException.conflict("После отметки " + mark.text + " были изменения («" + change.getString("number")
-                    + "»: отцепка, прицепка, смена порядка, передача или смена ответственных) - сначала отмените их");
+                    + "»: отцепка, прицепка, порядок и нумерация вагонов, передача или смена ответственных) - сначала отмените их");
         }
         OffsetDateTime since = trip.getDateTimeTZ(mark.time);
         if (mark == Mark.ARRIVE) {

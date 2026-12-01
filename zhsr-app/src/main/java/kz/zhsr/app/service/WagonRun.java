@@ -18,8 +18,10 @@ import java.util.Map;
 public class WagonRun {
 
     private final Db db;
+    private final TrainJournalStore journalStore;
 
-    public WagonRun(Db db) {
+    public WagonRun(Db db, TrainJournalStore journalStore) {
+        this.journalStore = journalStore;
         this.db = db;
     }
 
@@ -34,7 +36,7 @@ public class WagonRun {
         DbRec tripRec = db.loadRec("trip", trip);
         DbRec ends = db.loadSqlRec(TrainSql.routeEnds(), Map.of("route", tripRec.getLong("route")));
         int from = UtCnv.toInt(ends.get("first_km"));
-        DbRec change = db.loadRec("train_wagon_change", attach);
+        DbRec change = journalStore.load(attach);
         Long changeTrip = change.getLong("trip");
         if (changeTrip != null && changeTrip == trip && change.get("route_station") != null) {
             from = db.loadRec("route_station", change.getLong("route_station")).getInt("km");

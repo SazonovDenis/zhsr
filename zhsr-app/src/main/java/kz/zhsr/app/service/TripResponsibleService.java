@@ -133,6 +133,7 @@ public class TripResponsibleService {
             TripResponsibles.Wagon row = new TripResponsibles.Wagon();
             row.setWagon(new WagonRef(w.getWagon()));
             row.setSeq(w.getSeq());
+            row.setNum(w.getNum());
             row.setDbeg(starts.get(w.getWagon()));
             row.setUsrs(shown.get(w.getWagon()).stream().map(UserRef::new).toList());
             rows.add(row);

@@ -1,7 +1,7 @@
 package kz.zhsr.app.constants;
 
 /**
- * Вид изменения участия вагона в поезде: значения train_wagon_change.change_type.
+ * Что операция с составом делает с вагоном: значения train_wagon_change_item.change_type.
  */
 public final class TrainWagonChangeType {
 
@@ -14,6 +14,11 @@ public final class TrainWagonChangeType {
      * Отцепка: вагон выходит из поезда - на станции или в пути.
      */
     public static final int DETACH = 2;
+
+    /**
+     * Порядок и нумерация: вагону задаются позиция и номер в поезде.
+     */
+    public static final int SEQ_NUM = 3;
 
     private TrainWagonChangeType() {
     }

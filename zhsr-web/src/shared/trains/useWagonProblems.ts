@@ -70,7 +70,7 @@ export function useJournalProblems(query: () => { change: TrainJournalId; action
   return useProblemRows(
     () => {
       const q = query()
-      return q && { code: q.change.code, id: q.change.id, action: q.action }
+      return q && { id: q.change.id, action: q.action }
     },
     (q) => fetchJournalProblems(q, q.action),
   )

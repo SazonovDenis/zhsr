@@ -110,7 +110,10 @@ public class WagonProblems {
     private final Db db;
     private final RefResolver refResolver;
 
-    public WagonProblems(Db db, RefResolver refResolver) {
+    private final TrainJournalStore journalStore;
+
+    public WagonProblems(Db db, RefResolver refResolver, TrainJournalStore journalStore) {
+        this.journalStore = journalStore;
         this.db = db;
         this.refResolver = refResolver;
     }
@@ -165,7 +168,7 @@ public class WagonProblems {
     public List<PlanProblem> previewUndo(DbRec fact) throws Exception {
         long train = fact.getLong("train");
         Long planId = fact.getLong("plan");
-        DbRec plan = planId == null || planId == 0 ? null : db.loadRec("train_wagon_change", planId.longValue());
+        DbRec plan = planId == null || planId == 0 ? null : journalStore.load(planId);
         return preview(List.of(fact.getLong("wagon")), train, (data, wagon) -> {
             removeFact(data, wagon, fact);
             if (plan != null) {
@@ -595,7 +598,7 @@ public class WagonProblems {
 
     /** Ожидающие планы прицепки или отцепки вагонов по вагонам. */
     private Map<Long, List<DbRec>> waiting(List<Long> wagons, int changeType) throws Exception {
-        return UtDb.collectGroupBy_records(db.loadList("train_wagon_change", Map.of("wagon", wagons,
+        return UtDb.collectGroupBy_records(journalStore.wagonChanges(Map.of("wagon", wagons,
                 "kind", TrainWagonKind.PLAN, "plan_status", TrainWagonPlanStatus.WAITING,
                 "change_type", changeType)), "wagon");
     }

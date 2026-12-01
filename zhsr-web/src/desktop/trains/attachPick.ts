@@ -16,6 +16,12 @@ export interface AttachFit extends WagonFit {
 export interface AttachPick {
   isPicked: (row: WagonRow) => boolean
   toggle: (row: WagonRow) => void
+  /** номер в поезде, с которым прицепят отмеченный вагон; не отмечен — undefined */
+  numOf: (row: WagonRow) => number | undefined
+  /** задать номер отмеченного вагона; null — номер стёрт: номер по порядку */
+  setNum: (row: WagonRow, num: number | null) => void
+  /** номер отмеченного вагона занят: в поезде или другим отмеченным */
+  isBusyNum: (row: WagonRow) => boolean
   fit: (row: WagonRow) => AttachFit
 }
 

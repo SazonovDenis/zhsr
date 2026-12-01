@@ -25,7 +25,7 @@
         <TripLinks :trips="trips" :title="pastTrips ? 'Прошлые рейсы' : 'Текущий и будущие рейсы'" />
       </section>
 
-      <!-- вагоны поезда по порядку — под чертой ниже всего, таблицей с колонками «Номер» и «Тип» списка вагонов;
+      <!-- вагоны поезда по порядку — под чертой ниже всего, таблицей: номер в поезде и колонки «Номер» и «Тип» списка вагонов;
            прокручивается только она. Справа от подписи — «Состав поезда», как «Редактировать» у маршрута. На экране
            состава поезда блока нет: состав — в середине экрана -->
       <section v-if="!formPage" class="train-panel__wagons q-pt-md q-px-lg q-pb-md">
@@ -98,10 +98,13 @@ const trips = computed<{ trip: TripRef; tripStatusType: number }[]>(() => {
   return tr.trips.map((x) => ({ trip: x, tripStatusType: status(x) }))
 })
 
-// колонки «Номер» и «Тип» — те же, что в списке вагонов; строка вагона поезда несёт их поля
-const wagonColumns = (wagonsColumns as unknown as Column<TrainRowWagon>[])
-  .filter((c) => c.field === 'number' || c.field === 'wagonType')
-  .map((c) => ({ ...c, sortable: false }))
+// номер в поезде и колонки «Номер» и «Тип» списка вагонов: строка вагона поезда несёт их поля
+const wagonColumns: Column<TrainRowWagon>[] = [
+  { field: 'num', title: '№', width: '2.2rem', dense: true },
+  ...(wagonsColumns as unknown as Column<TrainRowWagon>[])
+    .filter((c) => c.field === 'number' || c.field === 'wagonType')
+    .map((c) => ({ ...c, sortable: false })),
+]
 </script>
 
 <style scoped lang="scss">

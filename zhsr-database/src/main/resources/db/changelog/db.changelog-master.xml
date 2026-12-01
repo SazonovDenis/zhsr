@@ -54,4 +54,8 @@
 
     <include file="db/changelog/09-train-geo-location.xml"/>
 
+    <include file="db/changelog/10-train-wagon-num.xml"/>
+
+    <include file="db/changelog/11-train-wagon-change-item.xml"/>
+
 </databaseChangeLog>

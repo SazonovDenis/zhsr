@@ -12,19 +12,21 @@
     <template v-if="change && step === 0">
       <div v-if="!isOnline" class="mark__muted">{{ t('Для действия нужна связь') }}</div>
 
-      <!-- из плана — текстом, без полей: остановка, вагон, позиция, время по плану -->
+      <!-- из плана — текстом, без полей: остановка, вагон, номер в поезде, время по плану -->
       <div class="mark__attrs">
         <span>{{ t(stopLabel) }}</span>
         <span>{{ dictManager.getValue('Station', change.station) }}</span>
-        <span>{{ seq ? t('Новый порядок') : t('Вагон') }}</span>
-        <span class="zs-mono mark__number">{{ changeNumbers(change) }}</span>
-        <template v-if="attach && change.seq !== null">
-          <span>{{ t('Позиция в поезде') }}</span>
-          <span>{{ change.seq }}</span>
+        <span>{{ seq ? t('Порядок и номера') : t('Вагон') }}</span>
+        <span class="zs-mono mark__number">{{ seq ? seqNumText(change) : changeNumbers(change) }}</span>
+        <template v-if="attach">
+          <span>{{ t('Номер в поезде') }}</span>
+          <span>{{ change.num }}</span>
         </template>
         <span>{{ t('Время по плану') }}</span>
         <span>{{ formatDateTime(change.dt) }}</span>
       </div>
+
+      <div v-for="note in numNotes(change)" :key="note" class="zs-sub">{{ note }}</div>
 
       <div class="mark__field">
         <FieldLabel>{{ t(timeLabel) }}</FieldLabel>
@@ -42,12 +44,7 @@
     <!-- шаг 2 (в пути: прицепка и отцепка меняют журналы вагона): ответственные — видом первого шага экрана
          «Ответственные за вагоны»: бригада рейса и сотрудники станции -->
     <template v-if="change?.wagon && step === 1">
-      <ResponsibleBoard
-        v-model="responsibles"
-        :wagons="[{ wagon: change.wagon.id, number: change.wagon.number, wagonType: wagonType }]"
-        :station="change.station"
-        :trip="Number(id)"
-      />
+      <ResponsibleBoard v-model="responsibles" :wagons="boardWagons" :station="change.station" :trip="Number(id)" />
       <ErrorBox v-if="error" :error="error" />
     </template>
 
@@ -81,7 +78,7 @@ import { formatDateTime, isoDateTime } from '@/shared/format'
 import { isOnline } from '@/shared/network'
 import { useWagonProblems } from '@/shared/trains/useWagonProblems'
 import WagonProblemList from '@/shared/trains/WagonProblemList.vue'
-import { changeNumbers, isAttach, isSeq } from '@/shared/trains/trainJournal'
+import { changeNumbers, isAttach, isSeq, numNotes, seqNumText } from '@/shared/trains/trainJournal'
 import PwaPage from '../components/PwaPage.vue'
 import ResponsibleBoard from '../components/ResponsibleBoard.vue'
 import type { BottomBarAction } from '../components/BottomBar.vue'
@@ -89,39 +86,36 @@ import BottomBar from '../components/BottomBar.vue'
 
 /**
  * Подтверждение плановой прицепки или отцепки рейса на телефоне (Ф-АКТ-01): как экран прицепки и отцепки, но без
- * выбора вида — остановка, вагон, позиция и время по плану показаны текстом, без полей; пользователь указывает
+ * выбора вида — остановка, вагон, номер в поезде и время по плану показаны текстом, без полей; пользователь указывает
  * фактическое время, основания (по умолчанию — основания плана); в пути — вторым шагом ответственных за вагон (видом
  * первого шага экрана «Ответственные за вагоны»). Нужна связь.
  *
  * @prop id     рейс
- * @prop code   таблица записи плана (TrainJournalCode)
- * @prop change план прицепки, отцепки или смены порядка вагонов (id записи таблицы code); у смены порядка вместо
- *              вагона и позиции — новый порядок, шага ответственных нет
+ * @prop change план прицепки, отцепки или порядка и нумерации вагонов (id записи); у порядка и нумерации вместо
+ *              вагона и позиции — порядок и номера, шага ответственных нет
  */
-const props = defineProps<{ id: string; code: string; change: string }>()
+const props = defineProps<{ id: string; change: string }>()
 
 const router = useRouter()
 const busy = provideBusy()
 
 const crew = shallowRef<TripCrew | null>(null)
 const change = computed<TrainChange | null>(
-  () => crew.value?.changes.find((c) => c.code === props.code && c.id === Number(props.change)) ?? null,
+  () => crew.value?.changes.find((c) => c.id === Number(props.change)) ?? null,
 )
 const seq = computed(() => !!change.value && isSeq(change.value))
 const attach = computed(() => !!change.value && isAttach(change.value))
-/** Два шага: прицепка и отцепка в рейсе в пути — ещё ответственные; смена порядка журналы вагона не меняет. */
+/** Два шага: прицепка и отцепка в рейсе в пути — ещё ответственные; порядок и нумерация журналы вагона не меняют. */
 const twoSteps = computed(() => !seq.value && crew.value?.trip.tripStatusType === TripStatus.IN_PROGRESS)
 
 const title = computed(() => t(confirmText.value))
 const confirmText = computed(() =>
-  seq.value ? 'Подтвердить смену порядка' : attach.value ? 'Подтвердить прицепку' : 'Подтвердить отцепку',
+  seq.value ? 'Подтвердить порядок и нумерацию' : attach.value ? 'Подтвердить прицепку' : 'Подтвердить отцепку',
 )
 const stopLabel = computed(() =>
-  seq.value ? 'Остановка смены порядка' : attach.value ? 'Остановка прицепки' : 'Остановка отцепки',
+  seq.value ? 'Остановка изменения' : attach.value ? 'Остановка прицепки' : 'Остановка отцепки',
 )
-const timeLabel = computed(() =>
-  seq.value ? 'Время смены порядка' : attach.value ? 'Время прицепки' : 'Время отцепки',
-)
+const timeLabel = computed(() => (seq.value ? 'Время изменения' : attach.value ? 'Время прицепки' : 'Время отцепки'))
 const subtitle = computed(() => (crew.value ? `${crew.value.trip.trainNumber} • ${crew.value.trip.name}` : ''))
 
 const time = ref<string | null>(date.formatDate(new Date(), 'YYYY-MM-DDTHH:mm'))
@@ -133,7 +127,7 @@ const { rows: problemRows, error: problemsError } = useWagonProblems(() => {
   return {
     train: c.train.id,
     wagons: [c.wagon.id],
-    changeType: c.changeType!,
+    changeType: c.changeType,
     fact: true,
     time: time.value ? isoDateTime(new Date(time.value)) : null,
     station: c.station,
@@ -147,6 +141,13 @@ const responsibles = ref<Record<string, number[]>>({})
 const wagonType = computed(
   () => crew.value?.wagons.find((w) => w.number === change.value?.wagon?.number)?.wagonType ?? 0,
 )
+/** Вагон плана для выбора ответственных: у прицепки — с номером плана, у отцепки — с номером в поезде рейса. */
+const boardWagons = computed(() => {
+  const c = change.value
+  if (!c?.wagon) return []
+  const num = isAttach(c) ? c.num : (crew.value?.wagons.find((w) => w.wagon === c.wagon!.id)?.num ?? null)
+  return [{ wagon: c.wagon.id, number: c.wagon.number, wagonType: wagonType.value, num }]
+})
 const loadError = ref<ShownError | null>(null)
 const error = ref<ShownError | null>(null)
 const running = ref(false)

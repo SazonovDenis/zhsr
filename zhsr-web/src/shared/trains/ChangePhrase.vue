@@ -1,5 +1,5 @@
 <template>
-  <span v-if="!change.wagon">{{ t('Смена порядка вагонов') }}</span>
+  <span v-if="!change.wagon">{{ t(seqPhrase) }}</span>
   <i18n-t v-else keypath="{kind} вагона {number}" tag="span" scope="global">
     <template #kind>{{ kind }}</template>
     <template #number
@@ -13,13 +13,20 @@ import { computed } from 'vue'
 
 import type { TrainChange } from '@/api/trains'
 import { t } from '@/boot/i18n'
-import { isAttach } from './trainJournal'
+import { isAttach, seqNumKey } from './trainJournal'
 
 /**
- * Смена порядка — «Смена порядка вагонов». «Прицепка вагона 27174» без позиции: ключ «{kind} вагона {number}» переводится целиком, вид — в форме для фразы — ключ «Прицепка (вид во фразе)»: в казахском это другая форма, чем у кнопки
+ * Порядок и нумерация — «Смена порядка вагонов», «Смена нумерации вагонов» или «Смена порядка и нумерации
+ * вагонов». «Прицепка вагона 27174» без позиции: ключ «{kind} вагона {number}» переводится целиком, вид — в форме для фразы — ключ «Прицепка (вид во фразе)»: в казахском это другая форма, чем у кнопки
  * «Прицепка»; номер — жирным моноширинным. Текстом без разметки — те же ключи через t() со строками в подстановках.
  */
 const props = defineProps<{ change: TrainChange }>()
+const SEQ_PHRASES: Record<string, string> = {
+  'Смена порядка': 'Смена порядка вагонов',
+  'Смена нумерации': 'Смена нумерации вагонов',
+  'Смена порядка и нумерации': 'Смена порядка и нумерации вагонов',
+}
+const seqPhrase = computed(() => SEQ_PHRASES[seqNumKey(props.change)]!)
 const kind = computed(() => (isAttach(props.change) ? t('Прицепка (вид во фразе)') : t('Отцепка (вид во фразе)')))
 </script>
 

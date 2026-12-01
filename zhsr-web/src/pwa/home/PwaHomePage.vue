@@ -52,7 +52,7 @@
           <!-- три строки: операция и вагон; станция и время по плану; состояние — «не подтверждён», «просрочен»,
                «выполнено 21.12 23:00», «отменено» -->
           <div class="today__plan-text">
-            <span class="today__plan-what"><ChangeTitle :change="c" :seq="false" /></span>
+            <span class="today__plan-what"><ChangeTitle :change="c" /></span>
             <span class="today__plan-where">{{ planWhere(c) }}</span>
             <span v-if="statusText(c)" :class="statusClass(c)">{{ statusText(c) }}</span>
           </div>
@@ -88,7 +88,7 @@
                 no-caps
                 color="primary"
                 :label="t('Подтвердить')"
-                @click="router.push({ name: 'pwa-trip-mark', params: { id: trip.id, code: c.code, change: c.id } })"
+                @click="router.push({ name: 'pwa-trip-mark', params: { id: trip.id, change: c.id } })"
               />
               <q-btn
                 unelevated
@@ -225,7 +225,7 @@
     >
       <!-- операция и вагон — жирным; место и время, пояснение — каждое с новой строки -->
       <div v-if="cancelling" class="today__sheet-text">
-        <b><ChangeTitle :change="cancelling" :seq="false" /></b>
+        <b><ChangeTitle :change="cancelling" /></b>
         <span>{{ planWhere(cancelling) }}</span>
         <span>{{ t('План останется в списке, его можно вернуть.') }}</span>
         <!-- что будет мешать планам вагона после отмены -->
@@ -258,7 +258,7 @@
     <!-- возврат плана: лист открывается, только если есть что показать, иначе план возвращается сразу -->
     <BottomSheet :show="restoring !== null" :title="t('Вернуть план?')" @update:show="(v) => !v && (restoring = null)">
       <div v-if="restoring" class="today__sheet-text">
-        <b><ChangeTitle :change="restoring.change" :seq="false" /></b>
+        <b><ChangeTitle :change="restoring.change" /></b>
         <span>{{ planWhere(restoring.change) }}</span>
         <ErrorBox v-if="restoring.error" :error="restoring.error" />
         <WagonProblemList :rows="restoring.rows" title="После этого действия будут проблемы:" />
@@ -290,20 +290,18 @@
          сначала отменить -->
     <BottomSheet :show="undoing !== null" :title="undoTitle" @update:show="(v) => !v && (undoing = null)">
       <div v-if="undoing" class="today__sheet-text">
-        <b><ChangeTitle :change="undoing" :seq="false" /></b>
+        <b><ChangeTitle :change="undoing" /></b>
         <span>{{ planWhere(undoing) }}</span>
         <template v-if="undoBlockers">
           <span class="q-mt-sm">{{ t('После этого вагон ещё прицепляли или отцепляли.') }}</span>
           <span>{{ t('Сначала отмените, начиная с последней:') }}</span>
-          <span v-for="b in undoBlockers" :key="changeKey(b)"
-            >• <ChangeTitle :change="b" :seq="false" /> — {{ planWhere(b) }}</span
-          >
+          <span v-for="b in undoBlockers" :key="changeKey(b)">• <ChangeTitle :change="b" /> — {{ planWhere(b) }}</span>
         </template>
         <span v-else>{{
           !isFactRow(undoing)
             ? t('Отметка выполнения удаляется, план снова ожидает.')
             : isSeq(undoing)
-              ? t('Смена порядка удаляется.')
+              ? t('Порядок и нумерация удаляются.')
               : t('Прицепка или отцепка удаляется.')
         }}</span>
         <ErrorBox v-if="undoProblemsError" :error="undoProblemsError" />
@@ -492,7 +490,7 @@ function markBlock(depart: boolean): string {
 
 /** Номера вагонов записей без повторов. */
 const numbersOf = (list: TrainChange[]) => [
-  ...new Set(list.flatMap((c) => (c.wagon ? [c.wagon.number] : c.trainWagonSeqItem.map((x) => x.wagon.number)))),
+  ...new Set(list.flatMap((c) => (c.wagon ? [c.wagon.number] : c.trainWagonChangeItem.map((x) => x.wagon.number)))),
 ]
 
 /** Отметить отправление или прибытие: сначала проверки — не прошли, ошибка в карточке рейса, окно даты не открывается. */
@@ -533,7 +531,7 @@ const undoFact = (c: TrainChange) => (isFactRow(c) ? c.id : c.fact)
 /** Более поздние факты того же вагона в рейсе — от последнего; факта строки нет в данных — пусто. */
 function blockersOf(c: TrainChange): TrainChange[] {
   const facts = (crew.value?.changes ?? []).filter(isFactRow)
-  const fact = facts.find((x) => x.code === c.code && x.id === undoFact(c))
+  const fact = facts.find((x) => x.id === undoFact(c))
   return fact ? laterFactsOfWagon(facts, fact) : []
 }
 
@@ -560,7 +558,7 @@ const { rows: cancelProblems, error: cancelProblemsError } = useJournalProblems(
 const { rows: undoProblems, error: undoProblemsError } = useJournalProblems(() => {
   const c = undoing.value
   const fact = c && !undoBlockers.value ? undoFact(c) : null
-  return c && fact !== null ? { change: { code: c.code, id: fact }, action: 'undo' } : null
+  return c && fact !== null ? { change: { id: fact }, action: 'undo' } : null
 })
 const undoTitle = computed(() => {
   const c = undoing.value
@@ -591,7 +589,7 @@ const planRows = computed(() =>
     ...(crew.value?.done ?? []),
     ...(crew.value?.cancelled ?? []),
     ...(crew.value?.changes ?? []).filter(
-      (c) => isFactRow(c) && (c.plan === null || !shownDone.value.has(changeKey({ code: c.code, id: c.plan }))),
+      (c) => isFactRow(c) && (c.plan === null || !shownDone.value.has(changeKey({ id: c.plan }))),
     ),
   ].sort((a, b) => byJournal({ ...a, dt: rowTime(a) }, { ...b, dt: rowTime(b) })),
 )
@@ -628,7 +626,7 @@ function statusClass(c: TrainChange): string {
  */
 function rowTime(c: TrainChange): string {
   if (!isDone(c) || c.fact === null) return c.dt
-  return (crew.value?.changes ?? []).find((x) => x.code === c.code && x.id === c.fact)?.dt ?? c.dt
+  return (crew.value?.changes ?? []).find((x) => x.id === c.fact)?.dt ?? c.dt
 }
 
 // отменить план — кнопкой в строке, без окна: строка остаётся отменённым планом с кнопкой «Вернуть план»
@@ -659,7 +657,7 @@ async function confirmUndo() {
   if (!c || fact === null) return
   markRunning.value = true
   try {
-    await undoChange({ code: c.code, id: fact })
+    await undoChange({ id: fact })
     undoing.value = null
     await load()
   } catch (e) {

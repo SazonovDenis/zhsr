@@ -176,12 +176,15 @@ final class WagonSql {
     /** Факты прицепки и отцепки вагона в рейсе и записи журналов, которые они открыли. Параметр wagon. */
     static String changes() {
         return """
-                select train_wagon_change.id, train_wagon_change.change_type, train_wagon_change.trip,
-                       train_wagon_change.usr, train_wagon_change.comment, train_wagon_change.wagon_location,
-                       train_wagon_change.wagon_status, train_wagon_change.wagon_responsible,
-                       train_wagon_change.closed_wagon_responsible
+                select train_wagon_change.id, train_wagon_change_item.change_type, train_wagon_change.trip,
+                       train_wagon_change.usr, train_wagon_change.comment, train_wagon_change_effect.wagon_location,
+                       train_wagon_change_effect.wagon_status, train_wagon_change_effect.wagon_responsible,
+                       train_wagon_change_effect.closed_wagon_responsible
                 from train_wagon_change
-                where train_wagon_change.wagon = :wagon and train_wagon_change.wagon_location is not null
+                join train_wagon_change_item on train_wagon_change_item.train_wagon_change = train_wagon_change.id
+                join train_wagon_change_effect
+                    on train_wagon_change_effect.train_wagon_change_item = train_wagon_change_item.id
+                where train_wagon_change_item.wagon = :wagon and train_wagon_change_effect.wagon_location is not null
                 """;
     }
 

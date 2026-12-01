@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- train_wagon_num: журнал смены нумерации вагонов поезда, слои План и Факт - как train_wagon_change;
+         plan - у факта отработанный им план -->
+    <changeSet id="08-train-wagon-num-train_wagon_num" author="zhsr">
+        <createTable tableName="train_wagon_num">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="train" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="kind" type="integer">
+                <constraints nullable="false"/>
+            </column>
+            <column name="plan_status" type="integer"/>
+            <column name="dt" type="timestamptz">
+                <constraints nullable="false"/>
+            </column>
+            <column name="station" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="trip" type="bigint"/>
+            <column name="route_station" type="bigint"/>
+            <column name="plan" type="bigint"/>
+            <column name="usr" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="comment" type="text"/>
+        </createTable>
+    </changeSet>
+
+    <!-- train_wagon_num_item: вагон и его номер. Порядок нумерации - любой -->
+    <changeSet id="08-train-wagon-num-train_wagon_num_item" author="zhsr">
+        <createTable tableName="train_wagon_num_item">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="train_wagon_num" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="wagon" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="num" type="integer">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="08-train-wagon-num-fk_train_wagon_num_train" author="zhsr">
+        <addForeignKeyConstraint baseTableName="train_wagon_num" baseColumnNames="train" constraintName="fk_train_wagon_num_train"
+                                 referencedTableName="train" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="08-train-wagon-num-fk_train_wagon_num_station" author="zhsr">
+        <addForeignKeyConstraint baseTableName="train_wagon_num" baseColumnNames="station" constraintName="fk_train_wagon_num_station"
+                                 referencedTableName="station" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="08-train-wagon-num-fk_train_wagon_num_trip" author="zhsr">
+        <addForeignKeyConstraint baseTableName="train_wagon_num" baseColumnNames="trip" constraintName="fk_train_wagon_num_trip"
+                                 referencedTableName="trip" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="08-train-wagon-num-fk_train_wagon_num_route_station" author="zhsr">
+        <addForeignKeyConstraint baseTableName="train_wagon_num" baseColumnNames="route_station" constraintName="fk_train_wagon_num_route_station"
+                                 referencedTableName="route_station" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="08-train-wagon-num-fk_train_wagon_num_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="train_wagon_num" baseColumnNames="usr" constraintName="fk_train_wagon_num_usr"
+                                 referencedTableName="usr" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="08-train-wagon-num-fk_train_wagon_num_plan" author="zhsr">
+        <addForeignKeyConstraint baseTableName="train_wagon_num" baseColumnNames="plan" constraintName="fk_train_wagon_num_plan"
+                                 referencedTableName="train_wagon_num" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="08-train-wagon-num-ux_train_wagon_num_plan" author="zhsr">
+        <sql>create unique index ux_train_wagon_num_plan on train_wagon_num (plan) where plan is not null</sql>
+    </changeSet>
+
+    <changeSet id="08-train-wagon-num-ck_train_wagon_num_kind" author="zhsr">
+        <sql>alter table train_wagon_num add constraint ck_train_wagon_num_kind check (kind in (1, 2) and (kind = 1) = (plan_status is not null) and (plan_status is null or plan_status in (1, 2, 3)) and (kind = 2 or plan is null))</sql>
+    </changeSet>
+
+    <changeSet id="08-train-wagon-num-ck_train_wagon_num_trip" author="zhsr">
+        <sql>alter table train_wagon_num add constraint ck_train_wagon_num_trip check ((trip is null) = (route_station is null))</sql>
+    </changeSet>
+
+    <changeSet id="08-train-wagon-num-ix_train_wagon_num_trip" author="zhsr">
+        <sql>create index ix_train_wagon_num_trip on train_wagon_num (trip) where trip is not null</sql>
+    </changeSet>
+
+    <changeSet id="08-train-wagon-num-ix_train_wagon_num_train" author="zhsr">
+        <sql>create index ix_train_wagon_num_train on train_wagon_num (train, kind, dt)</sql>
+    </changeSet>
+
+    <!-- строки нумерации удаляются вместе с записью журнала -->
+    <changeSet id="08-train-wagon-num-fk_train_wagon_num_item_train_wagon_num" author="zhsr">
+        <addForeignKeyConstraint baseTableName="train_wagon_num_item" baseColumnNames="train_wagon_num" constraintName="fk_train_wagon_num_item_train_wagon_num"
+                                 referencedTableName="train_wagon_num" referencedColumnNames="id" onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="08-train-wagon-num-fk_train_wagon_num_item_wagon" author="zhsr">
+        <addForeignKeyConstraint baseTableName="train_wagon_num_item" baseColumnNames="wagon" constraintName="fk_train_wagon_num_item_wagon"
+                                 referencedTableName="wagon" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="08-train-wagon-num-uq_train_wagon_num_item_train_wagon_num_wagon" author="zhsr">
+        <addUniqueConstraint tableName="train_wagon_num_item" columnNames="train_wagon_num, wagon" constraintName="uq_train_wagon_num_item_train_wagon_num_wagon"/>
+    </changeSet>
+
+    <changeSet id="08-train-wagon-num-uq_train_wagon_num_item_train_wagon_num_num" author="zhsr">
+        <addUniqueConstraint tableName="train_wagon_num_item" columnNames="train_wagon_num, num" constraintName="uq_train_wagon_num_item_train_wagon_num_num"/>
+    </changeSet>
+
+    <changeSet id="08-train-wagon-num-ck_train_wagon_num_item_num" author="zhsr">
+        <sql>alter table train_wagon_num_item add constraint ck_train_wagon_num_item_num check (num &gt; 0)</sql>
+    </changeSet>
+
+</databaseChangeLog>

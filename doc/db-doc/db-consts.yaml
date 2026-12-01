@@ -27,6 +27,7 @@ classes:
     constants:
       - {name: ATTACH, value: '1', description: 'Прицепка: вагон входит в поезд - на станции или в пути.'}
       - {name: DETACH, value: '2', description: 'Отцепка: вагон выходит из поезда - на станции или в пути.'}
+      - {name: SEQ_NUM, value: '3', description: 'Порядок и нумерация: вагону задаются позиция и номер в поезде.'}
 
   kz.zhsr.app.constants.WagonResponsibleKind:
     file: zhsr-app/src/main/java/kz/zhsr/app/constants/WagonResponsibleKind.java

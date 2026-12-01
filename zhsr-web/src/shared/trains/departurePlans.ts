@@ -46,9 +46,9 @@ export function departureIssues(card: TrainCard, trip: DepartedTrip): DepartureI
     const station = dictManager.getValue('Station', c.station)
     const action = !isAttach(c)
       ? t('План: отцепить на станции {station}', { station })
-      : c.seq === null
+      : c.num === null
         ? t('План: прицепить на станции {station}', { station })
-        : t('План: прицепить на станции {station}, позиция {seq}', { station, seq: c.seq })
+        : t('План: прицепить на станции {station}, номер в поезде {num}', { station, num: c.num })
     return [action, c.trip ? t('План рейса {trip}', { trip: tripRefDatedText(c.trip) }) : t('План вне рейса')]
   }
   const departed = t('Рейс отправлен {time}', { time: formatDateTime(trip.departedDt) })

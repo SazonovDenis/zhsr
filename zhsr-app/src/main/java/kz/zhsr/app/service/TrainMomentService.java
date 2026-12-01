@@ -55,10 +55,12 @@ public class TrainMomentService {
     private final TrainJournal trainJournal;
     private final WagonJournal wagonJournal;
     private final RefResolver refResolver;
+    private final TrainJournalStore journalStore;
 
     public TrainMomentService(Db db, CurrentUserService currentUserService, TrainService trainService,
                               RouteService routeService, TrainJournal trainJournal, WagonJournal wagonJournal,
-                              RefResolver refResolver) {
+                              RefResolver refResolver, TrainJournalStore journalStore) {
+        this.journalStore = journalStore;
         this.db = db;
         this.currentUserService = currentUserService;
         this.trainService = trainService;
@@ -149,7 +151,7 @@ public class TrainMomentService {
                     stops.get(stops.size() - 1).getLong("station"), at);
         }
 
-        for (DbRec c : db.loadList("train_wagon_change", Map.of("wagon", wagons, "kind", TrainWagonKind.PLAN,
+        for (DbRec c : journalStore.wagonChanges(Map.of("wagon", wagons, "kind", TrainWagonKind.PLAN,
                 "plan_status", TrainWagonPlanStatus.WAITING))) {
             OffsetDateTime dt = c.getDateTimeTZ("dt");
             if (dt.isAfter(at)) {

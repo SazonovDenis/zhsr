@@ -1,16 +1,21 @@
 <template>
-  <div class="column no-wrap q-gutter-y-sm">
-    <GroupTitle>{{ t('Ответственные за вагоны') }}</GroupTitle>
-    <div v-if="reason" class="coupling-resp__muted">{{ t(reason) }}</div>
-    <template v-else>
-      <!-- отмеченные в другой группе остаются отмеченными -->
-      <CbSegment v-if="!crewOnly" v-model="group" single required :values="GROUPS" class="coupling-resp__groups" />
-      <LoadSpinner v-if="load.loading && candidates.length === 0" size="1.5rem" />
-      <ErrorBox v-else-if="load.error" :error="load.error" :retry="load.run" />
-      <!-- в группе никого — пустой таблицы нет, только подпись -->
-      <CheckList v-else-if="items.length" :columns="columns" :items="items" :selected="model" @toggle="toggle" />
-      <div v-if="emptyText" class="coupling-resp__muted">{{ t(emptyText) }}</div>
-    </template>
+  <!-- столбец целиком: ширину, черту слева и прокрутку задаёт он сам; высоту — соседи по строке -->
+  <div class="coupling-resp">
+    <div class="coupling-resp__scroll q-pl-md">
+      <div class="column no-wrap q-gutter-y-sm">
+        <GroupTitle>{{ t('Ответственные за вагоны') }}</GroupTitle>
+        <div v-if="reason" class="coupling-resp__muted">{{ t(reason) }}</div>
+        <template v-else>
+          <!-- отмеченные в другой группе остаются отмеченными -->
+          <CbSegment v-if="!crewOnly" v-model="group" single required :values="GROUPS" class="coupling-resp__groups" />
+          <LoadSpinner v-if="load.loading && candidates.length === 0" size="1.5rem" />
+          <ErrorBox v-else-if="load.error" :error="load.error" :retry="load.run" />
+          <!-- в группе никого — пустой таблицы нет, только подпись -->
+          <CheckList v-else-if="items.length" :columns="columns" :items="items" :selected="model" @toggle="toggle" />
+          <div v-if="emptyText" class="coupling-resp__muted">{{ t(emptyText) }}</div>
+        </template>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -34,8 +39,9 @@ import type { ResponsibleCandidate } from '@/shared/wagons/responsible'
 import { candidateDuty, fetchResponsibles } from '@/shared/wagons/responsible'
 
 /**
- * Правая колонка экранов прицепки и отцепки: ответственные за вагоны, общие для всех отмеченных, — таблицей с
- * галочками. Кандидаты — бригада рейса trip и сотрудники депо станции остановки station. v-model — id отмеченных;
+ * Ответственные за вагоны таблицей с галочками — готовым правым столбцом (ставится последним в строку «.row.no-wrap»,
+ * своей обёртки и стилей вызывающему не нужно; длинный список прокручивается в столбце): на экранах прицепки и отцепки (общие для всех отмеченных
+ * вагонов), окна исправления плана (ChangeEditDialog) и отметки его исполнения (MarkChangeDialog). Кандидаты — бригада рейса trip и сотрудники депо станции остановки station. v-model — id отмеченных;
  * никого — ответственных нет. Переключатель «Поездная бригада» / «Сотрудники станции» показывает одну из групп; в пустой
  * группе под таблицей написано почему.
  *
@@ -52,8 +58,18 @@ const props = defineProps<{
 const model = defineModel<number[]>({ default: () => [] })
 
 const candidates = shallowRef<ResponsibleCandidate[]>([])
+/** От чего зависят кандидаты — одной строкой. */
+const paramsKey = () => JSON.stringify([props.reason, props.station, props.trip, props.crewOnly])
+/** Для чего шла последняя загрузка. */
+let requested = ''
+/** Для чего загружены candidates; пусто — ещё не загружены. */
+const loaded = ref('')
 const load = useLoad(async () => {
+  const key = (requested = paramsKey())
   const list = props.reason ? [] : await fetchResponsibles(props.station, props.trip)
+  // пока шла загрузка, выбор изменился: ответ устарел, отметки по нему не снимаются
+  if (key !== paramsKey()) return
+  loaded.value = key
   candidates.value = props.crewOnly ? list.filter((c) => c.crewDutyType !== null) : list
   // отмеченные, которых на этой станции назначить нельзя, снимаются
   const picked = model.value
@@ -62,11 +78,15 @@ const load = useLoad(async () => {
     if (rest.length !== picked.length) model.value = rest
   }
 })
-watch(
-  () => [props.reason, props.station, props.trip, props.crewOnly],
-  () => void load.run(),
-  { immediate: true },
-)
+/**
+ * Загрузить кандидатов. Во время идущей загрузки load.run новую не начинает: изменившееся за это время грузится после
+ * неё.
+ */
+async function reload() {
+  await load.run()
+  if (requested !== paramsKey()) await reload()
+}
+watch(paramsKey, () => void reload(), { immediate: true })
 
 type Group = 'conductors' | 'station'
 const group = ref<Group>('conductors')
@@ -89,7 +109,7 @@ const groupCandidates = computed(() =>
 )
 /** Почему в группе никого нет; пусто — есть кого назначить или список ещё не загружен. */
 const emptyText = computed(() => {
-  if (load.loading || load.error || groupCandidates.value.length) return ''
+  if (load.loading || load.error || loaded.value !== paramsKey() || groupCandidates.value.length) return ''
   return group.value === 'station' ? 'Нет сотрудников станции' : 'Бригада рейса не назначена'
 })
 
@@ -112,6 +132,30 @@ function toggle(id: number) {
 </script>
 
 <style scoped lang="scss">
+.coupling-resp {
+  position: relative;
+  flex: none;
+  width: 22rem;
+  // список внутри высоты столбцу не даёт: без наименьшей высоты в родителе, который его не растягивает, столбец
+  // пропадает целиком
+  min-height: 18rem;
+  border-left: 0.1rem solid $zs-border;
+}
+
+// столбец не растит родителя: список прокручивается внутри
+.coupling-resp__scroll {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+}
+
+// на экране уже 1300px столбец уже на 20%, как правая панель
+@media (max-width: 1299px) {
+  .coupling-resp {
+    width: 17.6rem;
+  }
+}
+
 .coupling-resp__groups {
   --zs-control-height: 2.1rem;
   flex: none;

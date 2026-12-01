@@ -3,7 +3,7 @@
     title="Прицепить вагоны"
     :train-name="card.name"
     ok-text="Прицепить"
-    hint="Фактом прицепляется вагон, который стоит на станции прицепки (на станции, в её депо или парке отстоя; в пути — на самой станции остановки); другие вагоны — только планом. Вагоны встают подряд с выбранной позиции, вагоны с неё сдвигаются назад. Прицепка в рейсе вводит вагон в рейс."
+    hint="Фактом прицепляется вагон, который стоит на станции прицепки (на станции, в её депо или парке отстоя; в пути — на самой станции остановки); другие вагоны — только планом. Вагоны встают подряд с выбранной позиции, вагоны с неё сдвигаются назад. Отмеченный вагон получает номер в поезде по порядку; номер меняется карандашом, номера в поезде не повторяются. Прицепка в рейсе вводит вагон в рейс."
     :running="running"
     :error="error"
     :problems="pickedRows"
@@ -112,6 +112,8 @@ import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
 import { formError, shownError } from '@/shared/errors'
 import { useWagonProblems } from '@/shared/trains/useWagonProblems'
+import { currentComposition, expectedAt } from '@/shared/trains/trainJournal'
+import { attachNums } from '@/shared/trains/wagonNums'
 import type { Phrase } from '@/shared/trains/phrase'
 import { planProblemPhrase } from '@/shared/trains/wagonProblemText'
 import CellWagonLocationAt from '../wagons/cells/CellWagonLocationAt.vue'
@@ -140,6 +142,8 @@ import { useCouplingResponsible } from './couplingResponsible'
  * уже в этом поезде, не выбирается: вместо отметки — замок. Остальные вагоны выбираются; под номером — предупреждения:
  * что будет мешать будущим планам вагона, если прицепить; у отмеченных вагонов они списком под таблицей. Можно ли
  * прицепить, проверяет сервер при сохранении.
+ * Отмеченному вагону Система предлагает номер в поезде по порядку; номер меняется карандашом, стёртый заменяется
+ * номером по порядку; занятые номера проверяются при сохранении.
  * Поиск по номеру находит вагон на любой станции. Показывает TrainCouplingPage; после прицепки — событие done с поездом.
  *
  * @prop card        поезд: состав для выбора позиции
@@ -206,7 +210,7 @@ const picked = ref(new Set<number>())
 // колонки и их ширины — общие с составом поезда (compositionColumns); под вагоном предупреждения, поэтому «Вагон» шире
 const columns = defineColumns<WagonRow>([
   pickColumn<WagonRow>(CellAttachPick),
-  wagonColumn<WagonRow>({ width: 'minmax(11rem, 0.9fr)', cell: CellAttachWagon, sortable: true }),
+  wagonColumn<WagonRow>({ width: 'minmax(16rem, 0.9fr)', cell: CellAttachWagon, sortable: true }),
   locationColumn<WagonRow>({ sortable: true }),
   stateColumn<WagonRow>({ sortable: true }),
   locationAtColumn<WagonRow>(CellWagonLocationAt),
@@ -251,7 +255,47 @@ function toggle(w: WagonRow) {
   error.value = null
 }
 
-provide(ATTACH_PICK, { isPicked: (w) => picked.value.has(w.id), toggle, fit })
+/** Номера состава на момент прицепки: факт — текущего, план — ожидаемого. */
+const compositionNums = computed(() =>
+  (mode.value === 'fact' ? currentComposition(props.card) : expectedAt(props.card, moment.value)).map(
+    (m) => m.state.num,
+  ),
+)
+/** Номера, заданные карандашом, по id вагона. */
+const chosenNums = shallowRef(new Map<number, number>())
+/** Номера отмеченных вагонов — по порядку отметки, как их прицепят. */
+const pickedNums = computed(() => {
+  const size = compositionNums.value.length
+  const pos = Math.min(fields.value?.state.seq ?? Number.MAX_SAFE_INTEGER, size + 1)
+  const chosen = new Map([...chosenNums.value].filter(([id]) => picked.value.has(id)))
+  return attachNums(compositionNums.value, [...picked.value], chosen, pos)
+})
+/** Занятые номера: в поезде или у двух отмеченных вагонов. */
+const busyNums = computed(() => {
+  const used = new Set(compositionNums.value)
+  const res = new Set<number>()
+  for (const num of pickedNums.value.values()) {
+    if (used.has(num)) res.add(num)
+    used.add(num)
+  }
+  return res
+})
+function setNum(w: Pick<WagonRow, 'id'>, num: number | null) {
+  const next = new Map(chosenNums.value)
+  if (num === null) next.delete(w.id)
+  else next.set(w.id, num)
+  chosenNums.value = next
+  error.value = null
+}
+
+provide(ATTACH_PICK, {
+  isPicked: (w) => picked.value.has(w.id),
+  toggle,
+  fit,
+  numOf: (w) => pickedNums.value.get(w.id),
+  setNum,
+  isBusyNum: (w) => busyNums.value.has(pickedNums.value.get(w.id)!),
+})
 
 async function load() {
   loadError.value = null
@@ -317,7 +361,9 @@ async function save() {
   error.value = null
   running.value = true
   try {
-    emit('done', await props.submit({ ...choice, wagons: [...picked.value], responsibleUsrs: responsible.usrs() }))
+    const wagons = [...picked.value]
+    const nums = wagons.map((id) => pickedNums.value.get(id)!)
+    emit('done', await props.submit({ ...choice, wagons, nums, responsibleUsrs: responsible.usrs() }))
   } catch (e) {
     error.value = shownError(e)
   } finally {

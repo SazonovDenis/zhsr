@@ -14,6 +14,7 @@ import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
 import { isoDateTime } from '@/shared/format'
 import { useWagonProblems } from '@/shared/trains/useWagonProblems'
+import { attachNums, repeatedNum } from '@/shared/trains/wagonNums'
 import { phraseText } from '@/shared/trains/phrase'
 import { planProblemPhrase } from '@/shared/trains/wagonProblemText'
 import { tripRefDatedText } from '@/shared/trips/tripRefText'
@@ -61,11 +62,38 @@ export function useCoupling(tripId: number, attach: boolean, busy: Busy) {
   /** Вагоны, которые едут в поезде рейса, по позиции: из них позиции прицепки. */
   const riding = computed(() => (crew.value?.wagons ?? []).filter((w) => w.riding).sort((a, b) => a.seq - b.seq))
 
-  /** Позиции прицепки: «1 — перед 12345» … «в конец». */
+  /** Позиции прицепки: «перед №3 — 12345» … «в конец»; №3 — номер в поезде. */
   const seqChoices = computed<ChoiceItem[]>(() => [
-    ...riding.value.map((w, i) => ({ id: i + 1, text: t('{n} — перед {number}', { n: i + 1, number: w.number }) })),
+    ...riding.value.map((w, i) => ({
+      id: i + 1,
+      text: t('перед №{num} — {number}', { num: w.num, number: w.number }),
+    })),
     { id: SEQ_END, text: t('в конец') },
   ])
+
+  /** Номера, заданные пользователем, по id вагона. */
+  const chosenNums = ref(new Map<number, number>())
+  /** Номера прицепляемых вагонов по id: заданные и по порядку — по порядку списка, с выбранной позиции. */
+  const nums = computed(() => {
+    const ids = wagons.value.filter((w) => selected.value.includes(w.number)).map((w) => w.wagon)
+    const chosen = new Map([...chosenNums.value].filter(([id]) => ids.includes(id)))
+    const pos = Math.min(seq.value, riding.value.length + 1)
+    return attachNums(
+      riding.value.map((w) => w.num),
+      ids,
+      chosen,
+      pos,
+    )
+  })
+  /** Задать номер прицепляемого вагона; null — номер по порядку. */
+  function setNum(wagon: number, num: number | null) {
+    const next = new Map(chosenNums.value)
+    if (num === null) next.delete(wagon)
+    else next.set(wagon, num)
+    chosenNums.value = next
+  }
+  /** Номер, занятый в поезде или заданный двум вагонам; таких нет — null. */
+  const busyNum = () => repeatedNum([...riding.value.map((w) => w.num), ...nums.value.values()])
 
   const whereText = (w: CouplingWagon) =>
     w.locationType === LocationType.TRIP
@@ -184,6 +212,8 @@ export function useCoupling(tripId: number, attach: boolean, busy: Busy) {
     }
     error.value = null
     running.value = true
+    // номера — до отправки: после первой группы выбор тот же, а состав на экране не перечитывается
+    const numOf = nums.value
     try {
       let at = attach && seq.value <= riding.value.length ? seq.value : null
       for (const g of groups.values()) {
@@ -194,6 +224,7 @@ export function useCoupling(tripId: number, attach: boolean, busy: Busy) {
           wagons: g.wagons,
           time: isoDateTime(new Date(time.value!)),
           seq: at,
+          ...(attach ? { nums: g.wagons.map((id) => numOf.get(id)!) } : {}),
           responsibleUsrs: g.usrs,
         })
         if (at !== null) at += g.wagons.length
@@ -217,6 +248,9 @@ export function useCoupling(tripId: number, attach: boolean, busy: Busy) {
     selected,
     seq,
     seqChoices,
+    nums,
+    setNum,
+    busyNum,
     error,
     running,
     problemRows: picked.rows,

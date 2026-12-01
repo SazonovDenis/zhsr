@@ -40,6 +40,8 @@ public class TripResponsibles {
         private WagonRef wagon;
         /** позиция в поезде */
         private int seq;
+        /** номер вагона в поезде */
+        private int num;
         /** начало показанных ответственных: записи факта или плана; null - ответственных нет - вычисляемое */
         private OffsetDateTime dbeg;
         /** показанные ответственные: факт или план слоя layer - вычисляемое */

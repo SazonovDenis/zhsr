@@ -59,7 +59,7 @@
         :class="{ 'resp-board__row--on': wagonPicked.includes(w.number) }"
         @click="toggleWagon(w.number)"
       >
-        <WagonOption :number="w.number" :type="dictManager.getValue('WagonType', w.wagonType)" />
+        <WagonOption :number="w.number" :type="numbered(w.num, dictManager.getValue('WagonType', w.wagonType))" />
       </button>
     </div>
     <template #buttons>
@@ -110,14 +110,14 @@ import PickSheet from './PickSheet.vue'
  * сотрудники депо станции station, бригада рейса trip и бригады рейсов поезда вагонов. v-model — ответственные по
  * номеру вагона; вагона нет или пусто — ответственный не назначен.
  *
- * @prop wagons  вагоны, за которые выбирают: id, номер и тип
+ * @prop wagons  вагоны, за которые выбирают: id, номер, тип и номер в поезде (num; null — неизвестен)
  * @prop station станция, сотрудники депо которой могут быть ответственными
  * @prop trip    рейс: его бригада может быть ответственной
  * @prop fill    список занимает оставшуюся высоту страницы (PwaPage с fill) и прокручивается; иначе — по содержимому
  */
 const props = withDefaults(
   defineProps<{
-    wagons: { wagon: number; number: string; wagonType: number }[]
+    wagons: { wagon: number; number: string; wagonType: number; num: number | null }[]
     station: number | null
     trip?: number | null
     fill?: boolean
@@ -176,13 +176,16 @@ const persons = computed(() => {
   return candidates.value.filter((c) => (staff ? c.depotStaff && c.crewDutyType === null : c.crewDutyType !== null))
 })
 
+/** Текст с номером вагона в поезде впереди: «3. 54956». */
+const numbered = (num: number | null, text: string) => (num === null ? text : `${num}. ${text}`)
+
 const rows = computed<{ id: string; title: string; sub: string; duty: string }[]>(() => {
   if (mode.value === 'wagons') {
     return props.wagons.map((w) => {
       const usrs = usrsOf(w.number)
       return {
         id: w.number,
-        title: w.number,
+        title: numbered(w.num, w.number),
         sub: usrs.length > 0 ? usrs.map(nameOf).join(', ') : t('не назначен'),
         duty: '',
       }

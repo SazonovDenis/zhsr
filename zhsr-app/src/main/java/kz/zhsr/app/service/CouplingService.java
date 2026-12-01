@@ -35,10 +35,12 @@ public class CouplingService {
      * @param wagons         id вагонов
      * @param time           фактическое время, ISO с часовым поясом; null - сейчас
      * @param seq            прицепка: позиция первого вагона в поезде, с 1; null - в конец
+     * @param nums           прицепка: номера вагонов в поезде, по одному на вагон; null (весь список или номер) -
+     *                       номер по порядку
      * @param responsibleUsrs ответственные за вагоны; пусто - не назначены
      */
     public record CouplingBody(int changeType, long routeStation, String comment, List<Long> wagons,
-                               OffsetDateTime time, Integer seq, List<Long> responsibleUsrs) {
+                               OffsetDateTime time, Integer seq, List<Integer> nums, List<Long> responsibleUsrs) {
     }
 
     private final Db db;
@@ -69,6 +71,7 @@ public class CouplingService {
                         c.setWagon(w.getWagon());
                         c.setNumber(w.getNumber());
                         c.setSeq(w.getSeq());
+                        c.setNum(w.getNum());
                         c.setWagonType(w.getWagonType());
                         c.setLocationType(w.getLocationType());
                         c.setPlace(w.getPlace());
@@ -107,7 +110,7 @@ public class CouplingService {
         if (train == null) {
             throw ApiException.conflict("Поезд рейса не назначен");
         }
-        TrainService.ChangeBody change = new TrainService.ChangeBody(body.wagons(), true, body.time(), null,
+        TrainService.ChangeBody change = new TrainService.ChangeBody(body.wagons(), body.nums(), true, body.time(), null,
                 body.routeStation(), body.seq(), body.comment(), body.responsibleUsrs());
         if (body.changeType() == TrainWagonChangeType.ATTACH) {
             trainService.attach(train, change);

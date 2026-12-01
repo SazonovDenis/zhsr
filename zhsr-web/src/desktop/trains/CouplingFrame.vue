@@ -11,7 +11,7 @@
         <!-- поля с отступом от краёв: прокручиваемая колонка не обрезает рамку поля в фокусе -->
         <div class="coupling-frame__fields q-px-xs"><slot name="fields" /></div>
         <div class="coupling-frame__list col column no-wrap"><slot /></div>
-        <div class="coupling-frame__right column no-wrap q-pl-md"><slot name="right" /></div>
+        <slot name="right" />
       </div>
       <WagonProblemList v-if="problems.length > 0" :rows="problems" class="q-mt-sm" />
       <ErrorBox v-if="shown" :error="shown" closable class="q-mt-sm" @close="dismiss" />
@@ -38,7 +38,7 @@ import DesktopFrame from '../frame/DesktopFrame.vue'
 
 /**
  * Оформление экранов «Прицепить вагоны» и «Отцепить вагоны», слева направо: поля столбиком (слот fields), список
- * вагонов (слот default), ответственные (слот right). Под всеми колонками — предупреждения, ошибка, пояснение и в
+ * вагонов (слот default), ответственные (слот right — CouplingResponsibles, он сам столбец). Под всеми колонками — предупреждения, ошибка, пояснение и в
  * правом нижнем углу кнопки «Отмена» и основного действия. Ошибку, как в диалогах,
  * убирают крестик и реальный ввод: набор текста и смена значения контролом (DIALOG_EDIT).
  *
@@ -105,27 +105,15 @@ function onOk() {
   min-height: 0;
 }
 
-.coupling-frame__right {
-  flex: none;
-  width: 22rem;
-  min-height: 0;
-  overflow-y: auto;
-  border-left: 0.0625rem solid $zs-border;
-}
-
 .coupling-frame__hint {
   color: $zs-text-muted;
   font-size: 0.8rem;
 }
 
-// на экране уже 1300px крайние колонки уже на 20%, как правая панель
+// на экране уже 1300px колонка полей уже на 20%, как правая панель
 @media (max-width: 1299px) {
   .coupling-frame__fields {
     width: 14.4rem;
-  }
-
-  .coupling-frame__right {
-    width: 17.6rem;
   }
 }
 </style>

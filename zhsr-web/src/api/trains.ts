@@ -4,7 +4,7 @@ import type { TripRef } from './wagons'
 
 /**
  * API поездов: список, создание и обозначение, журнал поезда и участие вагонов (план и факт), прицепка, отцепка и
- * смена порядка вагонов, отметка и отмена плана, удаление ошибочного факта, занятость вагонов.
+ * порядок и нумерация вагонов, отметка и отмена плана, удаление ошибочного факта, занятость вагонов.
  */
 
 /** Поезд в данных. */
@@ -14,36 +14,45 @@ export interface TrainRef {
   name: string
 }
 
-/** Позиция вагона в новом порядке — строка train_wagon_seq_item. */
-export interface TrainWagonSeqItem {
+/** Вагон порядка и нумерации — строка train_wagon_change_item. */
+export interface TrainWagonChangeItem {
   wagon: WagonRef
   /** позиция в поезде, с 1 */
   seq: number
+  /** номер вагона в поезде */
+  num: number
+  /** у факта и ожидающего плана: номер вагона до операции; null — вагона в составе не было */
+  prevNum: number | null
+  /** у ожидающего плана: номер, который вагон получит, если num занят; иначе null */
+  expectedNum: number | null
 }
 
-/**
- * Запись журнала поезда, план или факт: прицепка или отцепка вагона или смена порядка вагонов. Что за запись, говорит
- * code; запись определяют code и id; plan и fact — записи той же таблицы.
- */
+/** Запись журнала поезда, план или факт: прицепка или отцепка вагона или порядок и нумерация вагонов. */
 export interface TrainChange {
-  /** таблица записи — константы TrainJournalCode */
-  code: string
   id: number
   train: TrainRef
-  /** вагон прицепки или отцепки; у смены порядка null */
+  /** вагон прицепки или отцепки; у порядка и нумерации null */
   wagon: WagonRef | null
-  /** смена порядка: новый порядок вагонов по позициям; у прицепки и отцепки пусто */
-  trainWagonSeqItem: TrainWagonSeqItem[]
+  /** порядок и нумерация: все вагоны состава по позициям; у прицепки и отцепки пусто */
+  trainWagonChangeItem: TrainWagonChangeItem[]
   /** слой — константы TrainWagonKind */
   kind: number
   /** статус плана — константы TrainWagonPlanStatus; у факта null */
   planStatus: number | null
-  /** вид — константы TrainWagonChangeType; у смены порядка null */
-  changeType: number | null
+  /** вид — константы TrainWagonChangeType */
+  changeType: number
   /** время, ISO: у плана плановое, у факта фактическое */
   dt: string
-  /** позиция, на которую прицепляют вагон, с 1; у отцепки и смены порядка null */
+  /** позиция, на которую прицепляют вагон, с 1; иначе null */
   seq: number | null
+  /** номер, с которым прицепляют вагон; иначе null */
+  num: number | null
+  /** у ожидающего плана прицепки: номер, который вагон получит, если num занят; иначе null */
+  expectedNum: number | null
+  /** у порядка и нумерации (факт или ожидающий план): меняется порядок вагонов */
+  seqChanged: boolean
+  /** у порядка и нумерации (факт или ожидающий план): меняются номера вагонов */
+  numChanged: boolean
   /** станция — id справочника Station */
   station: number
   /** рейс прицепки или отцепки; null — вне рейса */
@@ -89,6 +98,8 @@ export interface TrainState {
   kind: number
   /** позиция в поезде, с 1 */
   seq: number
+  /** номер вагона в поезде */
+  num: number
   /** начало периода, ISO */
   dbeg: string
   /** конец периода, ISO; null — запись открыта */
@@ -128,6 +139,8 @@ export interface TrainWagon {
 export interface TrainRowWagon {
   id: number
   number: string
+  /** номер вагона в поезде */
+  num: number
   wagonType: number
   /** модель вагона — id справочника WagonModel; null — не задана */
   modelType: number | null
@@ -261,6 +274,8 @@ export interface TrainFilter {
 export interface TrainChangeBody {
   /** вагоны — id */
   wagons: number[]
+  /** прицепка, порядок и нумерация: номера вагонов в поезде, по одному на вагон; null — номер по порядку */
+  nums?: (number | null)[]
   fact: boolean
   time: string | null
   station: number | null
@@ -278,6 +293,8 @@ export interface TrainChangeBody {
  * (null — как у плана); responsibleUsrs — в рейсе в статусе «выполняется».
  */
 export interface MarkBody {
+  /** прицепка: номер вагона в поезде; нет или null — номер плана, а занят он — свободный */
+  num?: number | null
   time: string | null
   station: number | null
   seq: number | null
@@ -367,7 +384,7 @@ export type JournalAction = 'cancel' | 'restore' | 'undo'
 
 /** Что будет мешать планам вагона после действия над записью журнала. */
 export async function fetchJournalProblems(c: TrainJournalId, action: JournalAction): Promise<PlanProblem[]> {
-  const url = `/train-journal/${c.code}/${c.id}/wagon-problems`
+  const url = `${journalUrl(c)}/wagon-problems`
   return (await http.get<PlanProblem[]>(url, { params: { action } })).data
 }
 
@@ -411,17 +428,17 @@ export async function detachWagons(id: number, body: TrainChangeBody): Promise<T
 }
 
 /**
- * Сменить порядок вагонов фактом или планом: body.wagons — все вагоны поезда в новом порядке; seq и responsibleUsrs не
- * используются.
+ * Задать порядок и нумерацию вагонов фактом или планом: body.wagons — все вагоны поезда в новом порядке, body.nums — их
+ * номера; seq и responsibleUsrs не используются.
  */
 export async function seqWagons(id: number, body: TrainChangeBody): Promise<TrainCard> {
   return (await http.post<TrainCard>(`/trains/${id}/seq`, body)).data
 }
 
-/** Запись журнала поезда в адресе: код и id. */
-export type TrainJournalId = Pick<TrainChange, 'code' | 'id'>
+/** Запись журнала поезда в адресе: id. */
+export type TrainJournalId = Pick<TrainChange, 'id'>
 
-const journalUrl = (c: TrainJournalId) => `/train-journal/${c.code}/${c.id}`
+const journalUrl = (c: TrainJournalId) => `/train-journal/${c.id}`
 
 /** Отметить исполнение плана: факт по плану. */
 export async function markChange(c: TrainJournalId, body: MarkBody): Promise<TrainCard> {

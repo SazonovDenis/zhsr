@@ -1,7 +1,7 @@
 <template>
   <div class="row no-wrap items-start">
     <!-- порядковый номер — отдельно от блока вагона; у вагона вне состава место под номер пустое: блоки стоят ровно -->
-    <div v-if="row.seq !== undefined" class="cell-moment-wagon__seq text-center q-mr-sm">{{ row.seq }}</div>
+    <div v-if="row.num !== undefined" class="cell-moment-wagon__num text-center q-mr-sm">{{ row.num }}</div>
     <div>
       <div class="zs-mono text-weight-bold">{{ row.number }}</div>
       <div
@@ -25,16 +25,16 @@ import { dictManager } from '@/shared/dict/DictManager'
 import type { WagonMark } from '@/shared/trains/tripWagonMarks'
 
 /**
- * Вагон в составе поезда: порядковый номер (seq; у строки без seq его нет), рядом номер жирным, под ним пометки о выполненных прицепках и отцепках рейса, тип и модель. Пометок
+ * Вагон в составе поезда: номер в поезде (num; у строки без num его нет), рядом номер вагона жирным, под ним пометки о выполненных прицепках и отцепках рейса, тип и модель. Пометок
  * «по плану» нет: планы — в колонке «Запланировано на рейс».
  */
-defineProps<CellProps<TrainWagon & { marks?: WagonMark[]; seq?: number | null }>>()
+defineProps<CellProps<TrainWagon & { marks?: WagonMark[]; num?: number | null }>>()
 </script>
 
 <style scoped lang="scss">
-.cell-moment-wagon__seq {
+.cell-moment-wagon__num {
   flex: none;
-  width: 1.2rem;
+  width: 1.5rem;
 }
 
 .cell-moment-wagon__mark {

@@ -130,7 +130,7 @@ const items = computed(() => {
       {
         number: wagon.number,
         ghost,
-        type: member ? `${member.seq}. ${type}` : type,
+        type: member ? `${member.num}. ${type}` : type,
         // у вагона вне состава ответственные рейса не показываются
         place: ghost ? '' : usrs.length > 0 ? usrs.join(', ') : t('не назначен'),
         marks: past.value?.marks.get(id) ?? [],

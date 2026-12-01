@@ -2,19 +2,14 @@ import type { TrainCard, TrainChange, TrainState, TrainWagon } from '@/api/train
 import type { TripRef } from '@/api/wagons'
 import { TripStatus } from '@/shared/constants/systemDicts'
 import { t } from '@/boot/i18n'
-import {
-  TrainJournalCode,
-  TrainWagonChangeType,
-  TrainWagonKind,
-  TrainWagonPlanStatus,
-} from '@/shared/constants/TrainWagonChange'
+import { TrainWagonChangeType, TrainWagonKind, TrainWagonPlanStatus } from '@/shared/constants/TrainWagonChange'
 import { dictManager } from '@/shared/dict/DictManager'
 import { formatDateTime } from '@/shared/format'
+import { freeNum } from './wagonNums'
 
 /**
  * Журнал поезда и состав на момент (техника «журнал и состояние», doc/db-doc/journal-state-plan-fact.md) — общее для
- * экранов поезда, рейса и телефона. Журнал — записи train_wagon_change и train_wagon_seq: факты и ожидающие планы.
- * Состав — записи
+ * экранов поезда, рейса и телефона. Журнал — операции train_wagon_change: факты и ожидающие планы. Состав — записи
  * train_wagon: слой «факт» — история, слой «план» — ожидаемый состав. Справочник Station готовит страница.
  */
 
@@ -22,13 +17,13 @@ export const isFact = (c: TrainChange) => c.kind === TrainWagonKind.FACT
 export const isWaiting = (c: TrainChange) =>
   c.kind === TrainWagonKind.PLAN && c.planStatus === TrainWagonPlanStatus.WAITING
 export const isAttach = (c: TrainChange) => c.changeType === TrainWagonChangeType.ATTACH
-/** Запись смены порядка вагонов. */
-export const isSeq = (c: TrainChange) => c.code === TrainJournalCode.TRAIN_WAGON_SEQ
+/** Запись порядка и нумерации вагонов. */
+export const isSeq = (c: TrainChange) => c.changeType === TrainWagonChangeType.SEQ_NUM
 
-/** Ключ записи журнала на экране: id двух таблиц независимы. */
-export const changeKey = (c: Pick<TrainChange, 'code' | 'id'>) => `${c.code}:${c.id}`
+/** Ключ записи журнала на экране. */
+export const changeKey = (c: Pick<TrainChange, 'id'>) => String(c.id)
 
-/** Порядок записей одного времени: смена порядка — после прицепок и отцепок (как на сервере); затем по id. */
+/** Порядок записей одного времени: порядок и нумерация — после прицепок и отцепок (как на сервере); затем по id. */
 const sameTime = (a: TrainChange, b: TrainChange) => Number(isSeq(a)) - Number(isSeq(b)) || a.id - b.id
 
 /** Порядок записей журнала: по времени, в один момент — sameTime. */
@@ -37,11 +32,41 @@ export const byJournal = (a: TrainChange, b: TrainChange) =>
 
 /** Вагоны записи — id: вагон прицепки или отцепки, все вагоны нового порядка. */
 export const changeWagons = (c: TrainChange): number[] =>
-  c.wagon ? [c.wagon.id] : c.trainWagonSeqItem.map((x) => x.wagon.id)
+  c.wagon ? [c.wagon.id] : c.trainWagonChangeItem.map((x) => x.wagon.id)
 
 /** Номера вагонов записи через запятую: вагон прицепки или отцепки, вагоны нового порядка по позициям. */
 export const changeNumbers = (c: TrainChange): string =>
-  c.wagon ? c.wagon.number : c.trainWagonSeqItem.map((x) => x.wagon.number).join(', ')
+  c.wagon ? c.wagon.number : c.trainWagonChangeItem.map((x) => x.wagon.number).join(', ')
+
+/** Вагоны порядка и нумерации по позициям с номерами: «№1 — 12345, №12 — 67890». */
+export const seqNumText = (c: TrainChange): string =>
+  c.trainWagonChangeItem.map((x) => `№${x.num} — ${x.wagon.number}`).join(', ')
+
+/**
+ * Что делает порядок и нумерация, строками записи журнала: новый порядок номерами в поезде («Порядок: №1, №12, №3») —
+ * если меняется порядок, и каждый изменённый номер («54956: №3 → №12»); у других записей пусто.
+ */
+export function seqNumLines(c: TrainChange): string[] {
+  if (!isSeq(c)) return []
+  const order = c.seqChanged
+    ? [t('Порядок: {list}', { list: c.trainWagonChangeItem.map((x) => `№${x.num}`).join(', ') })]
+    : []
+  const nums = c.trainWagonChangeItem
+    .filter((x) => x.prevNum !== null && x.prevNum !== x.num)
+    .map((x) => `${x.wagon.number}: №${x.prevNum} → №${x.num}`)
+  return [...order, ...nums]
+}
+
+/** Пояснения плана: номера, которые заняты, и какие номера вагоны получат вместо них; нет — пусто. */
+export function numNotes(c: TrainChange): string[] {
+  const list =
+    c.wagon && c.num !== null && c.expectedNum !== null
+      ? [{ number: c.wagon.number, num: c.num, expected: c.expectedNum }]
+      : c.trainWagonChangeItem.flatMap((x) =>
+          x.expectedNum === null ? [] : [{ number: x.wagon.number, num: x.num, expected: x.expectedNum }],
+        )
+  return list.map((x) => t('номер {num} занят: вагон {number} получит номер {expected}', x))
+}
 
 /**
  * Переставить вагоны списка в порядке wanted (как TrainJournal.reorder на сервере): вагоны из wanted меняются местами
@@ -97,13 +122,13 @@ export function compositionBefore(card: TrainCard, c: TrainChange): MomentWagon[
   return compose(card, c, false)
 }
 
-/** Вагоны, у которых смена порядка c меняет позицию, — id. */
+/** Вагоны, у которых порядок и нумерация c меняют позицию или номер, — id. */
 export function movedBySeq(card: TrainCard, c: TrainChange): Set<number> {
-  const before = compose(card, c, false).map((m) => m.wagon.wagon)
+  const before = compose(card, c, false)
   return new Set(
     compose(card, c, true)
-      .map((m) => m.wagon.wagon)
-      .filter((wagon, i) => before[i] !== wagon),
+      .filter((m, i) => before[i]?.wagon.wagon !== m.wagon.wagon || before[i]?.state.num !== m.state.num)
+      .map((m) => m.wagon.wagon),
   )
 }
 
@@ -115,12 +140,23 @@ function compose(card: TrainCard, c: TrainChange, self: boolean): MomentWagon[] 
   const at = new Date(momentOf(c)).getTime()
   const journal = journalOf(card)
   const same = (fact ? journal.facts : journal.plans).filter((x) => new Date(momentOf(x)).getTime() === at)
-  let order = compositionAt(card, kind, new Date(at - 1).toISOString()).map((m) => m.wagon)
+  const start = compositionAt(card, kind, new Date(at - 1).toISOString())
+  let order = start.map((m) => m.wagon)
+  const nums = new Map(start.map((m) => [m.wagon.wagon, m.state.num]))
+  // вагоны, номер которых задали записи момента: порядок и нумерация, прицепка
+  const listed = new Set<number>()
+  const attached = new Set<number>()
   const wagons = new Map(card.trainWagons.map((w) => [w.wagon, w]))
   const key = changeKey(c)
   for (const x of same.slice(0, same.findIndex((y) => changeKey(y) === key) + (self ? 1 : 0))) {
     if (!x.wagon) {
       order = reorderBy(order, (w) => w.wagon, changeWagons(x))
+      for (const item of x.trainWagonChangeItem) {
+        if (order.some((w) => w.wagon === item.wagon.id)) {
+          nums.set(item.wagon.id, item.num)
+          listed.add(item.wagon.id)
+        }
+      }
       continue
     }
     const wagonId = x.wagon.id
@@ -129,12 +165,42 @@ function compose(card: TrainCard, c: TrainChange, self: boolean): MomentWagon[] 
       const wagon = wagons.get(wagonId)
       if (index >= 0 || !wagon) continue
       order.splice(Math.min(Math.max(x.seq ?? order.length + 1, 1), order.length + 1) - 1, 0, wagon)
+      nums.set(wagonId, x.num!)
+      attached.add(wagonId)
     } else if (index >= 0) {
       order.splice(index, 1)
     }
   }
+  resolveNums(
+    order.map((w) => w.wagon),
+    nums,
+    listed,
+    attached,
+  )
   const dbeg = new Date(at).toISOString()
-  return order.map((wagon, i) => ({ wagon, state: { id: 0, wagon: wagon.wagon, kind, seq: i + 1, dbeg, dend: null } }))
+  return order.map((wagon, i) => ({
+    wagon,
+    state: { id: 0, wagon: wagon.wagon, kind, seq: i + 1, num: nums.get(wagon.wagon)!, dbeg, dend: null },
+  }))
+}
+
+/**
+ * Убрать повторы номеров, как TrainJournal на сервере: номер сохраняют сначала вагоны порядка и нумерации (listed),
+ * затем остальные, затем прицепляемые (attached); прочие получают номер по порядку.
+ */
+function resolveNums(order: number[], nums: Map<number, number>, listed: Set<number>, attached: Set<number>) {
+  const rank = (w: number) => (listed.has(w) ? 0 : attached.has(w) ? 2 : 1)
+  const used = new Set<number>()
+  const repeated: number[] = []
+  for (const w of [...order].sort((a, b) => rank(a) - rank(b))) {
+    if (used.has(nums.get(w)!)) repeated.push(w)
+    else used.add(nums.get(w)!)
+  }
+  for (const w of repeated) {
+    const num = freeNum(used, order.indexOf(w) + 1)
+    nums.set(w, num)
+    used.add(num)
+  }
 }
 
 /**
@@ -163,9 +229,13 @@ export function currentComposition(card: TrainCard): MomentWagon[] {
 export const momentBadgeText = (plan: boolean, at: string) =>
   t(plan ? 'ожидаемый по плану на {time}' : 'по факту на {time}', { time: formatDateTime(at) })
 
-/** Вид события словами: «Прицепка», «Отцепка» или «Смена порядка». */
+/** Что меняют порядок и нумерация: «Смена порядка», «Смена нумерации» или «Смена порядка и нумерации» — ключ. */
+export const seqNumKey = (c: Pick<TrainChange, 'seqChanged' | 'numChanged'>) =>
+  c.seqChanged === c.numChanged ? 'Смена порядка и нумерации' : c.seqChanged ? 'Смена порядка' : 'Смена нумерации'
+
+/** Вид события словами: «Прицепка», «Отцепка» или что меняют порядок и нумерация. */
 export const changeKindText = (c: TrainChange) =>
-  isSeq(c) ? t('Смена порядка') : isAttach(c) ? t('Прицепка') : t('Отцепка')
+  isSeq(c) ? t(seqNumKey(c)) : isAttach(c) ? t('Прицепка') : t('Отцепка')
 
 /**
  * Отклонение факта от отработанного плана словами: «по плану 10:00, Караганда»; без плана или без отклонения — пусто.
@@ -237,7 +307,7 @@ export function journalOf(card: TrainCard): { facts: TrainChange[]; plans: Train
 
 /**
  * Более поздние факты того же вагона среди известных фактов facts — от последнего: пока они есть, факт c не удалить
- * (сначала удаляются они). Факты других вагонов и смены порядка не мешают; смене порядка не мешают никакие факты.
+ * (сначала удаляются они). Факты других вагонов, порядок и нумерация не мешают; порядку и нумерации не мешают никакие факты.
  * Факты вагона в других поездах проверяет сервер.
  */
 export function laterFactsOfWagon(facts: TrainChange[], c: TrainChange): TrainChange[] {
@@ -263,7 +333,7 @@ export interface ChangeAction {
 }
 
 /**
- * Действия с записью журнала — общие для экранов: у ожидающего плана «Редактировать» (если задан run.edit),
+ * Действия с записью журнала — общие для экранов: у ожидающего плана «Редактировать план» (если задан run.edit),
  * «Отметить выполнение» и «Отменить план», у факта «Редактировать» (основания) и «Удалить факт». Недоступное — с причиной (права на сервере: canMark, canCancel, canUndo; удалить факт нельзя, пока после него
  * есть факты того же вагона).
  *
@@ -276,15 +346,15 @@ export function changeActions(
     mark: (c: TrainChange) => void
     cancel: (c: TrainChange) => void
     undo: (c: TrainChange) => void
-    /** исправить запись; нет — пункта «Редактировать» нет */
+    /** исправить запись; нет — пункта правки нет */
     edit?: (c: TrainChange) => void
   },
 ): ChangeAction[] {
-  const editAction = (reason: string): ChangeAction[] =>
-    run.edit ? [{ label: 'Редактировать', reason: c.canEdit ? '' : t(reason), run: () => run.edit!(c) }] : []
+  const editAction = (label: string, reason: string): ChangeAction[] =>
+    run.edit ? [{ label, reason: c.canEdit ? '' : t(reason), run: () => run.edit!(c) }] : []
   if (isWaiting(c)) {
     return [
-      ...editAction('Исправляет план планировщик вагонов или ЛНП рейса'),
+      ...editAction('Редактировать план', 'Исправляет план планировщик вагонов или ЛНП рейса'),
       {
         label: 'Отметить выполнение',
         reason: c.canMark ? '' : t('Отмечает план планировщик вагонов, в рейсе — ЛНП рейса'),
@@ -304,7 +374,7 @@ export function changeActions(
         ? t('Сначала удалите более позднюю прицепку или отцепку этого вагона')
         : ''
     return [
-      ...editAction('Основания факта исправляет тот, кто может удалить факт'),
+      ...editAction('Редактировать', 'Основания факта исправляет тот, кто может удалить факт'),
       // факт, который отработал план, — отметка выполнения плана: её отменяют; факт без плана удаляют
       { label: c.plan !== null ? 'Отменить отметку о выполнении' : 'Удалить факт', reason, run: () => run.undo(c) },
     ]

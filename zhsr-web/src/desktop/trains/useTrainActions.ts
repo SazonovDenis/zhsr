@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import type { TrainCard, TrainChange, TrainWagon } from '@/api/trains'
 import { cancelChangePlan, editTrainChange, seqWagons } from '@/api/trains'
 import { openDialog } from '@/shared/components/dialog/openDialog'
+import { dictManager } from '@/shared/dict/DictManager'
 import { isSeq, isWaiting } from '@/shared/trains/trainJournal'
 import type { AttachChoice } from './attach'
 import { changeBody, loadStopGroups } from './attach'
@@ -15,7 +16,7 @@ import TrainWagonSeqDialog from './TrainWagonSeqDialog.vue'
 
 /**
  * Действия над составом поезда на экране поезда: прицепить,
- * отцепить вагоны (из меню вагона — с этим вагоном), сменить порядок вагонов, отметить план, отменить план, исправить запись журнала, удалить
+ * отцепить вагоны (из меню вагона — с этим вагоном), задать порядок и нумерацию вагонов, отметить план, отменить план, исправить запись журнала, удалить
  * ошибочный факт. Прицепка и отцепка — отдельные экраны (TrainCouplingPage), остальное — окна, они открываются здесь. Проверки и
  * права — на сервере.
  *
@@ -84,7 +85,7 @@ export function useTrainActions(o: {
       ...(plan || !factAllowed ? { plan: '1' } : {}),
     })
 
-  /** Сменить порядок вагонов: окно с составом, местом и временем. */
+  /** Порядок и нумерация вагонов: окно с составом, местом и временем. */
   async function seq() {
     let card: TrainCard
     let groups
@@ -107,6 +108,12 @@ export function useTrainActions(o: {
 
   /** Отметить исполнение плана. */
   async function mark(c: TrainChange) {
+    try {
+      await dictManager.prepareDicts('CrewDuty')
+    } catch (e) {
+      o.failed(e)
+      return
+    }
     const done = await openDialog<TrainCard>(MarkChangeDialog, { change: c, inProgress: o.inProgress(c) })
     if (done) await o.changed(done)
   }
@@ -126,6 +133,7 @@ export function useTrainActions(o: {
     try {
       card = await o.card()
       groups = isWaiting(c) ? await loadStopGroups(card) : []
+      await dictManager.prepareDicts('WagonType', 'CrewDuty')
     } catch (e) {
       o.failed(e)
       return

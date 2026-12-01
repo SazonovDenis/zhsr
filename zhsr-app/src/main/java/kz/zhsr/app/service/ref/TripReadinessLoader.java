@@ -17,6 +17,7 @@ import kz.zhsr.app.dto.train.WagonProblem;
 import kz.zhsr.app.dto.trip.TripCrew;
 import kz.zhsr.app.dto.trip.TripReadiness;
 import kz.zhsr.app.service.RouteService;
+import kz.zhsr.app.service.TrainJournalStore;
 import kz.zhsr.app.service.TripLayerSql;
 import kz.zhsr.app.service.TripNorm;
 import kz.zhsr.app.service.TripService;
@@ -53,8 +54,11 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
     private final Db db;
     private final RouteService routeService;
     private final WagonProblems wagonProblems;
+    private final TrainJournalStore journalStore;
 
-    TripReadinessLoader(Db db, RouteService routeService, WagonProblems wagonProblems) {
+    TripReadinessLoader(Db db, RouteService routeService, WagonProblems wagonProblems,
+                        TrainJournalStore journalStore) {
+        this.journalStore = journalStore;
         this.db = db;
         this.routeService = routeService;
         this.wagonProblems = wagonProblems;
@@ -308,7 +312,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                                                    Map<Long, List<DbRec>> riding, List<Long> trains)
             throws Exception {
         Map<Long, List<DbRec>> attaches = trains.isEmpty() ? Map.of() : UtDb.collectGroupBy_records(
-                db.loadList("train_wagon_change", Map.of("train", trains, "kind", TrainWagonKind.PLAN,
+                journalStore.wagonChanges(Map.of("train", trains, "kind", TrainWagonKind.PLAN,
                         "plan_status", TrainWagonPlanStatus.WAITING, "change_type", TrainWagonChangeType.ATTACH)),
                 "train");
         OffsetDateTime now = OffsetDateTime.now();
@@ -360,18 +364,13 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
         return trip.getLong("trip_status_type") == TripStatus.IN_PROGRESS;
     }
 
-    /** Последний Факт журнала поездов: до двух строк на поезд. Параметры trains, fact. */
+    /** Последний Факт журнала поездов. Параметры trains, fact. */
     private static String lastFacts() {
         return """
                 select train_wagon_change.train, max(train_wagon_change.dt) as dt
                 from train_wagon_change
                 where train_wagon_change.train = any(:trains) and train_wagon_change.kind = :fact
                 group by train_wagon_change.train
-                union all
-                select train_wagon_seq.train, max(train_wagon_seq.dt) as dt
-                from train_wagon_seq
-                where train_wagon_seq.train = any(:trains) and train_wagon_seq.kind = :fact
-                group by train_wagon_seq.train
                 """;
     }
 
@@ -435,40 +434,28 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                 """;
     }
 
-    /** Ожидающие планы поездов с номером вагона; у смены порядка - все её вагоны. Параметры trains, kind, waiting. */
+    /** Ожидающие планы поездов с номером вагона; у порядка и нумерации - все вагоны операции. Параметры trains, kind, waiting. */
     private static String waitingPlans() {
         return """
                 select train_wagon_change.train, train_wagon_change.trip, train_wagon_change.route_station,
                        train_wagon_change.dt, wagon.number
                 from train_wagon_change
-                join wagon on wagon.id = train_wagon_change.wagon
+                join train_wagon_change_item on train_wagon_change_item.train_wagon_change = train_wagon_change.id
+                join wagon on wagon.id = train_wagon_change_item.wagon
                 where train_wagon_change.train = any(:trains) and train_wagon_change.kind = :kind
                   and train_wagon_change.plan_status = :waiting
-                union all
-                select train_wagon_seq.train, train_wagon_seq.trip, train_wagon_seq.route_station,
-                       train_wagon_seq.dt, wagon.number
-                from train_wagon_seq
-                join train_wagon_seq_item on train_wagon_seq_item.train_wagon_seq = train_wagon_seq.id
-                join wagon on wagon.id = train_wagon_seq_item.wagon
-                where train_wagon_seq.train = any(:trains) and train_wagon_seq.kind = :kind
-                  and train_wagon_seq.plan_status = :waiting
                 order by dt, number
                 """;
     }
 
-    /** Факты журнала поездов с номером вагона и рейсом; у смены порядка - все её вагоны. Параметры trains, fact. */
+    /** Факты журнала поездов с номером вагона и рейсом; у порядка и нумерации - все вагоны операции. Параметры trains, fact. */
     private static String trainFacts() {
         return """
                 select train_wagon_change.train, train_wagon_change.trip, train_wagon_change.dt, wagon.number
                 from train_wagon_change
-                join wagon on wagon.id = train_wagon_change.wagon
+                join train_wagon_change_item on train_wagon_change_item.train_wagon_change = train_wagon_change.id
+                join wagon on wagon.id = train_wagon_change_item.wagon
                 where train_wagon_change.train = any(:trains) and train_wagon_change.kind = :fact
-                union all
-                select train_wagon_seq.train, train_wagon_seq.trip, train_wagon_seq.dt, wagon.number
-                from train_wagon_seq
-                join train_wagon_seq_item on train_wagon_seq_item.train_wagon_seq = train_wagon_seq.id
-                join wagon on wagon.id = train_wagon_seq_item.wagon
-                where train_wagon_seq.train = any(:trains) and train_wagon_seq.kind = :fact
                 order by dt, number
                 """;
     }

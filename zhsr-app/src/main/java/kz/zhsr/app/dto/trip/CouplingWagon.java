@@ -15,6 +15,8 @@ public class CouplingWagon {
     private String number;
     /** отцепка: позиция вагона в поезде; прицепка - null */
     private Integer seq;
+    /** отцепка: номер вагона в поезде; прицепка - null */
+    private Integer num;
     private long wagonType;
     private Long locationType;
     private Long place;

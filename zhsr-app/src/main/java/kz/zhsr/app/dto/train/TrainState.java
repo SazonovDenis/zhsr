@@ -18,6 +18,8 @@ public class TrainState {
     private int kind;
     /** позиция в поезде, с 1 */
     private int seq;
+    /** номер вагона в поезде */
+    private int num;
     private OffsetDateTime dbeg;
     /** null - запись открыта */
     private OffsetDateTime dend;

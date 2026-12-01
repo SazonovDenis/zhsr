@@ -41,6 +41,8 @@ export interface ChangeChoice {
 /** Выбор окна «Прицепить вагоны»: id вагонов и как прицепить. */
 export interface AttachChoice extends ChangeChoice {
   wagons: number[]
+  /** прицепка, порядок и нумерация: номера вагонов в поезде, по одному на вагон из wagons */
+  nums?: number[]
   /** ответственные, общие для всех вагонов: пусто — не назначены; у плана null — не выбраны */
   responsibleUsrs?: number[] | null
 }
@@ -48,10 +50,11 @@ export interface AttachChoice extends ChangeChoice {
 /** Тело запроса прицепки или отцепки из выбора окна. */
 export function changeBody(
   wagons: number[],
-  choice: ChangeChoice & { responsibleUsrs?: number[] | null },
+  choice: ChangeChoice & { nums?: number[]; responsibleUsrs?: number[] | null },
 ): TrainChangeBody {
   return {
     wagons,
+    ...(choice.nums ? { nums: choice.nums } : {}),
     fact: choice.fact,
     time: choice.time,
     station: choice.station,

@@ -22,8 +22,12 @@
         <span class="journal-item__what">
           <ChangeTitle :change="change" />
         </span>
+        <!-- порядок и нумерация: что меняется -->
+        <span v-for="line in changed" :key="line">{{ line }}</span>
         <!-- отклонение от плана — сразу под видом и вагоном -->
         <span v-if="deviation" class="journal-item__muted">{{ deviation }}</span>
+        <!-- у плана с занятым номером — пояснение -->
+        <span v-for="note in notes" :key="note" class="journal-item__overdue">{{ note }}</span>
         <span>{{ t('Станция: {station}', { station: dictManager.getValue('Station', change.station) }) }}</span>
         <!-- рейс — своей строкой под станцией: номер мягкой ссылкой (выбрать рейс) и дата; клик по ссылке не выбирает
              запись -->
@@ -59,11 +63,11 @@ import { dictManager } from '@/shared/dict/DictManager'
 import { formatDateTime } from '@/shared/format'
 import { nowMinute } from '@/shared/since'
 import ChangeTitle from '@/shared/trains/ChangeTitle.vue'
-import { deviationText, isWaiting } from '@/shared/trains/trainJournal'
+import { deviationText, isWaiting, numNotes, seqNumLines } from '@/shared/trains/trainJournal'
 import SoftLink from '@/shared/components/form/SoftLink.vue'
 
 /**
- * Запись журнала поезда: время, у просроченного плана «план просрочен», «Прицепка вагона 12345 на 3» или «Отцепка вагона 12345» (слово вида — зелёным или
+ * Запись журнала поезда: время, у просроченного плана «план просрочен», «Прицепка вагона 12345, №3» или «Отцепка вагона 12345» (слово вида — зелёным или
  * красным, остальное — обычным цветом), под ней отклонение от плана серым, затем где («Станция: Астана», в рейсе ниже
  * строкой — «Рейс: 655/656 от 22.12 12:45», номер — мягкой ссылкой, событие trip), основания серым. Без
  * записи (change null) — строка «Текущее состояние» с текущим временем, которое идёт само. hideTime — время то же, что
@@ -80,6 +84,8 @@ const emit = defineEmits<{ select: []; menu: [e: MouseEvent]; trip: [id: number]
 
 const plan = computed(() => !!props.change && isWaiting(props.change))
 const deviation = computed(() => (props.change ? deviationText(props.change) : ''))
+const changed = computed(() => (props.change ? seqNumLines(props.change) : []))
+const notes = computed(() => (props.change ? numNotes(props.change) : []))
 
 /** Время в колонке «Время» переносится: между датой и временем обычный пробел вместо неразрывного. */
 function wrap(text: string): string {

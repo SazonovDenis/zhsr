@@ -1,0 +1,229 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- train_wagon_change становится журналом операций формирования состава (doc/db-doc/journal-state-plan-fact.md):
+         операция - поезд, слой, время, место и кто внёс; что сделано с вагонами - строки train_wagon_change_item.
+         Прицепка и отцепка - операция с одной строкой; порядок и нумерация - строки на все вагоны состава.
+         change_type - константы TrainWagonChangeType (1 - прицепка, 2 - отцепка, 3 - порядок и нумерация); seq и num -
+         позиция и номер вагона в поезде, заданные операцией, у отцепки пусто -->
+    <changeSet id="11-train-wagon-change-item-train_wagon_change_item" author="zhsr">
+        <createTable tableName="train_wagon_change_item">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="train_wagon_change" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="wagon" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="change_type" type="integer">
+                <constraints nullable="false"/>
+            </column>
+            <column name="seq" type="integer"/>
+            <column name="num" type="integer"/>
+        </createTable>
+    </changeSet>
+
+    <!-- что факт изменил в журналах вагона - для удаления ошибочного факта, к составу поезда не относится: строка есть,
+         только если факт их изменил; wagon_location, wagon_status, wagon_responsible - записи, открытые фактом;
+         closed_wagon_responsible - запись факта ответственных, закрытая им: удаление факта открывает её снова -->
+    <changeSet id="11-train-wagon-change-item-train_wagon_change_effect" author="zhsr">
+        <createTable tableName="train_wagon_change_effect">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="train_wagon_change_item" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="wagon_location" type="bigint"/>
+            <column name="wagon_status" type="bigint"/>
+            <column name="wagon_responsible" type="bigint"/>
+            <column name="closed_wagon_responsible" type="bigint"/>
+        </createTable>
+    </changeSet>
+
+    <!-- номер вагона в поезде; у прежних записей равен позиции -->
+    <changeSet id="11-train-wagon-change-item-train_wagon-num" author="zhsr">
+        <addColumn tableName="train_wagon">
+            <column name="num" type="integer"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-train_wagon-num-data" author="zhsr">
+        <sql>update train_wagon set num = seq</sql>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-train_wagon-num-not-null" author="zhsr">
+        <addNotNullConstraint tableName="train_wagon" columnName="num" columnDataType="integer"/>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-ck_train_wagon_num" author="zhsr">
+        <sql>alter table train_wagon add constraint ck_train_wagon_num check (num &gt; 0)</sql>
+    </changeSet>
+
+    <!-- номер в составе в каждый момент - у одного вагона; проверяется в конце транзакции, как ex_train_wagon_seq -->
+    <changeSet id="11-train-wagon-change-item-ex_train_wagon_num" author="zhsr">
+        <sql>alter table train_wagon add constraint ex_train_wagon_num exclude using gist (train with =, kind with =, num with =, tstzrange(dbeg, dend) with &amp;&amp;) deferrable initially deferred</sql>
+    </changeSet>
+
+    <!-- прицепки и отцепки: id операции сохраняется - на него ссылается wagon_run; номер равен позиции -->
+    <changeSet id="11-train-wagon-change-item-train_wagon_change_item-data" author="zhsr">
+        <sql>insert into train_wagon_change_item (train_wagon_change, wagon, change_type, seq, num)
+            select id, wagon, change_type, seq, seq
+            from train_wagon_change
+            order by id</sql>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-train_wagon_change_effect-data" author="zhsr">
+        <sql>insert into train_wagon_change_effect (train_wagon_change_item, wagon_location, wagon_status,
+                                               wagon_responsible, closed_wagon_responsible)
+            select train_wagon_change_item.id, train_wagon_change.wagon_location, train_wagon_change.wagon_status,
+                   train_wagon_change.wagon_responsible, train_wagon_change.closed_wagon_responsible
+            from train_wagon_change
+            join train_wagon_change_item on train_wagon_change_item.train_wagon_change = train_wagon_change.id
+            where num_nonnulls(train_wagon_change.wagon_location, train_wagon_change.wagon_status,
+                               train_wagon_change.wagon_responsible,
+                               train_wagon_change.closed_wagon_responsible) > 0
+            order by train_wagon_change.id</sql>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-train_wagon_change-drop-constraints" author="zhsr">
+        <sql>alter table train_wagon_change drop constraint ck_train_wagon_change_change_type</sql>
+        <sql>alter table train_wagon_change drop constraint ck_train_wagon_change_kind</sql>
+        <sql>alter table train_wagon_change drop constraint fk_train_wagon_change_wagon</sql>
+        <sql>alter table train_wagon_change drop constraint fk_train_wagon_change_wagon_location</sql>
+        <sql>alter table train_wagon_change drop constraint uq_train_wagon_change_wagon_location</sql>
+        <sql>alter table train_wagon_change drop constraint fk_train_wagon_change_wagon_status</sql>
+        <sql>alter table train_wagon_change drop constraint uq_train_wagon_change_wagon_status</sql>
+        <sql>alter table train_wagon_change drop constraint fk_train_wagon_change_wagon_responsible</sql>
+        <sql>alter table train_wagon_change drop constraint uq_train_wagon_change_wagon_responsible</sql>
+        <sql>alter table train_wagon_change drop constraint fk_train_wagon_change_closed_wagon_responsible</sql>
+        <sql>drop index ix_train_wagon_change_wagon</sql>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-train_wagon_change-drop-columns" author="zhsr">
+        <dropColumn tableName="train_wagon_change" columnName="wagon"/>
+        <dropColumn tableName="train_wagon_change" columnName="change_type"/>
+        <dropColumn tableName="train_wagon_change" columnName="seq"/>
+        <dropColumn tableName="train_wagon_change" columnName="wagon_location"/>
+        <dropColumn tableName="train_wagon_change" columnName="wagon_status"/>
+        <dropColumn tableName="train_wagon_change" columnName="wagon_responsible"/>
+        <dropColumn tableName="train_wagon_change" columnName="closed_wagon_responsible"/>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-ck_train_wagon_change_kind" author="zhsr">
+        <sql>alter table train_wagon_change add constraint ck_train_wagon_change_kind check (kind in (1, 2) and (kind = 1) = (plan_status is not null) and (plan_status is null or plan_status in (1, 2, 3)) and (kind = 2 or plan is null))</sql>
+    </changeSet>
+
+    <!-- смены порядка: операции с новыми id; номер равен позиции -->
+    <changeSet id="11-train-wagon-change-item-train_wagon_seq-data" author="zhsr">
+        <sql>alter table train_wagon_change add column old_train_wagon_seq bigint</sql>
+        <sql>insert into train_wagon_change (train, kind, plan_status, dt, station, trip, route_station, usr, comment,
+                                             old_train_wagon_seq)
+            select train, kind, plan_status, dt, station, trip, route_station, usr, comment, id
+            from train_wagon_seq
+            order by id</sql>
+        <sql>update train_wagon_change set plan = plan_change.id
+            from train_wagon_seq, train_wagon_change plan_change
+            where train_wagon_change.old_train_wagon_seq = train_wagon_seq.id
+              and plan_change.old_train_wagon_seq = train_wagon_seq.plan</sql>
+        <sql>insert into train_wagon_change_item (train_wagon_change, wagon, change_type, seq, num)
+            select train_wagon_change.id, train_wagon_seq_item.wagon, 3, train_wagon_seq_item.seq,
+                   train_wagon_seq_item.seq
+            from train_wagon_seq_item
+            join train_wagon_change on train_wagon_change.old_train_wagon_seq = train_wagon_seq_item.train_wagon_seq
+            order by train_wagon_change.id, train_wagon_seq_item.seq</sql>
+        <sql>alter table train_wagon_change drop column old_train_wagon_seq</sql>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-drop-train_wagon_seq-train_wagon_num" author="zhsr">
+        <dropTable tableName="train_wagon_seq_item"/>
+        <dropTable tableName="train_wagon_seq"/>
+        <dropTable tableName="train_wagon_num_item"/>
+        <dropTable tableName="train_wagon_num"/>
+    </changeSet>
+
+    <!-- строки операции удаляются вместе с ней -->
+    <changeSet id="11-train-wagon-change-item-fk_train_wagon_change_item_train_wagon_change" author="zhsr">
+        <addForeignKeyConstraint baseTableName="train_wagon_change_item" baseColumnNames="train_wagon_change" constraintName="fk_train_wagon_change_item_train_wagon_change"
+                                 referencedTableName="train_wagon_change" referencedColumnNames="id" onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-fk_train_wagon_change_item_wagon" author="zhsr">
+        <addForeignKeyConstraint baseTableName="train_wagon_change_item" baseColumnNames="wagon" constraintName="fk_train_wagon_change_item_wagon"
+                                 referencedTableName="wagon" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-uq_train_wagon_change_item_train_wagon_change_wagon" author="zhsr">
+        <addUniqueConstraint tableName="train_wagon_change_item" columnNames="train_wagon_change, wagon" constraintName="uq_train_wagon_change_item_train_wagon_change_wagon"/>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-uq_train_wagon_change_item_train_wagon_change_seq" author="zhsr">
+        <addUniqueConstraint tableName="train_wagon_change_item" columnNames="train_wagon_change, seq" constraintName="uq_train_wagon_change_item_train_wagon_change_seq"/>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-uq_train_wagon_change_item_train_wagon_change_num" author="zhsr">
+        <addUniqueConstraint tableName="train_wagon_change_item" columnNames="train_wagon_change, num" constraintName="uq_train_wagon_change_item_train_wagon_change_num"/>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-ck_train_wagon_change_item_change_type" author="zhsr">
+        <sql>alter table train_wagon_change_item add constraint ck_train_wagon_change_item_change_type check (change_type in (1, 2, 3) and (change_type = 2) = (seq is null) and (change_type = 2) = (num is null) and (seq is null or seq &gt; 0) and (num is null or num &gt; 0))</sql>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-ix_train_wagon_change_item_wagon" author="zhsr">
+        <sql>create index ix_train_wagon_change_item_wagon on train_wagon_change_item (wagon)</sql>
+    </changeSet>
+
+    <!-- удаляется вместе со строкой операции -->
+    <changeSet id="11-train-wagon-change-item-fk_train_wagon_change_effect_train_wagon_change_item" author="zhsr">
+        <addForeignKeyConstraint baseTableName="train_wagon_change_effect" baseColumnNames="train_wagon_change_item" constraintName="fk_train_wagon_change_effect_train_wagon_change_item"
+                                 referencedTableName="train_wagon_change_item" referencedColumnNames="id" onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-fk_train_wagon_change_effect_wagon_location" author="zhsr">
+        <addForeignKeyConstraint baseTableName="train_wagon_change_effect" baseColumnNames="wagon_location" constraintName="fk_train_wagon_change_effect_wagon_location"
+                                 referencedTableName="wagon_location" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-fk_train_wagon_change_effect_wagon_status" author="zhsr">
+        <addForeignKeyConstraint baseTableName="train_wagon_change_effect" baseColumnNames="wagon_status" constraintName="fk_train_wagon_change_effect_wagon_status"
+                                 referencedTableName="wagon_status" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-fk_train_wagon_change_effect_wagon_responsible" author="zhsr">
+        <addForeignKeyConstraint baseTableName="train_wagon_change_effect" baseColumnNames="wagon_responsible" constraintName="fk_train_wagon_change_effect_wagon_responsible"
+                                 referencedTableName="wagon_responsible" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-fk_train_wagon_change_effect_closed_wagon_responsible" author="zhsr">
+        <addForeignKeyConstraint baseTableName="train_wagon_change_effect" baseColumnNames="closed_wagon_responsible" constraintName="fk_train_wagon_change_effect_closed_wagon_responsible"
+                                 referencedTableName="wagon_responsible" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-uq_train_wagon_change_effect_train_wagon_change_item" author="zhsr">
+        <addUniqueConstraint tableName="train_wagon_change_effect" columnNames="train_wagon_change_item" constraintName="uq_train_wagon_change_effect_train_wagon_change_item"/>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-uq_train_wagon_change_effect_wagon_location" author="zhsr">
+        <addUniqueConstraint tableName="train_wagon_change_effect" columnNames="wagon_location" constraintName="uq_train_wagon_change_effect_wagon_location"/>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-uq_train_wagon_change_effect_wagon_status" author="zhsr">
+        <addUniqueConstraint tableName="train_wagon_change_effect" columnNames="wagon_status" constraintName="uq_train_wagon_change_effect_wagon_status"/>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-uq_train_wagon_change_effect_wagon_responsible" author="zhsr">
+        <addUniqueConstraint tableName="train_wagon_change_effect" columnNames="wagon_responsible" constraintName="uq_train_wagon_change_effect_wagon_responsible"/>
+    </changeSet>
+
+    <changeSet id="11-train-wagon-change-item-ck_train_wagon_change_effect_refs" author="zhsr">
+        <sql>alter table train_wagon_change_effect add constraint ck_train_wagon_change_effect_refs check (num_nonnulls(wagon_location, wagon_status, wagon_responsible, closed_wagon_responsible) &gt; 0)</sql>
+    </changeSet>
+
+</databaseChangeLog>

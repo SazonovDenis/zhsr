@@ -91,8 +91,8 @@ import { wagonReadiness } from './wagonReadiness'
 /** Строка состава на момент: вагон поезда; расположение, состояние и ответственные — на момент состава. */
 interface MomentRow extends Omit<TrainWagon, 'wagonStatusType' | 'dbegStatus'> {
   key: number
-  /** позиция в составе; null — вагона в составе нет */
-  seq: number | null
+  /** номер вагона в поезде; null — вагона в составе нет */
+  num: number | null
   wagonStatusType: number | null
   dbegStatus: string | null
   /** момент состава, мс; null — сейчас */
@@ -207,7 +207,7 @@ const title = computed(() => {
     )
   if (atTrip.value) return t('Состав на момент отправления рейса {trip}', { trip: props.trip!.number })
   if (!c) return t('Состав сейчас')
-  if (isSeq(c)) return t('Состав после смены порядка вагонов')
+  if (isSeq(c)) return t('Состав после записи: {what}', { what: changeKindText(c).toLowerCase() })
   return t('Состав после записи: {what} {number}', { what: changeKindText(c).toLowerCase(), number: c.wagon!.number })
 })
 
@@ -315,7 +315,7 @@ async function loadState() {
 // поезд и рейс перечитаны — данные на момент могли измениться и без смены момента
 watch([stateKey, () => props.card, () => props.trip], loadState, { immediate: true })
 
-/** Планы после момента для колонки с вагонами, которых они касаются: у смены порядка — кто меняет позицию. */
+/** Планы после момента для колонки с вагонами, которых они касаются: у порядка и нумерации — кто меняет позицию или номер. */
 const plansWagons = computed(() => {
   const wagonsOf = (c: TrainChange) => (c.wagon ? new Set([c.wagon.id]) : movedBySeq(props.card, c))
   const trip = props.trip
@@ -354,7 +354,7 @@ const rows = computed<MomentRow[]>(() => {
         ...wagon,
         ...states.get(id),
         key: id,
-        seq: member?.state.seq ?? null,
+        num: member?.state.num ?? null,
         momentAt: moment.value ? Date.parse(moment.value) : null,
         ghost,
         marks: past.value?.marks.get(id) ?? [],
@@ -642,15 +642,13 @@ function planActionsOf(r: MomentRow): RowAction[] {
     const reason = t('У вагона нет ожидающего плана')
     return PLAN_ACTIONS.map((label) => ({ label, reason, run: () => {} }))
   }
-  const actions = changeActions(own, [], {
+  return changeActions(own, [], {
     mark: (c) => emit('mark', c),
     cancel: (c) => emit('cancel', c),
     // у ожидающего плана пункта «удалить факт» нет
     undo: () => {},
     edit: (c) => emit('edit', c),
   })
-  // в журнале пункт называется «Редактировать»
-  return actions.map((a) => (a.label === 'Редактировать' ? { ...a, label: EDIT_PLAN } : a))
 }
 
 /**
