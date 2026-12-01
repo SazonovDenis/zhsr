@@ -37,6 +37,11 @@ public class Visibility {
          */
         OWN_TRIP,
         /**
+         * Список рейсов - все рейсы, в бригаде которых сотрудник записан начальником поезда. Маршрут и вагоны - как у
+         * {@link #OWN_TRIP}: по текущему рейсу сотрудника.
+         */
+        OWN_LNP_TRIPS,
+        /**
          * Текущий рейс сотрудника, если за ним закреплён вагон в этом рейсе: рейс, его маршрут и все вагоны его
          * состава; рейса нет или вагон не закреплён - ничего. Свои вагоны выбирает фронт по данным сотрудника.
          */
@@ -59,7 +64,7 @@ public class Visibility {
             Map.entry(RoleType.RECEIVER, Scope.OWN_DEPOT),
             Map.entry(RoleType.EQUIPPER, Scope.OWN_DEPOT),
             Map.entry(RoleType.CLEANING, Scope.OWN_DEPOT),
-            Map.entry(RoleType.LNP, Scope.OWN_TRIP),
+            Map.entry(RoleType.LNP, Scope.OWN_LNP_TRIPS),
             Map.entry(RoleType.PEM, Scope.OWN_TRIP),
             Map.entry(RoleType.CONDUCTOR, Scope.OWN_WAGON)
     );
@@ -74,9 +79,10 @@ public class Visibility {
      * @param wagons       открыты эти вагоны; пусто - нет
      * @param trips        открытые рейсы сотрудника для списка рейсов: текущий и соседний (предыдущий или следующий),
      *                     если открыт текущий; пусто - нет
+     * @param lnp          в списке рейсов открыты все рейсы, где этот сотрудник (usr.id) - начальник поезда; null - нет
      */
     public record Access(boolean byDepot, Long depot, Long trip, boolean allTripWagons, List<Long> wagons,
-                         List<Long> trips) {
+                         List<Long> trips, Long lnp) {
         public Access {
             wagons = wagons == null ? List.of() : List.copyOf(wagons);
             trips = trips == null ? List.of() : List.copyOf(trips);
@@ -100,6 +106,7 @@ public class Visibility {
         boolean ownDepot = false;
         boolean ownTrip = false;
         boolean ownWagon = false;
+        boolean ownLnpTrips = false;
         for (CurrentUser.Role role : user.roles()) {
             Scope scope = BY_ROLE.get(role.id());
             if (scope == null) {
@@ -110,6 +117,7 @@ public class Visibility {
                 case OWN_DEPOT -> ownDepot = true;
                 case OWN_TRIP -> ownTrip = true;
                 case OWN_WAGON -> ownWagon = true;
+                case OWN_LNP_TRIPS -> ownLnpTrips = true;
             }
         }
 
@@ -119,18 +127,20 @@ public class Visibility {
         CurrentUser.Trip trip = user.trip();
         List<Long> wagons = ownWagon && trip != null ? trip.wagons() : List.of();
         // проводник без закреплённого вагона не видит и рейса
-        Long tripId = trip != null && (ownTrip || !wagons.isEmpty()) ? trip.id() : null;
+        boolean currentInList = trip != null && (ownTrip || !wagons.isEmpty());
+        Long tripId = currentInList || (ownLnpTrips && trip != null) ? trip.id() : null;
 
         // соседний рейс (предыдущий или следующий) виден так же, как текущий: его можно открыть на телефоне
         List<Long> trips = new ArrayList<>();
-        if (tripId != null) {
-            trips.add(tripId);
+        if (currentInList) {
+            trips.add(trip.id());
             if (user.otherTrip() != null) {
                 trips.add(user.otherTrip().id());
             }
         }
         // проводник видит весь состав своего рейса, как ЛНП
-        return new Access(byDepot, byDepot ? depot : null, tripId, tripId != null, wagons, trips);
+        return new Access(byDepot, byDepot ? depot : null, tripId, tripId != null, wagons, trips,
+                ownLnpTrips ? user.id() : null);
     }
 
 }

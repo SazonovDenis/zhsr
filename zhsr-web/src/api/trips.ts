@@ -54,6 +54,8 @@ export interface TripRow extends TripOption {
   arrivalMarkedDt: string | null
   /** готовность к отправлению — у рейса в статусе «План»; у остальных null */
   readiness: TripReadiness | null
+  /** пользователь записан начальником поезда в бригаде рейса */
+  myLnp: boolean
 }
 
 export interface TripFilter {

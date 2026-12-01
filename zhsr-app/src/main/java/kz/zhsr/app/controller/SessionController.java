@@ -6,11 +6,14 @@ import kz.zhsr.app.dto.user.ChangePasswordRequest;
 import kz.zhsr.app.dto.user.CurrentState;
 import kz.zhsr.app.dto.user.LoginRequest;
 import kz.zhsr.app.dto.user.UserInfo;
+import kz.zhsr.app.dto.user.UserTrip;
 import kz.zhsr.app.service.SessionService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * Сеанс сотрудника: только вызовы {@link SessionService}. Пути - как в zhsr-web (api/session.ts, api/state.ts).
@@ -49,6 +52,11 @@ public class SessionController {
     @GetMapping("/session/demo")
     public boolean demo() throws Exception {
         return sessionService.demo();
+    }
+
+    @GetMapping("/session/lnpTrips")
+    public List<UserTrip> lnpTrips() throws Exception {
+        return sessionService.lnpTrips();
     }
 
     @GetMapping("/session/state")

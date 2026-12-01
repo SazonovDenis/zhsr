@@ -32,7 +32,7 @@ public final class SqlWhere {
 
     /**
      * Условие видимости: строка видна, если выполнено хотя бы одно из условий; все null - не видно ничего.
-     * Параметры условий: visDepot, visTrip, visWagons - из access.
+     * Параметры условий: visDepot, visTrip, visTrips, visLnp, visWagons - из access.
      */
     public void visible(String byDepot, String byTrip, String byWagons, Visibility.Access access) {
         List<String> any = new ArrayList<>();
@@ -52,6 +52,9 @@ public final class SqlWhere {
         if (access.trip() != null) {
             params.put("visTrip", access.trip());
             params.put("visTrips", access.trips());
+        }
+        if (access.lnp() != null) {
+            params.put("visLnp", access.lnp());
         }
         if (!access.wagons().isEmpty()) {
             params.put("visWagons", access.wagons());

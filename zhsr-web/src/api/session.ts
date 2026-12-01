@@ -89,6 +89,14 @@ export async function fetchCurrentUser(): Promise<CurrentUser> {
   return (await http.get<CurrentUser>('/getUserInfo')).data
 }
 
+/**
+ * Рейсы начальника поезда для вкладки «Рейс»: выполняющийся, а если такого нет — последний выполненный; за ним все
+ * запланированные по плановому отправлению.
+ */
+export async function fetchLnpTrips(): Promise<UserTrip[]> {
+  return (await http.get<UserTrip[]>('/session/lnpTrips')).data
+}
+
 /** Пароль демо-пользователей: db-data/demo/03-usr.tsv; admin — db-data/demo/04-usr-admin.sql. */
 const DEMO_PASSWORD = 'qwerty-123456-QAZWSX-!@#$%^'
 

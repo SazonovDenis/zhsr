@@ -1,5 +1,6 @@
 package kz.zhsr.app.service;
 
+import kz.zhsr.app.constants.CrewDuty;
 import kz.zhsr.app.constants.LocationType;
 import kz.zhsr.app.constants.TrainWagonChangeType;
 import kz.zhsr.app.constants.TrainWagonKind;
@@ -228,9 +229,12 @@ final class ListSql {
         SqlWhere where = new SqlWhere();
         where.visible(
                 access.byDepot() ? (access.depot() == null ? "true" : routeViaDepot("trip.route")) : null,
-                access.trip() == null ? null : "trip.id = any(:visTrips)",
-                null,
+                access.trips().isEmpty() ? null : "trip.id = any(:visTrips)",
+                access.lnp() == null ? null : lnpTrip(),
                 access);
+        if (access.lnp() != null) {
+            where.param("visLnpDuty", CrewDuty.LNP);
+        }
         if (filter.id() != null) {
             where.add("trip.id = :id", "id", filter.id());
         }
@@ -274,6 +278,14 @@ final class ListSql {
                 from trip
                 join route on route.id = trip.route
                 """.formatted(RouteSql.DURATION), sort.orderBy(TRIP_SORT, "trip.planned_dt, trip.id"));
+    }
+
+    /** Рейс, в бригаде которого сотрудник visLnp записан начальником поезда. Параметры: visLnp, visLnpDuty. */
+    private static String lnpTrip() {
+        return """
+                exists (select 1 from trip_crew
+                        where trip_crew.trip = trip.id and trip_crew.usr = :visLnp
+                          and trip_crew.crew_duty_type = :visLnpDuty)""";
     }
 
     // --- маршруты

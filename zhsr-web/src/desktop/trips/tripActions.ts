@@ -6,7 +6,7 @@ import { cancelArrival, cancelDeparture } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import { openDialog } from '@/shared/components/dialog/openDialog'
 import type { RowAction } from '@/shared/components/table/rowMenu'
-import { CrewDuty, RoleType, TripStatus } from '@/shared/constants/systemDicts'
+import { RoleType, TripStatus } from '@/shared/constants/systemDicts'
 import { dictManager } from '@/shared/dict/DictManager'
 import { notifyError } from '@/shared/errors'
 import { currentUser, hasRole, loadCurrentUser } from '@/shared/user'
@@ -67,8 +67,7 @@ export function useTripActions(changed: () => void) {
     const u = currentUser.value
     const isAdmin = hasRole(u, RoleType.ADMIN)
     // отправление и прибытие отмечают начальник поезда этого рейса и администратор; проверки — на сервере
-    const isChief = u?.trip?.id === trip.id && u.trip.crewDutyType === CrewDuty.LNP
-    const canMark = isChief || isAdmin
+    const canMark = trip.myLnp || isAdmin
     // редактирует и отменяет рейс планировщик вагонов
     const isPlanner = isAdmin || hasRole(u, RoleType.WAGON_PLANNER)
     const fixDeparture = markEditable(trip.departureMarkedDt, now.value)

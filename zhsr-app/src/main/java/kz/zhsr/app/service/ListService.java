@@ -3,9 +3,11 @@ package kz.zhsr.app.service;
 import kz.kis.kiscore.model.DbRec;
 import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.Db;
+import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
 import kz.zhsr.app.constants.ActStatus;
 import kz.zhsr.app.constants.ActiveState;
+import kz.zhsr.app.constants.CrewDuty;
 import kz.zhsr.app.constants.TrainWagonKind;
 import kz.zhsr.app.constants.TripStatus;
 import kz.zhsr.app.dto.common.ListSort;
@@ -243,14 +245,17 @@ public class ListService {
      * Список маршрутов (GET /routes). По умолчанию - по номеру поезда.
      */
     public List<RouteRow> routes(RouteFilter filter, ListSort sort) throws Exception {
-        return routeRows(filter, sort, RouteRow.class);
+        return routeRows(filter, visibility.access(currentUserService.get(), filter.depot()), sort, RouteRow.class);
     }
 
     /**
-     * Маршруты как варианты выбора (GET /routes/options): фильтр и видимость - как у списка маршрутов.
+     * Маршруты как варианты выбора (GET /routes/options): фильтр - как у списка маршрутов; видимости по ролям нет:
+     * выбрать можно любой маршрут.
      */
     public List<RouteOption> routeOptions(RouteFilter filter, ListSort sort) throws Exception {
-        return routeRows(filter, sort, RouteOption.class);
+        currentUserService.get();
+        Visibility.Access all = new Visibility.Access(true, filter.depot(), null, false, null, null, null);
+        return routeRows(filter, all, sort, RouteOption.class);
     }
 
     // --- общее для списка и вариантов выбора
@@ -272,7 +277,7 @@ public class ListService {
         Visibility.Access access = visibility.access(currentUserService.get(), filter.depot());
         boolean search = pick && filter.number() != null && !filter.number().isBlank();
         if (search) {
-            access = new Visibility.Access(true, null, null, false, null, null);
+            access = new Visibility.Access(true, null, null, false, null, null, null);
         }
         SqlQuery q = ListSql.wagons(filter, access, sort, search ? WAGON_SEARCH_LIMIT : null);
         List<T> res = db.loadSql(q.sql(), q.params(), clazz);
@@ -285,7 +290,8 @@ public class ListService {
      * все маршруты.
      */
     private <T extends TripOption> List<T> tripRows(TripFilter filter, ListSort sort, Class<T> clazz) throws Exception {
-        Visibility.Access access = visibility.access(currentUserService.get(), filter.depot());
+        CurrentUser me = currentUserService.get();
+        Visibility.Access access = visibility.access(me, filter.depot());
         SqlQuery q = ListSql.trips(filter, access, sort);
         List<T> trips = db.loadSql(q.sql(), q.params(), clazz);
         if (trips.isEmpty()) {
@@ -293,7 +299,11 @@ public class ListService {
         }
         Set<Long> routes = trips.stream().map(TripOption::getRoute).collect(Collectors.toSet());
         Map<Long, List<DbRec>> stations = routeService.stations(routes);
+        Set<Long> lnpTrips = clazz == TripRow.class ? lnpTrips(me.id()) : Set.of();
         for (T trip : trips) {
+            if (trip instanceof TripRow row) {
+                row.setMyLnp(lnpTrips.contains(row.getId()));
+            }
             List<DbRec> points = stations.getOrDefault(trip.getRoute(), List.of());
             trip.setKm(RouteService.km(points));
             trip.setStops(RouteService.stops(points));
@@ -307,14 +317,19 @@ public class ListService {
         return trips;
     }
 
+    /** Рейсы, в бригаде которых сотрудник записан начальником поезда. */
+    private Set<Long> lnpTrips(long usr) throws Exception {
+        return db.loadList("trip_crew", Map.of("usr", usr, "crew_duty_type", CrewDuty.LNP)).stream()
+                .map(r -> r.getLong("trip"))
+                .collect(Collectors.toSet());
+    }
+
     /**
      * Маршруты по фильтру и видимости; у каждого - длина и остановки. Станции маршрутов - одним запросом на все
      * маршруты.
      */
-    private <T extends RouteOption> List<T> routeRows(RouteFilter filter, ListSort sort, Class<T> clazz)
-            throws Exception {
-        Visibility.Access access = visibility.access(currentUserService.get(), filter.depot());
-
+    private <T extends RouteOption> List<T> routeRows(RouteFilter filter, Visibility.Access access, ListSort sort,
+                                                      Class<T> clazz) throws Exception {
         List<Integer> states = filter.states() == null ? List.of() : filter.states();
         // выбраны оба состояния или ни одного - фильтра нет
         Boolean active = states.contains(ActiveState.ACTIVE) == states.contains(ActiveState.CLOSED) ? null

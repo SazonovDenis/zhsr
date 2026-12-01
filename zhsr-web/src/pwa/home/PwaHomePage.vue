@@ -1,194 +1,254 @@
 <template>
   <PwaPage :stale="stale">
-    <!-- текущий рейс пользователя или соседний (по ссылке) -->
-    <div v-if="trip" class="today__trip q-pa-md">
-      <!-- заголовок, статус -->
-      <div class="today__trip-head">
-        <div class="today__trip-name">{{ trip.trainNumber }} • {{ trip.name }}</div>
-        <div class="today__trip-badges"><DictBadge :id="trip.tripStatusType" dict="TripState" /></div>
+    <div v-if="trip" class="today__pages">
+      <!-- начальник поезда листает свои рейсы свайпом или плавающими кружками по краям -->
+      <div class="today__turns" :style="turnsStyle">
+        <q-btn
+          v-if="pageIndex > 0"
+          round
+          dense
+          unelevated
+          outline
+          color="primary"
+          icon="chevron_left"
+          class="today__turn today__turn--prev zs-soft-border"
+          :title="t('Предыдущий лист')"
+          @click="turnPage(-1)"
+        />
+        <q-btn
+          v-if="pageIndex >= 0 && pageIndex < pages.length - 1"
+          round
+          dense
+          unelevated
+          outline
+          color="primary"
+          icon="chevron_right"
+          class="today__turn today__turn--next zs-soft-border"
+          :title="t('Следующий лист')"
+          @click="turnPage(1)"
+        />
       </div>
-      <div class="today__tiles">
-        <div v-if="trip.crewDutyType === CrewDuty.CONDUCTOR && trip.wagons.length > 0" class="today__tile">
-          <span class="today__tile-key">{{ t('Мой вагон') }}</span>
-          <span class="today__tile-value zs-mono">{{ trip.wagons.join(', ') }}</span>
-        </div>
-        <div
-          v-else
-          role="button"
-          tabindex="0"
-          class="today__tile q-py-sm q-px-md"
-          :class="{ 'today__tile--action': canDepart || fixDeparture }"
-          @click="canDepart ? openMark(true) : fixDeparture && openFix(true)"
-        >
-          <span class="today__tile-key">{{ trip.departedDt ? t('Отправление') : t('Плановое отправление') }}</span>
-          <span class="today__tile-value">{{ formatDateTime(trip.departedDt ?? trip.plannedDt) }}</span>
-          <span v-if="trip.departedDt" class="today__tile-delay">{{ delayText(trip.plannedDt, trip.departedDt) }}</span>
-        </div>
-        <div
-          role="button"
-          tabindex="0"
-          class="today__tile q-py-sm q-px-md"
-          :class="{ 'today__tile--action': canArrive || fixArrival }"
-          @click="canArrive ? openMark(false) : fixArrival && openFix(false)"
-        >
-          <span class="today__tile-key">{{ trip.arrivedDt ? t('Прибытие') : t('Плановое прибытие') }}</span>
-          <span class="today__tile-value">{{ formatDateTime(trip.arrivedDt ?? trip.arrival) }}</span>
-          <span v-if="trip.arrivedDt" class="today__tile-delay">{{ delayText(trip.arrival, trip.arrivedDt) }}</span>
-        </div>
-      </div>
-      <!-- ошибка отметки отправления или прибытия — здесь, в карточке рейса, а не в окне даты -->
-      <ErrorBox
-        v-if="markError"
-        :error="markError"
-        closable
-        class="today__error q-py-sm q-px-md"
-        @close="markError = null"
-      />
-      <!-- плановые прицепки и отцепки рейса — под плитками, над ними разделитель; «Отцепка» / «Прицепка» — ниже, под
-           своим разделителем. Слева операция, справа кнопки; ожидающие, подтверждённые и отменённые (с кнопкой «Вернуть
-           план») — все строками; без прав и связи кнопок нет -->
-      <div v-if="planRows.length > 0" class="today__plans q-pt-md">
-        <div v-for="c in planRows" :key="changeKey(c)" class="today__plan q-py-xs">
-          <!-- три строки: операция и вагон; станция и время по плану; состояние — «не подтверждён», «просрочен»,
-               «выполнено 21.12 23:00», «отменено» -->
-          <div class="today__plan-text">
-            <span class="today__plan-what"><ChangeTitle :change="c" /></span>
-            <span class="today__plan-where">{{ planWhere(c) }}</span>
-            <span v-if="statusText(c)" :class="statusClass(c)">{{ statusText(c) }}</span>
-          </div>
-          <div v-if="planButtons(c) && isOnline" class="today__plan-btns">
-            <!-- подтверждённый и выполненный: «Отменить» — удалить факт (план снова ожидает); после факта вагон ещё
-                 прицепляли или отцепляли — серая, нажатие объясняет, что сначала отменить -->
+      <q-tab-panels
+        v-if="trip"
+        :model-value="trip.id"
+        animated
+        :swipeable="pages.length > 1"
+        class="today__sheets"
+        @update:model-value="openPage"
+      >
+        <!-- содержимое есть только у открытого листа -->
+        <q-tab-panel v-for="page in pages" :key="page.id" :name="page.id" class="today__sheet q-pa-none">
+          <!-- рейс листа; не у начальника поезда — текущий рейс пользователя или соседний (по ссылке) -->
+          <div v-if="trip" class="today__trip q-pa-md">
+            <!-- заголовок, статус -->
+            <div class="today__trip-head">
+              <div class="today__trip-name">
+                {{ trip.trainNumber }} • {{ trip.name }}
+                <!-- по высоте названия кружки листания стоят между ним и плашкой состояния -->
+                <q-resize-observer @resize="(size: { height: number }) => (nameHeight = size.height)" />
+              </div>
+              <div class="today__trip-badges"><DictBadge :id="trip.tripStatusType" dict="TripState" /></div>
+            </div>
+            <div class="today__tiles">
+              <div v-if="trip.crewDutyType === CrewDuty.CONDUCTOR && trip.wagons.length > 0" class="today__tile">
+                <span class="today__tile-key">{{ t('Мой вагон') }}</span>
+                <span class="today__tile-value zs-mono">{{ trip.wagons.join(', ') }}</span>
+              </div>
+              <div
+                v-else
+                role="button"
+                tabindex="0"
+                class="today__tile today__tile--time q-py-sm q-px-md"
+                :class="{ 'today__tile--action': canDepart || fixDeparture }"
+                :style="trip.departedDt ? markedStyle : undefined"
+                @click="canDepart ? openMark(true) : fixDeparture && openFix(true)"
+              >
+                <span class="today__tile-key">{{
+                  trip.departedDt ? t('Отправление') : t('Плановое отправление')
+                }}</span>
+                <span class="today__tile-value">{{ formatDateTime(trip.departedDt ?? trip.plannedDt) }}</span>
+                <span v-if="trip.departedDt" class="today__tile-delay">{{
+                  delayText(trip.plannedDt, trip.departedDt)
+                }}</span>
+              </div>
+              <div
+                role="button"
+                tabindex="0"
+                class="today__tile today__tile--time q-py-sm q-px-md"
+                :class="{ 'today__tile--action': canArrive || fixArrival }"
+                :style="trip.arrivedDt ? markedStyle : undefined"
+                @click="canArrive ? openMark(false) : fixArrival && openFix(false)"
+              >
+                <span class="today__tile-key">{{ trip.arrivedDt ? t('Прибытие') : t('Плановое прибытие') }}</span>
+                <span class="today__tile-value">{{ formatDateTime(trip.arrivedDt ?? trip.arrival) }}</span>
+                <span v-if="trip.arrivedDt" class="today__tile-delay">{{
+                  delayText(trip.arrival, trip.arrivedDt)
+                }}</span>
+              </div>
+            </div>
+            <!-- ошибка отметки отправления или прибытия — здесь, в карточке рейса, а не в окне даты -->
+            <ErrorBox
+              v-if="markError"
+              :error="markError"
+              closable
+              class="today__error q-py-sm q-px-md"
+              @close="markError = null"
+            />
+            <!-- плановые прицепки и отцепки рейса — под плитками, над ними разделитель; «Отцепка» / «Прицепка» — ниже, под
+                   своим разделителем. Слева операция, справа кнопки; ожидающие, подтверждённые и отменённые (с кнопкой «Вернуть
+                   план») — все строками; без прав и связи кнопок нет -->
+            <div v-if="planRows.length > 0" class="today__plans q-pt-md">
+              <div v-for="c in planRows" :key="changeKey(c)" class="today__plan q-py-xs">
+                <!-- три строки: операция и вагон; станция и время по плану; состояние — «не подтверждён», «просрочен»,
+                       «выполнено 21.12 23:00», «отменено» -->
+                <div class="today__plan-text">
+                  <span class="today__plan-what"><ChangeTitle :change="c" /></span>
+                  <span class="today__plan-where">{{ planWhere(c) }}</span>
+                  <span v-if="statusText(c)" :class="statusClass(c)">{{ statusText(c) }}</span>
+                </div>
+                <div v-if="planButtons(c) && isOnline" class="today__plan-btns">
+                  <!-- подтверждённый и выполненный: «Отменить» — удалить факт (план снова ожидает); после факта вагон ещё
+                         прицепляли или отцепляли — серая, нажатие объясняет, что сначала отменить -->
+                  <q-btn
+                    v-if="isFactRow(c) || isDone(c)"
+                    unelevated
+                    outline
+                    no-caps
+                    :color="undoLast(c) ? 'primary' : 'grey-6'"
+                    class="zs-soft-border"
+                    :disable="markRunning"
+                    :label="t('Отменить')"
+                    @click="undoing = c"
+                  />
+                  <q-btn
+                    v-else-if="isCancelled(c)"
+                    unelevated
+                    outline
+                    no-caps
+                    color="primary"
+                    class="zs-soft-border"
+                    :disable="markRunning"
+                    :label="t('Вернуть план')"
+                    @click="restorePlan(c)"
+                  />
+                  <template v-else>
+                    <q-btn
+                      v-if="c.canMark"
+                      unelevated
+                      no-caps
+                      color="primary"
+                      :label="t('Подтвердить')"
+                      @click="router.push({ name: 'pwa-trip-mark', params: { id: trip.id, change: c.id } })"
+                    />
+                    <q-btn
+                      unelevated
+                      outline
+                      no-caps
+                      color="primary"
+                      class="zs-soft-border"
+                      :disable="markRunning"
+                      :label="t('Отменить план')"
+                      @click="cancelling = c"
+                    />
+                  </template>
+                </div>
+              </div>
+            </div>
+            <div v-if="canArrive" class="today__coupling q-pt-md">
+              <router-link :to="couplingLink(trip.id, 'detach')" class="today__coupling-link q-py-sm q-px-md">{{
+                t('Отцепка')
+              }}</router-link>
+              <router-link :to="couplingLink(trip.id, 'attach')" class="today__coupling-link q-py-sm q-px-md">{{
+                t('Прицепка')
+              }}</router-link>
+            </div>
+            <!-- отметку можно отменить, пока её можно исправить: 10 минут после неё -->
             <q-btn
-              v-if="isFactRow(c) || isDone(c)"
+              v-if="fixDeparture || fixArrival"
               unelevated
               outline
               no-caps
-              :color="undoLast(c) ? 'primary' : 'grey-6'"
-              class="zs-soft-border"
+              color="error"
+              class="bg-white text-weight-bold q-py-sm q-px-md"
               :disable="markRunning"
-              :label="t('Отменить')"
-              @click="undoing = c"
+              :label="fixDeparture ? t('Отменить отметку об отправлении') : t('Отменить отметку о прибытии')"
+              @click="cancelMark(fixDeparture)"
             />
-            <q-btn
-              v-else-if="isCancelled(c)"
-              unelevated
-              outline
-              no-caps
-              color="primary"
-              class="zs-soft-border"
-              :disable="markRunning"
-              :label="t('Вернуть план')"
-              @click="restorePlan(c)"
+            <SoftLink
+              v-if="switchTo"
+              :text="switchText"
+              class="today__switch"
+              @click="showOtherTrip = !showOtherTrip"
             />
-            <template v-else>
-              <q-btn
-                v-if="c.canMark"
-                unelevated
-                no-caps
-                color="primary"
-                :label="t('Подтвердить')"
-                @click="router.push({ name: 'pwa-trip-mark', params: { id: trip.id, change: c.id } })"
-              />
-              <q-btn
-                unelevated
-                outline
-                no-caps
-                color="primary"
-                class="zs-soft-border"
-                :disable="markRunning"
-                :label="t('Отменить план')"
-                @click="cancelling = c"
-              />
-            </template>
           </div>
-        </div>
-      </div>
-      <div v-if="canArrive" class="today__coupling q-pt-md">
-        <router-link :to="couplingLink(trip.id, 'detach')" class="today__coupling-link q-py-sm q-px-md">{{
-          t('Отцепка')
-        }}</router-link>
-        <router-link :to="couplingLink(trip.id, 'attach')" class="today__coupling-link q-py-sm q-px-md">{{
-          t('Прицепка')
-        }}</router-link>
-      </div>
-      <!-- отметку можно отменить, пока её можно исправить: 10 минут после неё -->
-      <q-btn
-        v-if="fixDeparture || fixArrival"
-        unelevated
-        outline
-        no-caps
-        color="error"
-        class="bg-white text-weight-bold q-py-sm q-px-md"
-        :disable="markRunning"
-        :label="fixDeparture ? t('Отменить отметку об отправлении') : t('Отменить отметку о прибытии')"
-        @click="cancelMark(fixDeparture)"
-      />
-      <SoftLink v-if="switchTo" :text="switchText" class="today__switch" @click="showOtherTrip = !showOtherTrip" />
-    </div>
 
-    <!-- начальник поезда распределяет проводников по вагонам; оформление — как у разделов заявок -->
-    <section v-if="trip?.crewDutyType === CrewDuty.LNP" class="today__crew">
-      <div class="today__crew-card q-pa-md">
-        <div v-if="norm" class="today__crew-attrs">
-          <!-- «Вагоны: 7, без ответственных 4» — вагоны поезда рейса, за которые никто из бригады не отвечает -->
-          <span>{{ t('Вагоны') }}</span>
-          <span
-            >{{ norm.wagons.length
-            }}<template v-if="noResponsible > 0"
-              >,
-              <span class="today__norm q-py-none q-px-sm">{{
-                t('без ответственных {n}', { n: noResponsible })
-              }}</span></template
-            ><SoftLink
-              text="Состав"
-              class="q-ml-sm"
-              @click="router.push({ name: 'pwa-trip-wagons', params: { id: trip.id } })"
-          /></span>
-          <span>{{ t('ЛНП') }}</span>
-          <span
-            ><UserName v-if="member(CrewDuty.LNP)" :user="member(CrewDuty.LNP)!.usr" /><template v-else>{{
-              t('не назначен')
-            }}</template></span
-          >
-          <span>{{ t('ПЭМ') }}</span>
-          <span
-            ><UserName v-if="member(CrewDuty.PEM)" :user="member(CrewDuty.PEM)!.usr" /><template v-else>{{
-              t('не назначен')
-            }}</template></span
-          >
-          <!-- «Проводники: 10, не назначено 2 проводника» — проводники рейса без вагона; строкой ниже ПЭМ -->
-          <span>{{ t('Проводники') }}</span>
-          <span
-            >{{ conductorCount
-            }}<template v-if="norm.pool.length > 0"
-              >,
-              <span class="today__norm q-py-none q-px-sm">{{
-                t('не назначено {n} проводников', norm.pool.length)
-              }}</span></template
-            ></span
-          >
-        </div>
-        <!-- ЛНП меняет ответственных за вагоны поезда (Ф-РЕЙ-08) — на своём экране, кнопками в карточке бригады;
-             рядом — план ответственных после рейса, пока рейс не прибыл; у прибывшего рейса первая кнопка правит
-             текущих ответственных после рейса — так она и называется -->
-        <div v-if="isChief && trip.tripStatusType !== TripStatus.CANCELLED" class="today__coupling q-pt-md">
-          <router-link
-            :to="{ name: 'pwa-trip-responsibles', params: { id: trip.id } }"
-            class="today__coupling-link q-py-sm q-px-md"
-            >{{
-              trip.tripStatusType === TripStatus.DONE ? t('Ответственные после рейса') : t('Ответственные на рейс')
-            }}</router-link
-          >
-          <router-link
-            v-if="trip.tripStatusType === TripStatus.PLANNED || trip.tripStatusType === TripStatus.IN_PROGRESS"
-            :to="{ name: 'pwa-trip-responsibles', params: { id: trip.id }, query: { after: '1' } }"
-            class="today__coupling-link q-py-sm q-px-md"
-            >{{ t('Ответственные после рейса') }}</router-link
-          >
-        </div>
-      </div>
-    </section>
+          <!-- начальник поезда распределяет проводников по вагонам; оформление — как у разделов заявок -->
+          <section v-if="trip?.crewDutyType === CrewDuty.LNP" class="today__crew">
+            <div class="today__crew-card q-pa-md">
+              <div v-if="norm" class="today__crew-attrs">
+                <!-- «Вагоны: 7, без ответственных 4» — вагоны поезда рейса, за которые никто из бригады не отвечает -->
+                <span>{{ t('Вагоны') }}</span>
+                <span
+                  >{{ norm.wagons.length
+                  }}<template v-if="noResponsible > 0"
+                    >,
+                    <span class="today__norm q-py-none q-px-sm">{{
+                      t('без ответственных {n}', { n: noResponsible })
+                    }}</span></template
+                  ><SoftLink
+                    text="Состав"
+                    class="q-ml-sm"
+                    @click="router.push({ name: 'pwa-trip-wagons', params: { id: trip.id } })"
+                /></span>
+                <span>{{ t('ЛНП') }}</span>
+                <span
+                  ><UserName v-if="member(CrewDuty.LNP)" :user="member(CrewDuty.LNP)!.usr" /><template v-else>{{
+                    t('не назначен')
+                  }}</template></span
+                >
+                <span>{{ t('ПЭМ') }}</span>
+                <span
+                  ><UserName v-if="member(CrewDuty.PEM)" :user="member(CrewDuty.PEM)!.usr" /><template v-else>{{
+                    t('не назначен')
+                  }}</template></span
+                >
+                <!-- «Проводники: 10, не назначено 2 проводника» — проводники рейса без вагона; строкой ниже ПЭМ -->
+                <span>{{ t('Проводники') }}</span>
+                <span
+                  >{{ conductorCount
+                  }}<template v-if="norm.pool.length > 0"
+                    >,
+                    <span class="today__norm q-py-none q-px-sm">{{
+                      t('не назначено {n} проводников', norm.pool.length)
+                    }}</span></template
+                  ></span
+                >
+              </div>
+              <!-- ЛНП меняет ответственных за вагоны поезда (Ф-РЕЙ-08) — на своём экране, кнопками в карточке бригады;
+                     рядом — план ответственных после рейса, пока рейс не прибыл; у прибывшего рейса первая кнопка правит
+                     текущих ответственных после рейса — так она и называется -->
+              <div v-if="isChief && trip.tripStatusType !== TripStatus.CANCELLED" class="today__coupling q-pt-md">
+                <router-link
+                  :to="{ name: 'pwa-trip-responsibles', params: { id: trip.id } }"
+                  class="today__coupling-link q-py-sm q-px-md"
+                  >{{
+                    trip.tripStatusType === TripStatus.DONE
+                      ? t('Ответственные после рейса')
+                      : t('Ответственные на рейс')
+                  }}</router-link
+                >
+                <router-link
+                  v-if="trip.tripStatusType === TripStatus.PLANNED || trip.tripStatusType === TripStatus.IN_PROGRESS"
+                  :to="{ name: 'pwa-trip-responsibles', params: { id: trip.id }, query: { after: '1' } }"
+                  class="today__coupling-link q-py-sm q-px-md"
+                  >{{ t('Ответственные после рейса') }}</router-link
+                >
+              </div>
+            </div>
+          </section>
+        </q-tab-panel>
+      </q-tab-panels>
+    </div>
 
     <!-- мастер депо: рейсы в пути через станцию депо -->
     <div v-for="tr in depotTrips" :key="tr.id" class="today__trip q-pa-md">
@@ -350,6 +410,8 @@ import { date, Notify } from 'quasar'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
+import { fetchLnpTrips } from '@/api/session'
+import type { UserTrip } from '@/api/session'
 import UserName from '@/shared/components/UserName.vue'
 import type { PlanProblem, TrainChange } from '@/api/trains'
 import { cancelChangePlan, fetchJournalProblems, restoreChangePlan, undoChange } from '@/api/trains'
@@ -389,10 +451,11 @@ import BottomSheet from '../components/BottomSheet.vue'
 import CalendarDialog from '../components/CalendarDialog.vue'
 import SoftLink from '@/shared/components/form/SoftLink.vue'
 import PwaPage from '../components/PwaPage.vue'
-import { showOtherTrip } from './homeState'
+import { lnpTripId, lnpTrips, showOtherTrip } from './homeState'
 
 /**
  * Главный экран мобильной части «Рейс»: текущий рейс пользователя — без заявок (они на вкладке «Заявки»):
+ * - у начальника поезда — листы: выполняющийся рейс (нет его — последний выполненный) и все запланированные;
  * - у начальника поезда в карточке рейса — плановые прицепки и отцепки, клики по отправлению и прибытию отмечают их,
  *   ниже — карточка бригады с ответственными и составом;
  * - мастер депо и администратор — рейсы в пути с переходом к отцепке и прицепке.
@@ -400,10 +463,49 @@ import { showOtherTrip } from './homeState'
  */
 
 const user = computed(() => currentUser.value)
-// показан текущий рейс или, по ссылке, соседний — предыдущий или следующий
-const trip = computed(() => (showOtherTrip.value && user.value?.otherTrip) || user.value?.trip || null)
-// рейс, на который переключает ссылка
-const switchTo = computed(() => (showOtherTrip.value ? user.value?.trip : user.value?.otherTrip) ?? null)
+const isLnp = computed(() => hasRole(user.value, RoleType.LNP))
+// листы: у начальника поезда — его рейсы, у остальных один — текущий или, по ссылке, соседний
+const pages = computed<UserTrip[]>(() => {
+  if (isLnp.value) return lnpTrips.value
+  const one = (showOtherTrip.value && user.value?.otherTrip) || user.value?.trip
+  return one ? [one] : []
+})
+// открытый лист: выбранный листанием, иначе текущий рейс пользователя, иначе первый
+const trip = computed(
+  () =>
+    pages.value.find((x) => x.id === lnpTripId.value) ??
+    pages.value.find((x) => x.id === user.value?.trip?.id) ??
+    pages.value[0] ??
+    null,
+)
+// шрифт плитки отмеченного отправления или прибытия — цветом шрифта плашки состояния рейса «выполнен»
+const markedStyle = computed(() => {
+  const done = dictManager.getRec('TripState', TripStatus.DONE)
+  return { color: done?.fg as string | undefined }
+})
+const pageIndex = computed(() => pages.value.findIndex((x) => x.id === trip.value?.id))
+
+// высота названия рейса открытого листа, пикселей. Кружки листания — вне листов (лист обрезает всё за своим краем):
+// их место — отступ панели, название и половина промежутка до плашки состояния
+const nameHeight = ref(0)
+const turnsStyle = computed(() => ({ top: `calc(${nameHeight.value}px + 1.2rem)` }))
+
+const openPage = (id: string | number) => (lnpTripId.value = Number(id))
+function turnPage(step: number) {
+  const page = pages.value[pageIndex.value + step]
+  if (page) openPage(page.id)
+}
+
+// повторное нажатие на вкладку «Рейс»: следующий лист, после последнего — первый
+function nextPage() {
+  const page = pages.value[(pageIndex.value + 1) % pages.value.length]
+  if (pages.value.length > 1 && page) openPage(page.id)
+}
+
+// рейс, на который переключает ссылка; у начальника поезда ссылки нет — он листает
+const switchTo = computed(() =>
+  isLnp.value ? null : ((showOtherTrip.value ? user.value?.trip : user.value?.otherTrip) ?? null),
+)
 const switchText = computed(() =>
   switchTo.value?.tripStatusType === TripStatus.DONE ? 'Показать предыдущий рейс' : 'Показать следующий рейс',
 )
@@ -764,6 +866,10 @@ async function load() {
   try {
     await busy.run(async () => {
       const [u] = await Promise.all([loadCurrentUser(), dictManager.prepareDicts('WagonType', 'Station')])
+      if (hasRole(u, RoleType.LNP)) {
+        const cached = await loadCached('lnp-trips', fetchLnpTrips)
+        lnpTrips.value = cached.data
+      }
       await loadCrew()
       if (hasRole(u, RoleType.MASTER) || hasRole(u, RoleType.ADMIN)) {
         const filter = { route: null, station: null, from: null, to: null, states: [TripStatus.IN_PROGRESS] }
@@ -781,20 +887,27 @@ async function loadCrew() {
   crew.value = null
   if (shown?.crewDutyType !== CrewDuty.LNP) return
   const cached = await loadCached(`crew:${shown.id}`, () => fetchTripCrew(shown.id))
+  // пока загружалось, открыли другой лист
+  if (trip.value?.id !== shown.id) return
   crew.value = cached.data
   // без связи — сохранённая на телефоне копия
   stale.value = cached.stale
 }
 
-// переключили рейс — формирование другого рейса
+// переключили рейс — формирование другого рейса; ошибка отметки относится к прежнему
 watch(
   () => trip.value?.id,
-  () => void loadCrew().catch((e: unknown) => (error.value = shownError(e))),
+  () => {
+    markError.value = null
+    void loadCrew().catch((e: unknown) => (error.value = shownError(e)))
+  },
 )
 
 const onRefresh = () => void load()
 bus.on('connection-restored', onRefresh)
+bus.on('pwa-trip-next', nextPage)
 onBeforeUnmount(() => {
+  bus.off('pwa-trip-next', nextPage)
   bus.off('connection-restored', onRefresh)
 })
 
@@ -803,6 +916,57 @@ void load()
 </script>
 
 <style scoped lang="scss">
+.today__pages {
+  position: relative;
+}
+
+// для наблюдения за высотой названия
+.today__trip-name {
+  position: relative;
+}
+
+// полоса кружков листания — от края до края экрана (на боковые отступы страницы q-px-sm шире листа): за краем
+// кружки обрезаются и не расширяют страницу
+.today__turns {
+  position: absolute;
+  right: -0.5rem;
+  left: -0.5rem;
+  z-index: 4;
+  height: 2.6rem;
+  overflow: hidden;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+// кружок задвинут за край экрана
+.today__turn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0.9;
+  pointer-events: auto;
+
+  &--prev {
+    left: -0.4rem;
+  }
+
+  &--next {
+    right: -0.2rem;
+  }
+}
+
+// листы без своих фона и отступов: оформление — у карточек внутри
+.today__sheets {
+  flex: none;
+  background: transparent;
+}
+
+.today__sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
 .today__trip {
   display: flex;
   flex-direction: column;
@@ -875,6 +1039,11 @@ void load()
 .today__tile-key {
   color: $zs-text-muted;
   font-size: 0.8rem;
+}
+
+// у плиток отправления и прибытия подпись — цветом времени
+.today__tile--time .today__tile-key {
+  color: inherit;
 }
 
 .today__tile-value {

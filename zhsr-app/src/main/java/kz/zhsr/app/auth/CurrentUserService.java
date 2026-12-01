@@ -4,6 +4,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import kz.kis.kiscore.model.DbRec;
 import kz.kis.kisdbtools.repository.Db;
+import kz.zhsr.app.constants.CrewDuty;
 import kz.zhsr.app.constants.TripStatus;
 import kz.zhsr.app.service.ApiException;
 import kz.zhsr.app.service.TripLayerSql;
@@ -174,6 +175,29 @@ public class CurrentUserService {
         return fromLast < toNext
                 ? new CurrentUser.Trip[]{trip(usrId, last), trip(usrId, next)}
                 : new CurrentUser.Trip[]{trip(usrId, next), trip(usrId, last)};
+    }
+
+    /**
+     * Рейсы начальника поезда для телефона: выполняющийся, а если такого нет - последний выполненный; за ним все
+     * запланированные по плановому отправлению. Читаются из БД при каждом вызове.
+     */
+    public List<CurrentUser.Trip> lnpTrips(long usrId) throws Exception {
+        List<DbRec> recs = new ArrayList<>(loadLnpTripRecs(usrId, TripStatus.IN_PROGRESS, "trip.planned_dt"));
+        if (recs.isEmpty()) {
+            loadLnpTripRecs(usrId, TripStatus.DONE, "trip.arrived_dt desc nulls last").stream()
+                    .findFirst().ifPresent(recs::add);
+        }
+        recs.addAll(loadLnpTripRecs(usrId, TripStatus.PLANNED, "trip.planned_dt"));
+        List<CurrentUser.Trip> res = new ArrayList<>();
+        for (DbRec rec : recs) {
+            res.add(trip(usrId, rec));
+        }
+        return res;
+    }
+
+    private List<DbRec> loadLnpTripRecs(long usrId, long status, String order) throws Exception {
+        return db.loadSql(CurrentUserSql.dutyTrips(order),
+                Map.of("usr", usrId, "status", status, "duty", CrewDuty.LNP));
     }
 
     private DbRec loadTripRec(long usrId, long status, String order) throws Exception {

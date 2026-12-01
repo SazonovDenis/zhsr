@@ -43,6 +43,9 @@ export type BusEvents = {
    */
   'pwa-logout': void
 
+  /** повторно нажата открытая вкладка «Рейс» телефона: вкладка открывает следующий лист рейса */
+  'pwa-trip-next': void
+
   /** справочник обновился целиком (id не задан) или обновилась одна его запись */
   'dict-refresh': { dictName: string; id?: string | number }
 }

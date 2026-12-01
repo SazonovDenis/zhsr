@@ -23,4 +23,6 @@ public class TripRow extends TripOption {
     private OffsetDateTime arrivalMarkedDt;
     /** готовность к отправлению - у рейса в статусе «План» и «Выполняется»; у остальных null - вычисляемое */
     private TripReadiness readiness;
+    /** вошедший сотрудник записан начальником поезда в бригаде рейса - вычисляемое */
+    private boolean myLnp;
 }

@@ -39,25 +39,39 @@ final class CurrentUserSql {
 
     /**
      * Рейс сотрудника из рейсов его бригады в статусе status, первый по order (выражение сортировки из кода, не от
-     * пользователя). Поля: id, train_number, name (маршрута), trip_status_type, crew_duty_type, departure
-     * (фактическое или плановое отправление), arrival (плановое прибытие: плановое отправление плюс время в пути
-     * маршрута по его станциям), planned_dt, departed_dt, arrived_dt, departure_marked_dt, arrival_marked_dt.
-     * Параметры: usr, status.
+     * пользователя). Поля - {@link #crewTrips}. Параметры: usr, status.
      */
     static String trip(String order) {
+        return crewTrips("true", order) + "limit 1\n";
+    }
+
+    /**
+     * Все рейсы в статусе status, где сотрудник в должности duty, по order. Поля - {@link #crewTrips}. Параметры: usr,
+     * status, duty.
+     */
+    static String dutyTrips(String order) {
+        return crewTrips("trip_crew.crew_duty_type = :duty", order);
+    }
+
+    /**
+     * Рейсы бригады сотрудника в статусе status с условием condition. Поля: id, train_number, name (маршрута),
+     * trip_status_type, crew_duty_type, departure (фактическое или плановое отправление), arrival (плановое прибытие:
+     * плановое отправление плюс время в пути маршрута по его станциям), planned_dt, departed_dt, arrived_dt,
+     * departure_marked_dt, arrival_marked_dt. Параметры: usr, status и параметры condition.
+     */
+    private static String crewTrips(String condition, String order) {
         return """
                 select trip.id, route.train_number, route.name, trip.trip_status_type, trip_crew.crew_duty_type,
                        coalesce(trip.departed_dt, trip.planned_dt) as departure,
-                       trip.planned_dt + make_interval(mins => %2$s) as arrival,
+                       trip.planned_dt + make_interval(mins => %3$s) as arrival,
                        trip.planned_dt, trip.departed_dt, trip.arrived_dt, trip.departure_marked_dt,
                        trip.arrival_marked_dt
                 from trip_crew
                 join trip on trip.id = trip_crew.trip
                 join route on route.id = trip.route
-                where trip_crew.usr = :usr and trip.trip_status_type = :status
-                order by %1$s, route.train_number
-                limit 1
-                """.formatted(order, RouteSql.DURATION);
+                where trip_crew.usr = :usr and trip.trip_status_type = :status and %1$s
+                order by %2$s, route.train_number
+                """.formatted(condition, order, RouteSql.DURATION);
     }
 
     /**

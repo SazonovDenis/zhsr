@@ -140,6 +140,15 @@ public class SessionService {
                 dictService.versions());
     }
 
+    /**
+     * Рейсы вошедшего начальника поезда для вкладки «Рейс» телефона ({@link CurrentUserService#lnpTrips}).
+     */
+    public List<UserTrip> lnpTrips() throws Exception {
+        return currentUserService.lnpTrips(currentUserService.get().id()).stream()
+                .map(SessionService::userTrip)
+                .toList();
+    }
+
     private static UserTrip userTrip(CurrentUser.Trip t) {
         return t == null ? null : new UserTrip(t.id(), t.train(), t.name(), t.state(), t.departure(), t.arrival(),
                 t.duty(), t.wagonNumbers(), t.plannedDt(), t.departedDt(), t.arrivedDt(), t.departureMarkedDt(),
