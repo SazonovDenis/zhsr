@@ -8,8 +8,10 @@ set -e
 cd "$(dirname "$0")/.."
 . install/remote.sh
 
-$SSH "sudo mkdir -p '$DEPLOY_DIR' && sudo chown \$(id -u):\$(id -g) '$DEPLOY_DIR'"
+remote_sudo "mkdir -p '$DEPLOY_DIR'"
+# id выполняется на сервере до sudo - это пользователь ssh, а не root
+remote_sudo "chown \$(id -u):\$(id -g) '$DEPLOY_DIR'"
 sync_base
-$SSH "cd '$DEPLOY_DIR' && sudo ./setup.sh"
+remote_sudo "'$DEPLOY_DIR/setup.sh'"
 
 echo "Готово"
