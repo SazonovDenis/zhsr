@@ -36,6 +36,17 @@
           ✕
         </button>
       </span>
+      <span v-if="filter.wagons?.length" class="list-wagon q-py-xs q-pl-sm q-pr-xs">
+        {{ t('Группа: вагонов {n}', { n: filter.wagons?.length }) }}
+        <button
+          type="button"
+          class="list-wagon__clear q-pa-none"
+          :title="t('Снять фильтр')"
+          @click="filter.wagons = []"
+        >
+          ✕
+        </button>
+      </span>
       <CbList
         v-model="templateChoice"
         single
@@ -110,7 +121,13 @@ useSearchFocus(searchField)
 const router = useRouter()
 const route = useRoute()
 const busy = provideBusy()
-const filter = reactive<CheckListFilter>({ template: null, wagon: null, query: '', ...wagonRequestsPeriod() })
+const filter = reactive<CheckListFilter>({
+  template: null,
+  wagon: null,
+  wagons: [],
+  query: '',
+  ...wagonRequestsPeriod(),
+})
 const rows = shallowRef<CheckListRow[]>([])
 // выбранная строка остаётся при возврате на страницу
 const selectedId = useKeptSelection(route.query.id ? Number(route.query.id) : null)
@@ -158,15 +175,21 @@ function applyRouteQuery() {
 }
 applyRouteQuery()
 
-/** Переход из диаграммы: номер вагона в поиске и период (?query=номер&from=дата&to=дата). */
+/** Переход из диаграммы: номер вагона в поиске (?query=номер) или группа вагонов (?wagons=id,id), период (&from=дата&to=дата). */
 function applySearchQuery() {
-  const { query, from, to } = route.query
-  if (typeof query !== 'string' || typeof from !== 'string' || typeof to !== 'string') return
-  Object.assign(filter, { query, from, to })
+  const { query, from, to, wagons } = route.query
+  if (typeof from !== 'string' || typeof to !== 'string') return
+  if (typeof wagons === 'string') {
+    // переход из диаграммы по группе вагонов: ?wagons=id,id&from=дата&to=дата
+    Object.assign(filter, { query: '', wagons: wagons.split(',').map(Number), from, to })
+  } else if (typeof query === 'string') {
+    Object.assign(filter, { query, wagons: [], from, to })
+  } else return
   void router.replace({ name: 'checks' })
 }
 applySearchQuery()
 watch(() => route.query.query, applySearchQuery)
+watch(() => route.query.wagons, applySearchQuery)
 watch(() => route.query.wagon, applyRouteQuery)
 watch(wagonFilter, (w) => (filter.wagon = w?.id ?? null), { immediate: true })
 

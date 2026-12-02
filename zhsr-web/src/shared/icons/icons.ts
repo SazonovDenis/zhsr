@@ -12,6 +12,9 @@ export type IconName =
   // логотипы: цвета свои, не currentColor
   | 'logo-dark'
   | 'wagons'
+  // залитые: вагон и вагон на рельсах с буферами (был в рейсе)
+  | 'wagons-fill'
+  | 'wagons-trip-fill'
   | 'trips'
   | 'requests'
   | 'acts'

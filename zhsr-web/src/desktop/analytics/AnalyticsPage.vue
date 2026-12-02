@@ -1,7 +1,6 @@
 <template>
   <DesktopFrame>
-    <template #header />
-    <AnalyticsGrid class="q-pb-md" @open="open" />
+    <AnalyticsGrid @open="open" />
   </DesktopFrame>
 </template>
 

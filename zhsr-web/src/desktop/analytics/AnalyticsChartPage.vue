@@ -7,7 +7,7 @@
       </div>
     </template>
 
-    <component :is="chart.component" v-if="chart" class="q-pb-md" detailed @find="find = $event" />
+    <component :is="chart.component" v-if="chart" detailed @find="find = $event" />
 
     <template v-if="chart" #right>
       <SidePanel :title="t('О диаграмме')" @close="aboutOpen = false">

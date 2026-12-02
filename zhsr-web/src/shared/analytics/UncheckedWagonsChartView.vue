@@ -29,33 +29,62 @@
         <span v-for="band in LEGEND" :key="band.id" class="unchecked__legend-item">
           <i class="unchecked__swatch" :class="'unchecked--b' + band.id" />{{ t(band.text) }}
         </span>
+        <span class="unchecked__legend-item"> <i class="unchecked__sample" />{{ t(RIDES_TEXT) }} </span>
         <span class="unchecked__legend-item">
-          <i class="unchecked__square unchecked__square--rides unchecked__square--key" />{{ t(RIDES_TEXT) }}
-        </span>
-        <span class="unchecked__legend-item">
-          <i class="unchecked__square unchecked__square--key" />{{ t(STANDS_TEXT) }}
+          <i class="unchecked__sample unchecked__sample--stands" />{{ t(STANDS_TEXT) }}
         </span>
       </div>
 
       <div class="unchecked__charts">
-        <section v-for="chart in charts" :key="chart.id">
-          <div v-if="detailed" class="unchecked__title q-mb-sm">{{ chart.name }}</div>
-          <div class="unchecked__lines">
-            <template v-for="line in chart.lines" :key="line.title">
-              <span class="unchecked__name">{{ t(line.title) }}</span>
-              <span class="unchecked__squares">
-                <component
-                  :is="linked ? RouterLink : 'i'"
-                  v-for="cell in line.cells"
-                  :key="cell.row.wagon.id"
-                  :to="linked ? listLocation(cell, line.route) : undefined"
-                  class="unchecked__square"
-                  :class="['unchecked--b' + cell.band, { 'unchecked__square--rides': cell.rides }]"
-                  :title="cellTitle(cell)"
-                  @click="keepClick"
-                />
-              </span>
-            </template>
+        <section v-for="chart in charts" :key="chart.id" :class="{ unchecked__all: detailed && chart.id === 0 }">
+          <div v-if="detailed" class="unchecked__title q-mb-sm">
+            {{ chart.name }}
+          </div>
+          <div class="unchecked__pies">
+            <figure v-for="line in chart.lines" :key="line.title" class="unchecked__pie q-ma-none">
+              <svg v-if="line.sectors.length" class="unchecked__svg" viewBox="-50 -50 100 100">
+                <a
+                  v-for="sector in line.sectors"
+                  :key="sector.key"
+                  :href="linked ? router.resolve(listLocation(sector, line.route)).href : undefined"
+                  :class="'unchecked--b' + sector.band"
+                  @click="open($event, sector, line.route)"
+                >
+                  <title>{{ sectorTitle(sector) }}</title>
+                  <path
+                    :d="sector.path"
+                    class="unchecked__sector"
+                    :class="{ 'unchecked__sector--stands': !sector.rides }"
+                  />
+                  <text
+                    v-if="sector.labeled"
+                    :x="sector.x"
+                    :y="sector.y"
+                    class="unchecked__count"
+                    font-size="7"
+                    :class="{ 'unchecked__count--stands': !sector.rides }"
+                  >
+                    {{ sector.ids.length }}
+                  </text>
+                </a>
+              </svg>
+              <figcaption class="unchecked__name q-mt-xs">{{ t(line.title) }}</figcaption>
+            </figure>
+            <div v-if="!detailed && minis.length" class="unchecked__minis">
+              <figure v-for="mini in minis" :key="mini.id" class="unchecked__mini q-ma-none" :title="mini.name">
+                <svg class="unchecked__svg" viewBox="-50 -50 100 100">
+                  <g v-for="sector in mini.sectors" :key="sector.key" :class="'unchecked--b' + sector.band">
+                    <title>{{ sectorTitle(sector) }}</title>
+                    <path
+                      :d="sector.path"
+                      class="unchecked__sector"
+                      :class="{ 'unchecked__sector--stands': !sector.rides }"
+                    />
+                  </g>
+                </svg>
+                <figcaption class="unchecked__mini-name">{{ mini.name }}</figcaption>
+              </figure>
+            </div>
           </div>
         </section>
       </div>
@@ -66,7 +95,7 @@
 <script setup lang="ts">
 import { date } from 'quasar'
 import { computed, ref, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import type { UncheckedWagonRow } from '@/api/analytics'
 import { fetchUncheckedWagons } from '@/api/analytics'
@@ -81,11 +110,12 @@ import ChartView from './ChartView.vue'
 import { useChart } from './useChart'
 
 /**
- * Диаграмма «Вагоны без проверки»: две линии фигур — по чек-листам вагона и по описям. Фигура — вагон,
- * цвет — сколько суток назад проверяли, круг — вагон был в рейсе за последние 14 суток, квадрат — не был. Внутри линии — от давно
- * не проверенных к недавно проверенным.
+ * Диаграмма «Вагоны без проверки»: две круговые диаграммы — по чек-листам вагона и по описям. Сектор — вагоны одной
+ * давности проверки (цвет), угол пропорционален числу вагонов. В секторе вагоны в рейсе за последние 14 суток — внутри,
+ * с основной заливкой, вагоны без рейса — снаружи, с бледной заливкой; размеры частей пропорциональны, но самая малая
+ * не вырождается в точку. Внутри частей — число вагонов. Секторы идут от давно не проверенных к недавно проверенным.
  *
- * На десктопе в обоих видах клик по фигуре открывает список чек-листов или описей вагона за год.
+ * На десктопе в обоих видах клик по сектору открывает список чек-листов или описей вагонов сектора за год.
  *
  * detailed = false — ячейка дашборда: две линии по всем депо. detailed = true — окно раскрытой диаграммы:
  * дата, на которую показано состояние, отбор по рейсам, легенда, диаграмма по всем депо и на каждое депо. Закономерность с цифрами — по всем депо — уходит владельцу
@@ -171,12 +201,19 @@ const at = ref(new Date())
 // момент последнего запроса: at сменится вместе с данными — до ответа показана прежняя диаграмма
 let requestedAt = at.value
 
-/** Фигуры — ссылки на списки десктопа, и в миниатюре, и в раскрытой диаграмме; на телефоне таких списков нет. */
+/** Секторы — ссылки на списки десктопа, и в миниатюре, и в раскрытой диаграмме; на телефоне таких списков нет. */
 const linked = computed(() => !isMobile.value)
 
-/** Миниатюра: клик по фигуре-ссылке не доходит до ячейки дашборда, которая открыла бы раскрытую диаграмму. */
-function keepClick(event: MouseEvent) {
-  if (linked.value) event.stopPropagation()
+/**
+ * Клик по сектору открывает список группы. В миниатюре он не доходит до ячейки дашборда, которая открыла бы раскрытую
+ * диаграмму; клик с Ctrl, Shift или средней кнопкой оставлен браузеру (новая вкладка).
+ */
+function open(event: MouseEvent, sector: Sector, name: string) {
+  if (!linked.value) return
+  event.stopPropagation()
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return
+  event.preventDefault()
+  void router.push(listLocation(sector, name))
 }
 
 const route = useRoute()
@@ -226,16 +263,12 @@ function setDay(day: string | null) {
   void load()
 }
 
-function dateText(d: Date): string {
-  return date.formatDate(d, 'DD.MM.YYYY')
-}
-
-/** Переход в список чек-листов или описей: вагон и год до показанной даты. */
-function listLocation(cell: Cell, name: string) {
+/** Переход в список чек-листов или описей: вагоны сектора и год до показанной даты. */
+function listLocation(sector: Sector, name: string) {
   return {
     name,
     query: {
-      query: cell.row.wagon.number,
+      wagons: sector.ids.join(','),
       from: date.formatDate(date.subtractFromDate(at.value, { years: 1 }), 'YYYY-MM-DD'),
       to: date.formatDate(at.value, 'YYYY-MM-DD'),
     },
@@ -269,7 +302,103 @@ function toLines(rows: UncheckedWagonRow[]) {
       .map((r) => toCell(r, r[kind.field]))
       .filter(ridesMatch)
       .sort((a, b) => (a.days === b.days ? 0 : (b.days ?? Infinity) - (a.days ?? Infinity))),
-  }))
+  })).map((line) => ({ ...line, ...toPie(line.cells) }))
+}
+
+/** Радиус круга в единицах viewBox (−50…50). */
+const RADIUS = 47
+/** Число — на этой доле радиуса от центра у сектора без кольца. */
+const LABEL_AT = 0.62
+/** Число помещается, если часть сектора не уже и не тоньше этого (единицы viewBox). */
+const LABEL_MIN_SIZE = 6
+/** Минимальные доли радиуса: внутренняя часть (в рейсе) и кольцо (без рейса) не сливаются в точку и в линию. */
+const MIN_INNER = 0.2
+const MIN_RING = 0.1
+
+/** Часть сектора — то, на что можно нажать: вагоны одной давности, в рейсе (внутри) или без рейса (снаружи). */
+interface Sector {
+  key: string
+  band: number
+  rides: boolean
+  /** вагоны части */
+  ids: number[]
+  path: string
+  x: number
+  y: number
+  labeled: boolean
+}
+
+function point(turn: number, radius: number): [number, number] {
+  const angle = turn * 2 * Math.PI - Math.PI / 2
+  return [radius * Math.cos(angle), radius * Math.sin(angle)]
+}
+
+function circlePath(radius: number): string {
+  return `M0 ${-radius}A${radius} ${radius} 0 1 1 0 ${radius}A${radius} ${radius} 0 1 1 0 ${-radius}Z`
+}
+
+/** Кольцевой сектор от доли круга start шириной share, между радиусами inner и outer; inner = 0 — обычный сектор. */
+function ringPath(start: number, share: number, inner: number, outer: number): string {
+  if (share >= FULL) return circlePath(outer) + (inner > 0 ? circlePath(inner) : '')
+  const large = share > 0.5 ? 1 : 0
+  const [x0, y0] = point(start, outer)
+  const [x1, y1] = point(start + share, outer)
+  if (inner === 0) return `M0 0L${x0} ${y0}A${outer} ${outer} 0 ${large} 1 ${x1} ${y1}Z`
+  const [x2, y2] = point(start + share, inner)
+  const [x3, y3] = point(start, inner)
+  return `M${x0} ${y0}A${outer} ${outer} 0 ${large} 1 ${x1} ${y1}L${x2} ${y2}A${inner} ${inner} 0 ${large} 0 ${x3} ${y3}Z`
+}
+
+/** Доля, с которой сектор считается целым кругом. */
+const FULL = 0.9999
+
+function toSector(
+  band: number,
+  rides: boolean,
+  ids: number[],
+  start: number,
+  share: number,
+  inner: number,
+  outer: number,
+) {
+  const middle = inner === 0 ? outer * LABEL_AT : (inner + outer) / 2
+  const [x, y] = share >= FULL && inner === 0 ? [0, 0] : point(start + share / 2, middle)
+  return {
+    key: `${band}-${rides}`,
+    band,
+    rides,
+    ids,
+    path: ringPath(start, share, inner, outer),
+    x,
+    y,
+    labeled: outer - inner >= LABEL_MIN_SIZE && share * 2 * Math.PI * middle >= LABEL_MIN_SIZE,
+  }
+}
+
+/**
+ * Круг: сектор на каждую давность проверки (от худшей к лучшей), угол пропорционален числу вагонов. Внутри сектора:
+ * вагоны в рейсе — от центра, основная заливка; вагоны без рейса — снаружи, бледная заливка. Площадь частей
+ * пропорциональна числу вагонов, но внутренняя часть не меньше MIN_INNER радиуса, кольцо — не тоньше MIN_RING.
+ */
+function toPie(cells: Cell[]): { sectors: Sector[] } {
+  const sectors: Sector[] = []
+  let start = 0
+  for (const band of [...BANDS].reverse()) {
+    const inBand = cells.filter((c) => c.band === band.id)
+    if (!inBand.length) continue
+    const share = inBand.length / cells.length
+    const rides = inBand.filter((c) => c.rides).map((c) => c.row.wagon.id)
+    const stands = inBand.filter((c) => !c.rides).map((c) => c.row.wagon.id)
+    const part = rides.length / inBand.length
+    let inner = RADIUS * Math.sqrt(part)
+    if (rides.length === 0) inner = 0
+    else if (stands.length === 0) inner = RADIUS
+    else inner = Math.min(Math.max(inner, RADIUS * MIN_INNER), RADIUS * (1 - MIN_RING))
+    if (rides.length) sectors.push(toSector(band.id, true, rides, start, share, 0, inner))
+    if (stands.length) sectors.push(toSector(band.id, false, stands, start, share, inner, RADIUS))
+    start += share
+  }
+  return { sectors }
 }
 
 /** Отбор по рейсам; хранится в адресе (?rides=), чтобы возврат из списка показал тот же отбор. */
@@ -287,6 +416,38 @@ function staleShare(lines: ReturnType<typeof toLines>): number {
   const cells = lines.flatMap((l) => l.cells)
   return cells.filter((c) => c.stale).length / cells.length
 }
+
+/** Сколько малых кругов по депо в ячейке дашборда. */
+const MINIS = 6
+
+function laterOf(a: string | null, b: string | null): string | null {
+  if (a === null || b === null) return a ?? b
+  return new Date(a) > new Date(b) ? a : b
+}
+
+/**
+ * Малые круги ячейки дашборда: депо с наибольшей долей вагонов без проверки дольше 30 суток. Круг — все проверки: у вагона
+ * берётся последняя из проверок, чек-листа или описи.
+ */
+const minis = computed(() => {
+  if (props.detailed) return []
+  const rows = data.value ?? []
+  return depots.value
+    .map((d) => {
+      const cells = rows
+        .filter((r) => (r.depot ?? NO_DEPOT) === d.id)
+        .map((r) => toCell(r, laterOf(r.lastCheckDt, r.lastEquipDt)))
+      return {
+        id: d.id,
+        name: d.text,
+        sectors: toPie(cells).sectors,
+        stale: cells.filter((c) => c.stale).length / cells.length,
+      }
+    })
+    .filter((d) => d.sectors.length > 0)
+    .sort((a, b) => b.stale - a.stale)
+    .slice(0, MINIS)
+})
 
 /**
  * Ячейка дашборда — одна диаграмма по всем депо; раскрытая — по всем депо, затем по диаграмме на каждое депо, от худших
@@ -307,17 +468,12 @@ const charts = computed(() => {
   return [{ id: 0, name: t('Все депо'), lines: toLines(rows) }, ...byDepot]
 })
 
-function cellTitle(cell: Cell): string {
-  const { wagon, lastTripDt } = cell.row
-  const lines = [
-    t('Вагон {number} • {type}', { number: wagon.number, type: dictManager.getValue('WagonType', wagon.wagonType) }),
-    cell.days === null ? t('Последняя проверка: не было') : t('Последняя проверка: {n} сут назад', { n: cell.days }),
-  ]
-  if (lastTripDt !== null) {
-    lines.push(t('Последний рейс: {date}', { date: dateText(new Date(lastTripDt)) }))
-  }
-  lines.push(t(cell.rides ? RIDES_TEXT : STANDS_TEXT))
-  return lines.join('\n')
+function sectorTitle(sector: Sector): string {
+  return [
+    t('Вагонов: {n}', { n: sector.ids.length }),
+    t(BANDS[sector.band]!.text),
+    t(sector.rides ? RIDES_TEXT : STANDS_TEXT),
+  ].join('\n')
 }
 
 /** Закономерность: вагоны, которые ходят в рейсы без свежей проверки, и ни разу не проверенные — по каждой мозаике. */
@@ -351,10 +507,10 @@ void load()
 
 <style scoped lang="scss">
 .unchecked {
-  --square: 1.1rem;
+  --pie: 11rem;
 
   &--detailed {
-    --square: 1.3rem;
+    --pie: 15rem;
   }
 }
 
@@ -382,18 +538,14 @@ void load()
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-
-  .unchecked__square {
-    width: 0.9rem;
-    height: 0.9rem;
-  }
 }
 
-// цвет давности в легенде: полоска, форма не значит «ездит» или «стоит»
+// цвет давности в легенде: полоска, значок не значит «ездит» или «стоит»
 .unchecked__swatch {
   width: 1.4rem;
   height: 0.6rem;
   border-radius: 0.2rem;
+  background: var(--band);
 }
 
 .unchecked__charts {
@@ -413,62 +565,112 @@ void load()
   font-weight: 600;
 }
 
-// ячейка дашборда: подпись над линией; раскрытая диаграмма: подпись слева от линии
-.unchecked__lines {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.4rem;
+.unchecked__pies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 2rem;
 }
 
-.unchecked--detailed .unchecked__lines {
-  grid-template-columns: 10rem minmax(0, 1fr);
-  gap: 0.6rem;
+.unchecked__pie {
+  width: var(--pie);
 }
 
 .unchecked__name {
   color: $zs-text-muted;
   font-size: 0.8rem;
-  line-height: var(--square);
+  text-align: center;
 }
 
-.unchecked__squares {
+// диаграмма «Все депо» раскрытого вида — на четверть крупнее остальных
+.unchecked__all {
+  --pie: 18.8rem;
+}
+
+// малые круги по депо: переносятся по ширине ячейки
+.unchecked__minis {
   display: flex;
+  flex: 1;
   flex-wrap: wrap;
-  gap: 0.2rem;
+  align-content: start;
+  gap: 0.8rem 1rem;
 }
 
-.unchecked__square {
+.unchecked__mini {
   flex: none;
-  box-sizing: border-box;
-  width: var(--square);
-  height: var(--square);
-  border-radius: 0.2rem;
+  width: 5.5rem;
+  min-width: 0;
+}
 
-  // вагон ездит — круг
-  &--rides {
-    border-radius: 50%;
-  }
+.unchecked__mini-name {
+  overflow: hidden;
+  color: $zs-text-muted;
+  font-size: 0.7rem;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
-  // форма в легенде, без цвета давности
-  &--key {
-    background: $zs-text-faint;
+.unchecked__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+// часть сектора: вагоны в рейсе — основная заливка, вагоны без рейса — бледная; внутри линий нет
+.unchecked__sector {
+  fill: var(--band);
+  fill-rule: evenodd;
+  cursor: pointer;
+
+  &--stands {
+    fill: color-mix(in srgb, var(--band) 25%, transparent);
   }
 }
 
-// давность проверки: от зелёного (свежая) через жёлтый к красному (проверок не было)
+.unchecked__count {
+  fill: var(--on);
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+
+  &--stands {
+    fill: $zs-text;
+  }
+}
+
+// образцы в легенде: основная и бледная заливка, без цвета давности
+.unchecked__sample {
+  width: 1rem;
+  height: 1rem;
+  border: 0.1rem solid $zs-text-faint;
+  border-radius: 50%;
+  background: $zs-text-faint;
+  box-sizing: border-box;
+
+  &--stands {
+    background: color-mix(in srgb, $zs-text-faint 25%, transparent);
+  }
+}
+
+// давность проверки: от зелёного (свежая) через жёлтый к красному (проверок не было); --on — цвет числа на заливке
 .unchecked--b0 {
-  background: #2e9d6a;
+  --band: #2e9d6a;
+  --on: #fff;
 }
 .unchecked--b1 {
-  background: #a5d065;
+  --band: #a5d065;
+  --on: #1f2d12;
 }
 .unchecked--b2 {
-  background: #f7d046;
+  --band: #f7d046;
+  --on: #3a2f00;
 }
 .unchecked--b3 {
-  background: #ef8a3c;
+  --band: #ef8a3c;
+  --on: #3b1d00;
 }
 .unchecked--b4 {
-  background: #c62828;
+  --band: #c62828;
+  --on: #fff;
 }
 </style>

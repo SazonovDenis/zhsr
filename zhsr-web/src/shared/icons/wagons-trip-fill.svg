@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 24 24"
+   fill="currentColor"
+   version="1.1"
+   id="svg3"
+   sodipodi:docname="wagons-trip-fill.svg"
+   inkscape:version="1.4.1 (1:1.4.1+202503302257+93de688d07)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs3" />
+  <sodipodi:namedview
+     id="namedview3"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="36.651702"
+     inkscape:cx="7.3393591"
+     inkscape:cy="9.9313261"
+     inkscape:window-width="2560"
+     inkscape:window-height="1515"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="svg3" />
+  <path
+     fill-rule="evenodd"
+     d="m 4,5 h 16 a 2,2 0 0 1 2,2 v 7 a 2,2 0 0 1 -2,2 H 4 A 2,2 0 0 1 2,14 V 7 A 2,2 0 0 1 4,5 Z m 0.5,3 h 3.4 v 3 H 4.5 Z m 5.8,0 h 3.4 v 3 h -3.4 z m 5.8,0 h 3.4 v 3 h -3.4 z"
+     id="path1" />
+  <circle
+     cx="5.5"
+     cy="17"
+     r="2"
+     id="circle1" />
+  <circle
+     cx="18.5"
+     cy="17"
+     r="2"
+     id="circle2" />
+  <path
+     d="m 0.8,11 v 3 m 22.4,-3 v 3"
+     fill="none"
+     stroke="currentColor"
+     stroke-width="1.8"
+     stroke-linecap="round"
+     id="path2" />
+  <path
+     d="M 0.85415692,20.6 H 23.145843"
+     fill="none"
+     stroke="currentColor"
+     stroke-width="1.8119"
+     stroke-linecap="round"
+     id="path3" />
+  <path
+     d="M 0.89999998,12.434405 H 22.9"
+     fill="none"
+     stroke="currentColor"
+     stroke-width="1.8"
+     stroke-linecap="round"
+     id="path4" />
+</svg>

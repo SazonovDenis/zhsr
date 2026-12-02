@@ -76,7 +76,7 @@
   "За период прибыло рейсов: {count}. С отставанием больше {n} мин - {late}, с опережением больше {n} мин - {early}.": "Trips arrived in the period: {count}. More than {n} min late - {late}, more than {n} min early - {early}.",
   "Заполните и долготу, и широту": "Fill in both longitude and latitude",
   "Можно вводить доли часа, напр. «2,5» будет означать «2 часа 30 мин».": "You can enter fractions of an hour, e.g. “2.5” means “2 hours 30 min”.",
-  "Мозаика: вагон - круг или квадрат, цвет - сколько суток назад проверяли": "Waffle: wagon - circle or square, color - days since the last check",
+  "Круговая диаграмма: сектор - вагоны одной давности проверки, цвет - сколько суток назад проверяли": "Pie chart: a sector is wagons with the same time since the last check, color - days since the last check",
   "Начальная станция {station} не является узловой — не имеет депо.": "Start station {station} is not a junction — it has no depot.",
   "Не был в рейсе": "Was not on a trip",
   "опережение {n} мин": "{n} min early",
@@ -92,7 +92,7 @@
   "Позапрошлый месяц": "Month before last",
   "Свернуть карту": "Collapse map",
   "Сейчас": "Now",
-  "Фигура - вагон: круг - был в рейсе за последние 14 суток, квадрат - рейсов за 14 суток не было. Цвет - давность последней проверки. Диаграмма - депо приписки, линии - чек-листы и описи. Внутри линии вагоны идут от давно не проверенных к недавно проверенным. Депо идут от худших к лучшим. Клик по фигуре открывает чек-листы или описи вагона за год.": "A shape is a wagon: a circle was on a trip within the last 14 days, a square had no trips within 14 days. Color is the time since the last check. A chart is a home depot, the rows are checklists and inventories. Within a row wagons go from long unchecked to recently checked. Depots go from worst to best. Clicking a shape opens the wagon checklists or inventories for a year.",
+  "Сектор - вагоны с одной давностью последней проверки (цвет) и одним признаком рейса: внутри сектора с основной заливкой - вагоны, бывшие в рейсе за последние 14 суток, снаружи с бледной заливкой - вагоны без рейсов за 14 суток; размеры частей пропорциональны числу вагонов. Число в секторе - количество вагонов. Диаграмма - депо приписки, круги - чек-листы и описи. Секторы идут от давно не проверенных к недавно проверенным. Депо идут от худших к лучшим. Клик по сектору открывает чек-листы или описи вагонов сектора за год.": "A sector is wagons with the same time since the last check (color) and the same trip flag: inside a sector with a full fill - wagons that were on a trip within the last 14 days, outside with a pale fill - wagons without trips within 14 days; the parts are proportional to the number of wagons. The number in a sector is the number of wagons. A chart is a home depot, the circles are checklists and inventories. Sectors go from long unchecked to recently checked. Depots go from worst to best. Clicking a sector opens the checklists or inventories of the sector wagons for a year.",
   "больше": "more",
   "Бригада": "Crew",
   "Бригада рейса не назначена": "The trip crew is not assigned",
@@ -1482,5 +1482,7 @@
   "{phrase}, №{n}": "{phrase}, №{n}",
   "План: прицепить на станции {station}, номер в поезде {num}": "Plan: attach at {station}, number in the train {num}",
   "Порядок: {list}": "Order: {list}",
-  "Ответственные назначаются при отметке отправления рейса": "Responsible staff are assigned when the trip departure is marked"
+  "Ответственные назначаются при отметке отправления рейса": "Responsible staff are assigned when the trip departure is marked",
+  "Вагонов: {n}": "Wagons: {n}",
+  "Группа: вагонов {n}": "Group: {n} wagons"
 }

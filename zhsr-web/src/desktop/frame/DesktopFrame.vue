@@ -1,7 +1,7 @@
 <template>
   <div ref="frameEl" class="desktop-frame">
-    <div class="desktop-frame__content q-pt-sm q-px-md q-pb-md">
-      <header class="desktop-frame__header q-mb-sm">
+    <div class="desktop-frame__content q-px-md q-pb-md" :class="hasHeader ? 'q-pt-sm' : 'q-pt-md'">
+      <header v-if="hasHeader" class="desktop-frame__header q-mb-sm">
         <button v-if="back" type="button" class="desktop-frame__back q-pa-none" :title="t('Назад')" @click="goBack">
           <SvgIcon name="arrow-back" size="1.1rem" />
         </button>
@@ -123,6 +123,8 @@ watch([frameWidth, rightWidth, () => props.minContentWidth], decide)
 
 // просьба свернуть меню: при развёрнутом меню панели рядом со списком не хватило бы места
 const slots = useSlots()
+/** Шапка есть, если задан заголовок, кнопка «назад» или слот header; без неё страница начинается с общего отступа сверху. */
+const hasHeader = computed(() => !!(props.title || props.back || slots.header))
 watchEffect(() => {
   const need = toPx(rightWidth.value) + toPx(props.minContentWidth)
   menuState.panelNeedsSpace = !!slots.right && Screen.width - toPx(MENU_WIDTH) < need

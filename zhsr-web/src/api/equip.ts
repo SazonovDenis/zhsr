@@ -141,6 +141,8 @@ export interface EquipListFilter {
   template: number | null
   /** вагон — id вагона; null — все вагоны */
   wagon: number | null
+  /** набор вагонов — id вагонов; пусто — все вагоны */
+  wagons?: number[]
   query: string
   from: string | null
   to: string | null

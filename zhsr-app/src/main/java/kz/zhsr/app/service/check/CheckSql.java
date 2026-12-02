@@ -51,6 +51,9 @@ final class CheckSql {
         if (filter.wagon() != null) {
             where.add("check_list.wagon = :wagon", "wagon", filter.wagon());
         }
+        if (filter.wagons() != null && !filter.wagons().isEmpty()) {
+            where.add("check_list.wagon = any(:wagons)", "wagons", filter.wagons());
+        }
         if (filter.query() != null && !filter.query().isBlank()) {
             where.add("strpos(wagon.number, :query) > 0", "query", filter.query().trim());
         }
