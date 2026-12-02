@@ -14,6 +14,8 @@ export interface AdminMapTable {
   stations: string[]
   /** разделы формы: заголовок и поля; поле вне разделов — в первом */
   sections: { title: string; fields: string[] }[]
+  /** координаты записи — её собственные поля x и y (участок); иначе точки берутся у станций */
+  ownPoint?: boolean
 }
 
 export const ADMIN_MAPS: Record<string, AdminMapTable> = {
@@ -22,6 +24,16 @@ export const ADMIN_MAPS: Record<string, AdminMapTable> = {
     stations: [],
     sections: [
       { title: 'Станция', fields: [] },
+      { title: 'Расположение', fields: ['x', 'y'] },
+    ],
+  },
+  // участок: запись — сама точка, координаты необязательны; на карте формы для ориентира — станции
+  section: {
+    name: 'name',
+    stations: [],
+    ownPoint: true,
+    sections: [
+      { title: 'Участок', fields: [] },
       { title: 'Расположение', fields: ['x', 'y'] },
     ],
   },

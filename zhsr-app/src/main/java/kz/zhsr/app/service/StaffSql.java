@@ -32,8 +32,9 @@ final class StaffSql {
     }
 
     /**
-     * Сотрудники по фильтру. Поля: id, full_name, login, disabled, depot, station, category_type - текущие
-     * (незакрытые) записи usr_depot и usr_category.
+     * Сотрудники по фильтру. Поля: id, full_name, login, disabled, depot, station, section, category_type -
+     * текущие (незакрытые) записи usr_relation и usr_category; section - участок принадлежности: явный или участок
+     * станции депо.
      *
      * @param withDisabled показывать ли отключённых сотрудников
      * @param id           только этот сотрудник; null - все по фильтру
@@ -69,11 +70,12 @@ final class StaffSql {
             where.param("active", List.of(TripStatus.PLANNED, TripStatus.IN_PROGRESS));
         }
         return where.query("""
-                select usr.id, usr.full_name, usr.login, usr.disabled, usr_depot.depot, depot.station,
+                select usr.id, usr.full_name, usr.login, usr.disabled, usr_relation.depot, depot.station,
+                       coalesce(usr_relation.section, station.section) as section,
                        usr_category.category_type
                 from usr
-                left join usr_depot on usr_depot.usr = usr.id and usr_depot.dend is null
-                left join depot on depot.id = usr_depot.depot
+                left join usr_relation on usr_relation.usr = usr.id and usr_relation.dend is null
+                left join depot on depot.id = usr_relation.depot
                 left join station on station.id = depot.station
                 left join usr_category on usr_category.usr = usr.id and usr_category.dend is null
                 """, sort.orderBy(SORT, "usr.full_name, usr.login"));

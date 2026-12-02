@@ -58,4 +58,12 @@
 
     <include file="db/changelog/11-train-wagon-change-item.xml"/>
 
+    <include file="db/changelog/12-section.xml"/>
+
+    <include file="db/changelog/13-section-point.xml"/>
+
+    <include file="db/changelog/14-transfer-act-names.xml"/>
+
+    <include file="db/changelog/15-transfer-act-created-by.xml"/>
+
 </databaseChangeLog>

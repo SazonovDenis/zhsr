@@ -93,8 +93,8 @@ final class TripSql {
     }
 
     /**
-     * Проводники станции отправления (текущее депо сотрудника - при этой станции) и уже назначенные в рейс.
-     * Параметры: trip, station, duty - должность «проводник», role - роль «проводник», senior.
+     * Проводники узла станции отправления и уже назначенные в рейс. Параметры: trip, staff - сотрудники узла
+     * ({@link SectionService#staff}), duty - должность «проводник», role - роль «проводник», senior.
      */
     static String conductorCandidates() {
         return """
@@ -106,10 +106,7 @@ final class TripSql {
                    or (not usr.disabled
                        and exists (select 1 from usr_role
                                    where usr_role.usr = usr.id and usr_role.role_type = :role)
-                       and exists (select 1 from usr_depot
-                                   join depot on depot.id = usr_depot.depot
-                                   where usr_depot.usr = usr.id and usr_depot.dend is null
-                                     and depot.station = :station))
+                       and usr.id = any(:staff))
                 order by usr.full_name, usr.login
                 """.formatted(SENIOR);
     }
@@ -144,18 +141,20 @@ final class TripSql {
     }
 
     /**
-     * Вагоны станции, её депо и парка отстоя для прицепки. Параметр: station.
+     * Вагоны узла станции: его станций, их депо и парков отстоя - для прицепки. Поле station - станция расположения
+     * вагона. Параметр: stations - станции узла.
      */
     static String attachCandidates() {
         return """
                 select wagon_info.wagon, wagon.number, wagon.wagon_type, wagon_info.location_type,
                        coalesce(wagon_info.station, wagon_info.depot, wagon_info.yard) as place,
+                       coalesce(wagon_info.station, depot.station, yard.station) as station,
                        wagon_info.wagon_status_type
                 from wagon
                 join wagon_info on wagon_info.wagon = wagon.id
                 left join depot on depot.id = wagon_info.depot
                 left join yard on yard.id = wagon_info.yard
-                where (wagon_info.station = :station or depot.station = :station or yard.station = :station)
+                where coalesce(wagon_info.station, depot.station, yard.station) = any(:stations)
                   and (wagon.dend is null or wagon.dend >= current_date)
                 order by wagon.number
                 """;

@@ -36,7 +36,7 @@
       </div>
       <!-- справа — координаты (поля x и y): щелчок по карте заполняет поля, ввод чисел переносит точку -->
       <FormField v-if="hasPoint">
-        <PointPicker v-model="point" :text="pointText" :marks="marks" :source="marksLoad" class="admin-row__map" />
+        <PointPicker v-model="point" :text="pointText" :marks="marks" :marks-kind="mapDef?.ownPoint ? 'dark' : 'normal'" :source="marksLoad" class="admin-row__map" />
       </FormField>
       <!-- справа — станции: щелчок подставляет станцию в поле, где фокус (был последним) -->
       <FormField v-else-if="hasMap">
@@ -202,10 +202,11 @@ function pickStation(station: number) {
 const fieldName = fields.find((f) => f.col.name === 'name')
 const pointText = computed(() => fieldName?.text.trim() ?? '')
 
-// остальные станции на карте — своя загрузка карты: форма её не ждёт, ошибка — на карте
+// остальные станции (у участка — все) на карте — своя загрузка карты: форма её не ждёт, ошибка — на карте
 const marks = shallowRef<PointMark[]>([])
 const marksLoad = useLoad(async () => {
-  marks.value = (await fetchStationMarks()).filter((s) => s.id !== props.row?.id)
+  // у станции её собственная точка не показывается; у участка показываются все станции — ориентир
+  marks.value = (await fetchStationMarks()).filter((s) => mapDef?.ownPoint || s.id !== props.row?.id)
 })
 if (hasPoint) void marksLoad.run()
 

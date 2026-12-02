@@ -10,6 +10,7 @@ import type { WagonNorm } from '@/shared/trips/crewNorm'
 import type { ReadinessEntry, ReadinessLink, WagonReadiness } from './tripMoment'
 
 const PROBLEM_TITLES: Record<number, string> = {
+  [WagonProblemType.SECTION]: 'В другом участке',
   [WagonProblemType.STATION]: 'На другой станции',
   [WagonProblemType.YARD]: 'Нужна передача на станцию',
   [WagonProblemType.BUSY]: 'В другом поезде',
@@ -70,8 +71,8 @@ export function wagonReadiness(row: ReadinessWagon & { ghost: boolean }, source:
       title: t(PROBLEM_TITLES[p.wagonProblemType]!),
       lines: wagonProblemLines(p),
       links:
-        p.wagonProblemType === WagonProblemType.YARD
-          ? [{ text: 'Оформить передачу', disabled: !!reason, title: reason, run: () => transfer.open(row) }]
+        p.wagonProblemType === WagonProblemType.YARD || p.wagonProblemType === WagonProblemType.STATION
+          ? [{ text: 'Оформить перемещение', disabled: !!reason, title: reason, run: () => transfer.open(row) }]
           : [],
     })
   }

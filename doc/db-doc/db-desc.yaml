@@ -6,15 +6,22 @@ diagrams:
   train:
     title: "Поезд и вагоны в нём"
     description: "Вагоны, которые ходят вместе из рейса в рейс. Журнал состава поезда (план и факт) строит участие вагонов: историю составов и ожидаемый состав."
-    tables: [ train, train_wagon, train_wagon_change, train_wagon_change_item, train_wagon_change_effect, trip, wagon: { hide_references: [ "depot" ] }, station, route_station, wagon_location: { hide_references: [ "trip", "wagon", "station" ] }, wagon_status: { hide_references: [ "wagon" ] } ]
+    tables: [ train, train_wagon, train_wagon_change, train_wagon_change_item, train_wagon_change_effect, trip, wagon, station, route_station, wagon_location: { hide_references: [ "trip", "wagon", "station" ] }, wagon_status: { hide_references: [ "wagon" ] } ]
     hide_fields: [ "station", "route_station", "wagon", "wagon_location", "wagon_status" ]
     top: [ wagon_status, wagon_location ]
 
   wagon_location_status:
     title: "Вагоны: перемещение и смена состояния"
     description: "Главные журналы для любых изменений вагона. Другие таблицы могут хранить дополнительную информацию, но ссылаются сюда."
-    tables: [ wagon_location, wagon_status, wagon_responsible: { hide_references: [ "created_by_usr" ] }, wagon_responsible_usr, wagon_edit: { hide_references: [ "wagon", "created_by_usr" ] }, wagon: { hide_references: [ "depot" ] }, depot: { hide_references: [ "station" ] }, yard: { hide_references: [ "station" ] }, station, trip, location_type, usr ]
+    tables: [ wagon_location, wagon_status, wagon_responsible: { hide_references: [ "created_by_usr" ] }, wagon_responsible_usr, wagon_edit: { hide_references: [ "wagon", "created_by_usr" ] }, wagon, depot: { hide_references: [ "station" ] }, yard: { hide_references: [ "station" ] }, station, trip, location_type, usr ]
     hide_fields: [ "depot", "yard", "station" , "wagon", "trip", "location_type", "usr" ]
+
+  transfer_act:
+    title: "Передача вагонов между депо, станцией и парком отстоя"
+    description: "Акт приёма-передачи вагонов между станцией, её депо и парками отстоя"
+    tables: [ wagon, transfer_act, transfer_act_wagon, act_status_type, act_cancellation, station, depot: { hide_references: [ "station" ] }, yard: { hide_references: [ "station" ] }, wagon_location: { hide_references: [ "station", "depot", "wagon", "yard" ] }, wagon_responsible: { hide_references: [ "wagon", "created_by_usr" ] } ]
+    hide_fields: [ "wagon", "act_status_type", "station", "depot", "yard", "wagon_location", "wagon_responsible" ]
+    top: [ transfer_act_wagon, act_cancellation, act_status_type ]
 
   trip:
     title: "Поездки и рейсы"
@@ -29,15 +36,8 @@ diagrams:
 
   geo_location:
     title: "Положение поездов, вагонов и сотрудников на местности"
-    tables: [ train_geo_location, usr_geo_location, wagon_geo_location, train, usr, wagon: { hide_references: [ "depot" ] } ]
+    tables: [ train_geo_location, usr_geo_location, wagon_geo_location, train, usr, wagon ]
     hide_fields: [ "train", "usr", "wagon" ]
-
-  transfer_act:
-    title: "Передача вагонов между депо, станцией и парком отстоя"
-    description: "Акт приёма-передачи вагонов между станцией, её депо и парками отстоя"
-    tables: [ wagon: { hide_references: [ "depot" ] }, transfer_act, transfer_act_wagon, act_status_type, act_cancellation, station, depot: { hide_references: [ "station" ] }, yard: { hide_references: [ "station" ] }, wagon_location: { hide_references: [ "station", "depot", "wagon", "yard" ] }, wagon_responsible: { hide_references: [ "wagon", "created_by_usr" ] } ]
-    hide_fields: [ "wagon", "act_status_type", "station", "depot", "yard", "wagon_location", "wagon_responsible" ]
-    top: [ transfer_act_wagon, act_cancellation, act_status_type ]
 
   repair_request_data:
     title: "Заявки на ремонт: описание"
@@ -70,7 +70,7 @@ diagrams:
 
   wagon:
     title: "Справочник: вагоны"
-    tables: [ wagon, wagon_type, model_type, depot, station, wagon_info: { hide_references: [ station, depot ] } ]
+    tables: [ wagon, wagon_type, model_type, wagon_relation, depot, section, station, wagon_info: { hide_references: [ station, depot ] } ]
     hide_fields: [ station ]
 
   route:
@@ -86,9 +86,9 @@ diagrams:
 
   usr:
     title: "Сотрудники: роли, депо, службы и категории"
-    tables: [ usr, usr_role, role_type, usr_depot, usr_category, depot: { hide_references: [ "station" ] }, service, category_type ]
-    hide_fields: [ role_type, depot, service, category_type ]
-    top: [ role_type, depot, service, category_type ]
+    tables: [ usr, usr_role, role_type, usr_relation, usr_location, usr_category, depot: { hide_references: [ "station" ] }, section, service, category_type ]
+    hide_fields: [ role_type, depot, section, service, category_type ]
+    top: [ role_type, depot, section, service, category_type ]
 
   check_list_struct:
     title: "Чек-листы: структура"
@@ -125,6 +125,10 @@ diagrams:
     tables: [ equip_list, equip_list_value, equip_list_value_photo, equip_list_template, equip_list_template_item: { hide_references: [ parent_item ] }, equip_list_item_norm, wagon, trip: { hide_references: [ departed_by_usr, arrived_by_usr ] }, usr, repair_request: { hide_references: [ created_by_usr ] } ]
     hide_fields: [ equip_list_template, equip_list_template_item, equip_list_item_norm, wagon, trip, usr, repair_request ]
     top: [ equip_list_template, equip_list_template_item ]
+
+  unimportant:
+    hidden: true
+    tables: [ db_info, dict_version ]
 
 tables:
 
@@ -184,21 +188,83 @@ tables:
         title: "Конец периода"
         description: "Пусто - текущая запись"
 
-  usr_depot:
-    title: "Депо сотрудника"
+  usr_relation:
+    title: "Принадлежность сотрудника"
     description: |
-      В каком депо работает сотрудник; у каждого сотрудника есть текущее депо. Запись действует с dbeg по dend
-      (не включая); dend пуст - текущая запись. Сотрудник в каждый момент работает не больше чем в одном депо.
+      Депо или участок, к которым сотрудник приписан постоянно, как вагон к депо приписки; заполняется редко. Ровно одно
+      из depot и section; участок сотрудника с депо - участок станции депо. Запись действует с dbeg по dend (не
+      включая); dend пуст - текущая запись. Сотрудник в каждый момент имеет не больше одной записи.
     columns:
       usr:
         title: "Сотрудник"
       depot:
         title: "Депо"
+      section:
+        title: "Участок"
       dbeg:
         title: "Начало периода"
       dend:
         title: "Конец периода"
         description: "Пусто - текущая запись"
+
+  usr_location:
+    title: "Расположение сотрудника"
+    description: |
+      Журнал текущего расположения сотрудника: станция или рейс, как wagon_location; пополняется отметками рейсов
+      бригады и ручной правкой. Записей нет - сотрудник на станции депо из usr_relation. Запись действует с dbeg по
+      dend (не включая); dend пуст - текущая запись.
+    columns:
+      usr:
+        title: "Сотрудник"
+      dbeg:
+        title: "Начало периода"
+      dend:
+        title: "Конец периода"
+        description: "Пусто - текущая запись"
+      location_type:
+        title: "Вид расположения"
+        description: "Задаёт, какая из ссылок заполнена: станция или рейс"
+        constants_from: zhsr-database/src/main/resources/db/dict/location_type.tsv
+      station:
+        title: "Расположение: станция"
+      trip:
+        title: "Расположение: рейс"
+
+  section:
+    title: "Участок"
+    description: |
+      Узел: группа станций, между которыми вагоны и сотрудники передаются без рейса; между участками - только рейсом.
+      Участок депо и парка отстоя - участок их станции.
+    columns:
+      code:
+        title: "Код участка"
+      name:
+        title: "Название"
+      x:
+        title: "Долгота"
+        description: "Градусы, WGS 84; пусто - координат нет; x и y заданы вместе"
+      y:
+        title: "Широта"
+        description: "Градусы, WGS 84; пусто - координат нет"
+
+  wagon_relation:
+    title: "Принадлежность вагона"
+    description: |
+      Депо приписки или участок вагона с историей. Ровно одно из depot и section. Запись действует с dbeg по dend (не
+      включая); dend пуст - текущая запись. Меняет администратор. Участок вагона для подбора - участок его расположения
+      (wagon_location).
+    columns:
+      wagon:
+        title: "Вагон"
+      dbeg:
+        title: "Начало периода"
+      dend:
+        title: "Конец периода"
+        description: "Пусто - текущая запись"
+      depot:
+        title: "Депо приписки"
+      section:
+        title: "Участок"
 
   usr:
     title: "Сотрудник"
@@ -274,8 +340,6 @@ tables:
       dend:
         title: "Дата вывода из эксплуатации"
         description: "Пусто - вагон в эксплуатации"
-      depot:
-        title: "Депо приписки"
       initial_run_km:
         title: "Пробег на момент ввода, км"
         description: "Задаётся при вводе вагона; общий пробег - wagon_info.run_km"
@@ -502,6 +566,9 @@ tables:
         description: "Код ЕСР; если в OpenStreetMap его нет - 'OSM' и id точки станции в OpenStreetMap"
       name:
         title: "Название"
+      section:
+        title: "Участок"
+        description: "Пусто - станция не входит в участок"
 
   station_point:
     title: "Точка станции на карте"
@@ -537,6 +604,8 @@ tables:
       Линия перегона для рисунка пути на карте. Точки идут по порядку seq от from_station к to_station перегона;
       первая точка - координаты from_station, последняя - координаты to_station.
     columns:
+      stage:
+        title: "Перегон"
       seq:
         title: "Порядковый номер точки"
       x:
@@ -943,11 +1012,21 @@ tables:
         constants_from: zhsr-database/src/main/resources/db/dict/act_status_type.tsv
       transferred_by_usr:
         title: "Кто сдал"
+        description: "Сотрудник, оформивший акт или выбранный в списке; если сдающий введён строкой - оформивший акт"
+      transferred_by_name:
+        title: "Кто сдал: строкой"
+        description: "ФИО сдающего, когда он не выбран из сотрудников; тогда показывается вместо transferred_by_usr"
       transferred_dt:
         title: "Когда сдан"
+      created_by_usr:
+        title: "Кто оформил"
+        description: "Сотрудник, оформивший акт: всегда текущий пользователь; может быть не сдавшим и не принявшим"
       received_by_usr:
         title: "Кто принял или отказал"
         description: "Пусто, пока приём не подтверждён (когда находится в процессе передачи)"
+      received_by_name:
+        title: "Кто принял: строкой"
+        description: "ФИО принявшего, когда он не выбран из сотрудников; тогда показывается вместо received_by_usr"
       received_dt:
         title: "Когда принят или отказано"
         description: "Пусто, пока приём не подтверждён (когда находится в процессе передачи)"
@@ -1296,6 +1375,9 @@ tables:
       wagon_responsible:
         title: "Текущие ответственные"
         description: "Вычисляемое: открытая запись факта wagon_responsible - начало и состав; пусто - ответственных нет"
+      wagon_relation:
+        title: "Текущая принадлежность"
+        description: "Вычисляемое: открытая запись wagon_relation; пусто - принадлежности нет"
       run_km:
         title: "Общий пробег, км"
         description: "Вычисляемое: wagon.initial_run_km плюс сумма wagon_run.km"

@@ -53,21 +53,6 @@ final class WagonSql {
     }
 
     /**
-     * Сотрудники депо станции (текущая запись usr_depot), включённые. Параметр station.
-     */
-    static String depotStaff() {
-        return """
-                select usr.id
-                from usr
-                where not usr.disabled
-                  and usr.id in (select usr_depot.usr from usr_depot
-                                 join depot on depot.id = usr_depot.depot
-                                 where usr_depot.dend is null and depot.station = :station)
-                order by usr.full_name, usr.login
-                """;
-    }
-
-    /**
      * Бригады рейсов, включённые сотрудники: действующие строки бригады (незакрытые или закрытые прибытием рейса).
      * Параметр trips.
      */
@@ -197,9 +182,14 @@ final class WagonSql {
                 select transfer_act_wagon.wagon_location, transfer_act_wagon.wagon_responsible,
                        transfer_act_wagon.closed_wagon_responsible, transfer_act.id,
                        transfer_act.number, transfer_act.transferred_by_usr, transfer_act.received_by_usr,
-                       transfer_act.act_status_type
+                       transfer_act.act_status_type,
+                       transfer_act.from_station, transfer_act.from_depot, transfer_act.from_yard,
+                       transfer_act.to_station, transfer_act.to_depot, transfer_act.to_yard,
+                       coalesce(transfer_act.from_station, depot.station, yard.station) as station
                 from transfer_act_wagon
                 join transfer_act on transfer_act.id = transfer_act_wagon.transfer_act
+                left join depot on depot.id = transfer_act.from_depot
+                left join yard on yard.id = transfer_act.from_yard
                 where transfer_act_wagon.wagon = :wagon
                 """;
     }

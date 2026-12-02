@@ -20,6 +20,8 @@ public class CouplingWagon {
     private long wagonType;
     private Long locationType;
     private Long place;
+    /** станция расположения вагона: сама станция, станция депо или парка отстоя; у отцепки - null */
+    private Long station;
     private long wagonStatusType;
     /** занятость вагона в другом поезде; null - вагон свободен */
     private WagonBusy busy;

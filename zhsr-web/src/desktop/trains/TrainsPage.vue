@@ -182,7 +182,7 @@ async function init() {
 async function loadDicts() {
   try {
     await busy.run(
-      dictManager.prepareDicts('Station', 'Depot', 'Yard', 'LocationKind', 'WagonType', 'WagonModel', 'TripState'),
+      dictManager.prepareDicts('Station', 'Section', 'Depot', 'Yard', 'LocationKind', 'WagonType', 'WagonModel', 'TripState'),
     )
   } catch (e) {
     loadError.value = shownError(e)

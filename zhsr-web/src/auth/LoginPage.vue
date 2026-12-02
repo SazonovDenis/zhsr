@@ -66,6 +66,7 @@ import { openDialog } from '@/shared/components/dialog/openDialog'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
 import { clearOutbox } from '@/shared/offline/outbox'
+import { homeRouteName } from '@/shared/homeRoute'
 import { lastLogin, loadCurrentUser, rememberLogin } from '@/shared/user'
 import FormField from '@/shared/components/form/FormField.vue'
 import TextInput from '@/shared/components/form/TextInput.vue'
@@ -76,7 +77,7 @@ import SvgIcon from '@/shared/icons/SvgIcon.vue'
 import ForeignQueueDialog from './ForeignQueueDialog.vue'
 
 /**
- * Заготовка страницы входа: логин, пароль и «Войти». После входа — главная страница; часть приложения (мобильная или
+ * Заготовка страницы входа: логин, пароль и «Войти». После входа — раздел по роли пользователя (homeRouteName); часть приложения (мобильная или
  * десктопная) выбирается по устройству (см. src/router/index.ts). Язык можно сменить до входа — переключатель в рамке
  * формы. На десктопе форма — карточкой в верхней трети окна; на телефоне — прижата к верху, без фона страницы и рамки.
  * Логин подставляется — последнего вошедшего. На телефоне лежат его неотправленные записи — страница предупреждает об
@@ -146,8 +147,8 @@ async function submit() {
     if (other) await clearOutbox()
     await rememberLogin(username.value.trim())
     // локальная БД сверяется с сервером до загрузки страниц
-    await loadCurrentUser(true)
-    await router.push({ name: 'trips' })
+    const user = await loadCurrentUser(true)
+    await router.push({ name: homeRouteName(user) })
   } catch (e) {
     // нужно сменить пароль: переход на страницу смены пароля уже выполнен (onPasswordChangeRequired)
     if (isPasswordChangeRequired(e)) return

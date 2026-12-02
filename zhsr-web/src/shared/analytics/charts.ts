@@ -60,7 +60,7 @@ export const CHARTS: ChartDef[] = [
     goal: 'Видеть, на какие службы и неисправности уходят заявки и время исполнителей.',
     problem: 'Частые неисправности заметны, а редкие неисправности, которые занимают больше всего времени, - нет.',
     source:
-      'repair_request (created_dt, fault_type), repair_request_info (service), repair_request_status (IN_PROGRESS, DONE), repair_request_executor, usr_depot',
+      'repair_request (created_dt, fault_type), repair_request_info (service), repair_request_status (IN_PROGRESS, DONE), repair_request_executor, usr_relation',
     how: 'Область - служба, прямоугольник - неисправность. Площадь - число выполненных заявок или их суммарное время от взятия в работу до первого выполнения. Учитываются заявки, поданные за период, выполненные и до сих пор выполненные: в статусе «выполнена» или «закрыта». Депо - текущее депо исполнителя.',
     component: WorkTimeChartView,
   },
@@ -71,7 +71,7 @@ export const CHARTS: ChartDef[] = [
     goal: 'Сравнить форму распределения времени исполнения и долю возвратов у исполнителей технической службы.',
     problem:
       'Медиана и среднее скрывают два разных способа работать: устранять неисправность и сразу отмечать «выполнено».',
-    source: 'repair_request_status (IN_PROGRESS, DONE), repair_request_executor, usr_depot',
+    source: 'repair_request_status (IN_PROGRESS, DONE), repair_request_executor, usr_relation',
     how: 'Строка - исполнитель, у которого за год не меньше 20 выполненных заявок технической службы. Хребет - время от взятия в работу до первого выполнения: чем он выше, тем больше заявок с таким временем. Шкала времени логарифмическая. Столбик справа - доля заявок, возвращённых на доработку, вертикальная линия - медиана этой доли по всем исполнителям всех депо.',
     minWidth: '56rem',
     component: ExecutionChartView,

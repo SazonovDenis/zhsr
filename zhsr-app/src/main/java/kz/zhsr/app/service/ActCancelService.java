@@ -5,14 +5,12 @@ import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
 import kz.zhsr.app.constants.ActStatus;
-import kz.zhsr.app.constants.RoleType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
 
 /**
  * Отмена акта приёма-передачи (Ф-АКТ-06): акт отмены с причиной, статус «отменён» и ссылка на акт отмены; записи
@@ -34,19 +32,14 @@ public class ActCancelService {
     private final Db db;
     private final CurrentUserService currentUserService;
     private final WagonJournal wagonJournal;
+    private final TransferService transferService;
 
-    public ActCancelService(Db db, CurrentUserService currentUserService, WagonJournal wagonJournal) {
+    public ActCancelService(Db db, CurrentUserService currentUserService, WagonJournal wagonJournal,
+                            TransferService transferService) {
+        this.transferService = transferService;
         this.db = db;
         this.currentUserService = currentUserService;
         this.wagonJournal = wagonJournal;
-    }
-
-    /**
-     * Может ли сотрудник отменить акт приёма-передачи: акт не отменён, и он сдал или принял вагоны или администратор.
-     */
-    public static boolean canCancelTransfer(CurrentUser me, long actStatus, long transferredBy, Long receivedBy) {
-        return actStatus != ActStatus.CANCELLED
-                && (me.hasRole(RoleType.ADMIN) || me.id() == transferredBy || Objects.equals(me.id(), receivedBy));
     }
 
     /**
@@ -66,9 +59,9 @@ public class ActCancelService {
         if (act.getLong("act_status_type") == ActStatus.CANCELLED) {
             throw ApiException.conflict("Акт уже отменён");
         }
-        if (!canCancelTransfer(me, act.getLong("act_status_type"), act.getLong("transferred_by_usr"),
-                act.getLong("received_by_usr"))) {
-            throw ApiException.forbidden("Акт отменяет тот, кто сдал или принял вагоны, или администратор");
+        if (!transferService.canCancel(me, act)) {
+            throw ApiException.forbidden("Акт отменяет тот, кто мог его оформить: приёмщик или мастер депо узла акта, "
+                    + "или администратор");
         }
         long cancellation = cancellation(me, body);
         for (DbRec row : db.loadList("transfer_act_wagon", Map.of("transfer_act", id))) {

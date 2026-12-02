@@ -2,6 +2,7 @@ import { dictRecords } from '@/shared/dict/dictChoices'
 import type { TransferPlace } from '@/api/transfers'
 import { LocationType } from '@/shared/constants/systemDicts'
 import { dictManager } from '@/shared/dict/DictManager'
+import { stationSection } from '@/shared/section'
 
 /**
  * Расположение в акте приёма-передачи (Ф-АКТ-02): станция, депо или парк отстоя. Код расположения — одной строкой для
@@ -72,18 +73,32 @@ export function transferPlaceText(p: TransferPlace): string {
   return `${placeName(p)} • ${dictManager.getValue('LocationKind', kind)}`
 }
 
-/** Расположения станции: сама станция, её депо и парки отстоя. */
+/** Станции узла станции: она сама и станции её участка; станция без участка - одна. */
+export function nodeStations(station: number): number[] {
+  const section = stationSection(station)
+  if (section === null) return [station]
+  const ids = dictRecords('Station')
+    .filter((r) => (r as { section?: number | null }).section === section)
+    .map((r) => r.id)
+  return ids.includes(station) ? ids : [station, ...ids]
+}
+
+/**
+ * Расположения узла станции: станции узла (сама станция первой), их депо и парки отстоя. Между расположениями узла
+ * вагоны передаются актом, между узлами (участками) - только рейсом.
+ */
 export function stationPlaceList(station: number): TransferPlace[] {
+  const stations = nodeStations(station)
   const at = (name: 'Depot' | 'Yard') =>
-    dictRecords(name).filter((r) => (r as { station?: number | null }).station === station)
+    dictRecords(name).filter((r) => stations.includes((r as { station?: number | null }).station ?? -1))
   return [
-    { station, depot: null, yard: null },
+    ...stations.map((s) => ({ station: s, depot: null, yard: null })),
     ...at('Depot').map((r) => ({ station: null, depot: r.id, yard: null })),
     ...at('Yard').map((r) => ({ station: null, depot: null, yard: r.id })),
   ]
 }
 
-/** Расположения станции — варианты выбора с кодом расположения и текстом «Название • вид расположения». */
+/** Расположения узла станции — варианты выбора с кодом расположения и текстом «Название • вид расположения». */
 export function stationPlaces(station: number): { id: string; text: string }[] {
   return stationPlaceList(station).map((p) => ({ id: placeCode(p)!, text: transferPlaceText(p) }))
 }

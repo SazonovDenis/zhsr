@@ -388,6 +388,15 @@ tables:
       arrival_min: {type: integer}
       departure_min: {type: integer}
 
+  section:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      code: {type: varchar(20), required: true}
+      name: {type: varchar(255), required: true}
+      x: {type: 'numeric(9,6)'}
+      y: {type: 'numeric(9,6)'}
+
   service:
     primary_key: [id]
     columns:
@@ -425,6 +434,7 @@ tables:
       id: {type: bigint, required: true}
       code: {type: varchar(20), required: true}
       name: {type: varchar(255), required: true}
+      section: {type: bigint, references: section}
 
   station_point:
     primary_key: [id]
@@ -512,8 +522,11 @@ tables:
       work_type: {type: bigint, references: work_type}
       act_status_type: {type: bigint, required: true, references: act_status_type}
       transferred_by_usr: {type: bigint, required: true, references: usr}
+      transferred_by_name: {type: varchar(255)}
       transferred_dt: {type: timestamptz, required: true}
+      created_by_usr: {type: bigint, required: true, references: usr}
       received_by_usr: {type: bigint, references: usr}
+      received_by_name: {type: varchar(255)}
       received_dt: {type: timestamptz}
       reject_reason: {type: text}
       act_cancellation: {type: bigint, references: act_cancellation}
@@ -591,15 +604,6 @@ tables:
       dbeg: {type: timestamptz, required: true}
       dend: {type: timestamptz}
 
-  usr_depot:
-    primary_key: [id]
-    columns:
-      id: {type: bigint, required: true}
-      usr: {type: bigint, required: true, references: usr}
-      depot: {type: bigint, required: true, references: depot}
-      dbeg: {type: timestamptz, required: true}
-      dend: {type: timestamptz}
-
   usr_geo_location:
     primary_key: [id]
     columns:
@@ -608,6 +612,27 @@ tables:
       dt: {type: timestamptz, required: true}
       x: {type: 'numeric(9,6)', required: true}
       y: {type: 'numeric(9,6)', required: true}
+
+  usr_location:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      usr: {type: bigint, required: true, references: usr}
+      dbeg: {type: timestamptz, required: true}
+      dend: {type: timestamptz}
+      location_type: {type: bigint, required: true, references: location_type}
+      station: {type: bigint, references: station}
+      trip: {type: bigint, references: trip}
+
+  usr_relation:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      usr: {type: bigint, required: true, references: usr}
+      dbeg: {type: timestamptz, required: true}
+      dend: {type: timestamptz}
+      depot: {type: bigint, references: depot}
+      section: {type: bigint, references: section}
 
   usr_role:
     primary_key: [id]
@@ -627,7 +652,6 @@ tables:
       maker: {type: varchar(255)}
       dbeg: {type: date, required: true}
       dend: {type: date}
-      depot: {type: bigint, references: depot}
       initial_run_km: {type: integer, required: true}
       data: {type: jsonb}
 
@@ -667,6 +691,7 @@ tables:
       wagon_status_type: {type: bigint, required: true, references: wagon_status_type}
       wagon_responsible: {type: bigint, references: wagon_responsible}
       run_km: {type: integer, required: true}
+      wagon_relation: {type: bigint, references: wagon_relation}
 
   wagon_location:
     primary_key: [id]
@@ -680,6 +705,16 @@ tables:
       depot: {type: bigint, references: depot}
       yard: {type: bigint, references: yard}
       trip: {type: bigint, references: trip}
+
+  wagon_relation:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      wagon: {type: bigint, required: true, references: wagon}
+      dbeg: {type: timestamptz, required: true}
+      dend: {type: timestamptz}
+      depot: {type: bigint, references: depot}
+      section: {type: bigint, references: section}
 
   wagon_responsible:
     primary_key: [id]

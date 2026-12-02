@@ -44,7 +44,7 @@
     },
     {
       "id": "acts",
-      "label": "Передача",
+      "label": "Перемещения",
       "route": "acts",
       "sub": true
     },
@@ -75,6 +75,11 @@
         "id": "admin-group-routes",
         "label": "Узлы",
         "items": [
+          {
+            "id": "admin-section",
+            "label": "Участки",
+            "route": "admin-section"
+          },
           {
             "id": "admin-station",
             "label": "Станции",

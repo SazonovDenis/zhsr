@@ -13,6 +13,7 @@ import kz.zhsr.app.dto.ref.CheckTemplateRef;
 import kz.zhsr.app.dto.ref.EquipTemplateRef;
 import kz.zhsr.app.dto.ref.TripRef;
 import kz.zhsr.app.dto.ref.UserRef;
+import kz.zhsr.app.dto.wagon.TransferPlace;
 import kz.zhsr.app.dto.wagon.WagonJournalRow;
 import kz.zhsr.app.dto.wagon.WagonPlace;
 import org.springframework.stereotype.Service;
@@ -69,8 +70,11 @@ public class WagonService {
     private final TrainService trainService;
     private final RefResolver refResolver;
 
+    private final TransferService transferService;
+
     public WagonService(Db db, CurrentUserService currentUserService, TrainService trainService,
-                        RefResolver refResolver) {
+                        RefResolver refResolver, TransferService transferService) {
+        this.transferService = transferService;
         this.db = db;
         this.currentUserService = currentUserService;
         this.trainService = trainService;
@@ -328,8 +332,10 @@ public class WagonService {
         }
         for (DbRec rec : db.loadSql(WagonSql.transferActs(), params)) {
             // приём (расположение) провёл принявший, назначение ответственного при оформлении - сдавший
-            boolean canCancel = ActCancelService.canCancelTransfer(me, rec.getLong("act_status_type"),
-                    rec.getLong("transferred_by_usr"), rec.getLong("received_by_usr"));
+            boolean canCancel = transferService.canCancel(me, rec.getLong("act_status_type"),
+                    new TransferPlace(rec.getLong("from_station"), rec.getLong("from_depot"), rec.getLong("from_yard")),
+                    new TransferPlace(rec.getLong("to_station"), rec.getLong("to_depot"), rec.getLong("to_yard")),
+                    rec.getLong("station"));
             Basis received = new Basis(WagonJournalRow.BASIS_TRANSFER, rec.getLong("id"), rec.getString("number"),
                     null, rec.getLong("received_by_usr"), null, canCancel);
             Basis transferred = new Basis(WagonJournalRow.BASIS_TRANSFER, rec.getLong("id"), rec.getString("number"),

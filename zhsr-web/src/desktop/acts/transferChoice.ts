@@ -6,6 +6,8 @@ import type { InjectionKey, Ref } from 'vue'
  */
 export interface TransferChoice {
   chosen: Ref<Record<string, boolean>>
+  /** просмотр или приём акта: отметки менять нельзя */
+  readonly: boolean
   /** отметить вагон с имуществом или без; null — снять отметку */
   set(number: string, withProperty: boolean | null): void
 }

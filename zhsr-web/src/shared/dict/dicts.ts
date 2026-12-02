@@ -50,8 +50,10 @@ export const dictDefs = {
   WagonModel: { translate: 'none' },
   // station — станция депо
   Depot: { translate: 'multilang', offline: true },
-  // hub — узловая станция (со своим депо)
+  // hub — узловая станция: входит в участок; section — участок станции (id справочника Section), может не быть
   Station: { translate: 'none', offline: true },
+  // участок (узел): группа станций, между которыми вагоны и сотрудники передаются без рейса
+  Section: { translate: 'none' },
   // station — станция парка отстоя
   Yard: { translate: 'none', offline: true },
   // группа неисправностей; sortOrder — порядок показа; нужна мобильной части без сети — подача заявки

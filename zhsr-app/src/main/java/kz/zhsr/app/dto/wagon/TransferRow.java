@@ -27,9 +27,15 @@ public class TransferRow {
     private Long workType;
     private long actStatusType;
     private UserRef transferredByUsr;
+    /** кто оформил акт: тот, кто нажал «оформить»; может быть не сдавшим и не принявшим */
+    private UserRef createdByUsr;
+    /** кто сдал строкой; null - сдающий выбран из сотрудников (или это оформивший акт) */
+    private String transferredByName;
     private OffsetDateTime transferredDt;
     /** кто принял; null - акт не принят */
     private UserRef receivedByUsr;
+    /** кто принял строкой; null - принял сотрудник из receivedByUsr */
+    private String receivedByName;
     private OffsetDateTime receivedDt;
     private String rejectReason;
     private List<Wagon> wagons = List.of();
@@ -37,6 +43,8 @@ public class TransferRow {
     private boolean canReceive;
     /** текущий сотрудник может отменить акт (Ф-АКТ-06) */
     private boolean canCancel;
+    /** текущий сотрудник может отменить приёмку двухшагового акта: акт снова ждёт приёма */
+    private boolean canUnaccept;
 
     /**
      * Вагон акта.

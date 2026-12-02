@@ -17,8 +17,10 @@ public class AdminUserRow {
     private String phone;
     /** роли сотрудника, id role_type по возрастанию; пусто - ролей нет */
     private List<Long> roles = List.of();
-    /** текущее депо (usr_depot); null - депо нет */
+    /** депо текущей принадлежности (usr_relation); null - принадлежность участком или её нет */
     private Long depot;
+    /** участок текущей принадлежности (usr_relation); null - принадлежность депо или её нет */
+    private Long section;
     /** текущая категория (usr_category); null - категории нет */
     private Long categoryType;
     private boolean disabled;

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- кто оформил акт: всегда сотрудник, нажавший «оформить»; он может быть не сдавшим и не принявшим -->
+    <changeSet id="15-transfer-act-created-by-column" author="zhsr">
+        <addColumn tableName="transfer_act">
+            <column name="created_by_usr" type="bigint"/>
+        </addColumn>
+    </changeSet>
+
+    <!-- прежние акты: акт проведён сразу (время приёма равно времени сдачи) оформил принявший, иначе - сдавший -->
+    <changeSet id="15-transfer-act-created-by-fill" author="zhsr">
+        <sql>
+            update transfer_act
+            set created_by_usr = case when received_dt = transferred_dt then received_by_usr else transferred_by_usr end
+        </sql>
+        <addNotNullConstraint tableName="transfer_act" columnName="created_by_usr" columnDataType="bigint"/>
+    </changeSet>
+
+    <changeSet id="15-transfer-act-created-by-fk" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_act" baseColumnNames="created_by_usr" constraintName="fk_transfer_act_created_by_usr"
+                                 referencedTableName="usr" referencedColumnNames="id"/>
+    </changeSet>
+
+</databaseChangeLog>

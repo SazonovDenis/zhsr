@@ -47,8 +47,11 @@ public class CouplingService {
     private final TripService tripService;
     private final TrainService trainService;
     private final RefResolver refResolver;
+    private final SectionService sectionService;
 
-    public CouplingService(Db db, TripService tripService, TrainService trainService, RefResolver refResolver) {
+    public CouplingService(Db db, TripService tripService, TrainService trainService, RefResolver refResolver,
+                           SectionService sectionService) {
+        this.sectionService = sectionService;
         this.db = db;
         this.tripService = tripService;
         this.trainService = trainService;
@@ -56,8 +59,9 @@ public class CouplingService {
     }
 
     /**
-     * Вагоны для прицепки или отцепки: для отцепки - которые едут в поезде рейса, по позиции; для прицепки - станции,
-     * её депо и парка отстоя. Прицепить можно только вагон на самой станции, не занятый в другом поезде.
+     * Вагоны для прицепки или отцепки: для отцепки - которые едут в поезде рейса, по позиции; для прицепки - узла
+     * станции (станции участка, их депо и парков отстоя). Прицепить можно только вагон на самой станции, не занятый в
+     * другом поезде.
      *
      * @param station станция остановки; для отцепки не нужна
      */
@@ -86,13 +90,16 @@ public class CouplingService {
         if (station == null) {
             return List.of();
         }
-        List<DbRec> recs = db.loadSql(TripSql.attachCandidates(), Map.of("station", station));
+        List<DbRec> recs = db.loadSql(TripSql.attachCandidates(),
+                Map.of("stations", sectionService.node(station).stations()));
         List<CouplingWagon> res = DbRecMapper.toList(recs, CouplingWagon.class);
         Map<String, WagonBusy> busy = trainService.factBusy(res.stream().map(CouplingWagon::getWagon).toList())
                 .stream().collect(Collectors.toMap(WagonBusy::getNumber, b -> b, (a, b) -> a));
         for (CouplingWagon w : res) {
             w.setBusy(busy.get(w.getNumber()));
-            w.setAvailable(Objects.equals(w.getLocationType(), LocationType.STATION) && w.getBusy() == null);
+            // прицепить можно вагон на самой станции остановки; вагону другой станции узла нужна передача
+            w.setAvailable(Objects.equals(w.getLocationType(), LocationType.STATION) && station.equals(w.getStation())
+                    && w.getBusy() == null);
         }
         refResolver.resolve(res);
         return res;

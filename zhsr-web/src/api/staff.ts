@@ -33,6 +33,8 @@ export interface StaffRow {
   depot: number | null
   /** станция текущего депо — id справочника Station; null — нет */
   station: number | null
+  /** участок принадлежности (явный или участок станции депо) — id справочника Section; null — нет */
+  section: number | null
   /** категория проводника — id справочника ConductorCategory; null — нет */
   categoryType: number | null
   /** выполняющийся рейс, в бригаде которого сотрудник; null — не в рейсе */

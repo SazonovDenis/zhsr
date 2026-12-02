@@ -25,20 +25,20 @@ final class AnalyticsSql {
                   and trip_crew.crew_duty_type in (:lnp, :conductor)""";
     }
 
-    /** Текущие депо сотрудников: usr, depot (usr_depot с dend is null). Без параметров. */
+    /** Текущие депо сотрудников: usr, depot (usr_relation с dend is null и депо). Без параметров. */
     static String currentDepots() {
-        return "select usr, depot from usr_depot where dend is null";
+        return "select usr, depot from usr_relation where dend is null and depot is not null";
     }
 
     /**
-     * Вагоны в эксплуатации на момент at: wagon, depot, last_check_dt, last_equip_dt, last_trip_dt. Рейс вагона - отправленный рейс
+     * Вагоны в эксплуатации на момент at: wagon, depot (депо приписки, wagon_relation), last_check_dt, last_equip_dt, last_trip_dt. Рейс вагона - отправленный рейс
      * поезда, в котором вагон числился по факту между отправлением и прибытием (прибытия нет - по момент at).
      * Параметры: fact - слой «факт» участия, at - момент; позднее него ничего не учитывается,
      * day - дата момента at.
      */
     static String lastChecks() {
         return """
-                select wagon_info.wagon, wagon.depot,
+                select wagon_info.wagon, wagon_relation.depot,
                        (select max(check_list.completed_dt) from check_list
                         where check_list.wagon = wagon.id and check_list.completed_dt <= :at) as last_check_dt,
                        (select max(equip_list.completed_dt) from equip_list
@@ -52,6 +52,7 @@ final class AnalyticsSql {
                           and (train_wagon.dend is null or train_wagon.dend > trip.departed_dt)) as last_trip_dt
                 from wagon_info
                 join wagon on wagon.id = wagon_info.wagon
+                left join wagon_relation on wagon_relation.wagon = wagon.id and wagon_relation.dend is null
                 where (wagon.dbeg is null or wagon.dbeg <= :day)
                   and (wagon.dend is null or wagon.dend >= :day)
                 order by wagon.number""";

@@ -21,10 +21,12 @@ public class StaffRow {
     private boolean disabled;
     /** роли сотрудника, id role_type по возрастанию; пусто - ролей нет - вычисляемое */
     private List<Long> roles = List.of();
-    /** текущее депо (usr_depot); null - депо нет */
+    /** депо текущей принадлежности (usr_relation); null - принадлежность участком или её нет */
     private Long depot;
     /** станция текущего депо; null - депо нет или у депо нет станции */
     private Long station;
+    /** участок принадлежности: явный или участок станции депо; null - участка нет */
+    private Long section;
     /** текущая категория проводника (usr_category); null - категории нет */
     private Long categoryType;
     /** рейс в статусе «выполняется», в бригаде которого сотрудник; null - сотрудник не в рейсе - вычисляемое */

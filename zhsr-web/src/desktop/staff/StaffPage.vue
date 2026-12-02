@@ -241,7 +241,7 @@ async function init() {
 
 async function loadDicts() {
   try {
-    await busy.run(Promise.all([dictManager.prepareDicts('Station', 'Depot'), loadCurrentUser()]))
+    await busy.run(Promise.all([dictManager.prepareDicts('Station', 'Section', 'Depot'), loadCurrentUser()]))
   } catch (e) {
     loadError.value = shownError(e)
   }

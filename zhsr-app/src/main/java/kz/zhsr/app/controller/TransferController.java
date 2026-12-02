@@ -1,6 +1,7 @@
 package kz.zhsr.app.controller;
 
-import kz.zhsr.app.dto.ref.UserRef;
+import kz.zhsr.app.dto.common.ListSort;
+import kz.zhsr.app.dto.wagon.TransferUser;
 import kz.zhsr.app.dto.wagon.TransferPlace;
 import kz.zhsr.app.dto.wagon.TransferPlaceWagons;
 import kz.zhsr.app.dto.wagon.TransferRow;
@@ -28,8 +29,21 @@ public class TransferController {
     }
 
     @GetMapping("/transfers")
-    public List<TransferRow> list(@RequestParam(required = false) List<Long> states) throws Exception {
-        return transferService.list(states);
+    public List<TransferRow> list(@RequestParam(required = false) List<Long> states, ListSort sort)
+            throws Exception {
+        return transferService.list(states, sort);
+    }
+
+    /** Акт по номеру. */
+    @GetMapping("/transfers/{id}")
+    public TransferRow one(@PathVariable long id) throws Exception {
+        return transferService.one(id);
+    }
+
+    /** Вагоны акта в их нынешнем расположении. */
+    @GetMapping("/transfers/{id}/wagons")
+    public List<TransferWagon> actWagons(@PathVariable long id) throws Exception {
+        return transferService.actWagons(id);
     }
 
     /** Вагоны в расположении «откуда»: параметры station, depot, yard - ровно один. */
@@ -44,10 +58,19 @@ public class TransferController {
         return transferService.placeWagons(station);
     }
 
-    /** Кто может сдать вагоны из расположения «откуда»: параметры station, depot, yard - ровно один. */
-    @GetMapping("/transfers/givers")
-    public List<UserRef> givers(TransferPlace from) throws Exception {
-        return transferService.givers(from);
+    /** Сотрудники узла станции любой роли - кандидаты в ответственные за вагоны акта. */
+    @GetMapping("/transfers/staff")
+    public List<TransferUser> staff(@RequestParam long station) throws Exception {
+        return transferService.staff(station);
+    }
+
+    /**
+     * Все сотрудники для выбора сдающего и принимающего: station - станция узла акта, по ней отмечены сотрудники не из
+     * него; role - роль рекомендованных сотрудников узла.
+     */
+    @GetMapping("/transfers/users")
+    public List<TransferUser> users(@RequestParam long station, @RequestParam long role) throws Exception {
+        return transferService.users(station, role);
     }
 
     @PostMapping("/transfers")
@@ -59,6 +82,12 @@ public class TransferController {
     public TransferRow accept(@PathVariable long id,
                               @RequestBody(required = false) TransferService.AcceptBody body) throws Exception {
         return transferService.accept(id, body);
+    }
+
+    /** Отменить приёмку двухшагового акта: акт снова ждёт приёма. */
+    @PostMapping("/transfers/{id}/unaccept")
+    public TransferRow unaccept(@PathVariable long id) throws Exception {
+        return transferService.unaccept(id);
     }
 
     @PostMapping("/transfers/{id}/reject")

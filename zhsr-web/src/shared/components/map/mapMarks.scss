@@ -8,6 +8,11 @@
   stroke-width: 0.1rem;
 }
 
+// тёмно-серый кружок
+.map-mark--dark {
+  fill: $zs-mark-dark;
+}
+
 // подпись — без плашки: текст с белой обводкой, чтобы читался поверх карты
 .leaflet-tooltip.map-label {
   margin: 0 0 0 0.4rem;
@@ -31,6 +36,11 @@
 .leaflet-tooltip.map-label--point {
   margin-left: 0.7rem;
   color: $primary;
+  font-weight: 600;
+}
+
+.leaflet-tooltip.map-label--dark {
+  color: $zs-mark-dark;
   font-weight: 600;
 }
 

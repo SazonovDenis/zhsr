@@ -22,8 +22,9 @@ import { useLoad } from '@/shared/loadable'
 import { ADMIN_MAPS, fetchStationMarks, useStationLine } from './adminMaps'
 
 /**
- * Карта списка администрирования (таблицы — ADMIN_MAPS). Станции, депо и парки отстоя — сами записи (депо и парк — в
- * точке своей станции); у перегонов на карте станции.
+ * Карта списка администрирования (таблицы — ADMIN_MAPS). Станции — сами записи, участки — сами записи в своих
+ * координатах (x, y; без координат записи на карте нет), депо и парки отстоя — в точке своей станции; у перегонов на
+ * карте станции.
  *
  * Найденные поиском выделены (у перегона — обе станции), остальные обычные; поиск пустой — выделенных нет. Сменился поиск
  * — карта показывает все найденные, меняя масштаб как можно меньше; сброшен — масштаб и место прежние. Щелчок — название в поиск (событие pick), масштаб и место карты
@@ -102,6 +103,21 @@ function markIds(row: AdminRow): number[] {
 /** Точки по названию: порядок важности при прореживании. */
 async function fetchMarks(): Promise<PointMark[]> {
   const name = def.name
+  // записи сами несут координаты: точки - записи с заполненными x и y
+  if (def.ownPoint && name !== null) {
+    const own = await fetchAdminAll(props.table, '')
+    stale = false
+    return own
+      .flatMap((row): PointMark[] => {
+        const text = row[name]
+        const x = row.x === null || row.x === undefined ? NaN : Number(row.x)
+        const y = row.y === null || row.y === undefined ? NaN : Number(row.y)
+        return Number.isFinite(x) && Number.isFinite(y) && typeof text === 'string'
+          ? [{ id: row.id, point: { x, y }, text }]
+          : []
+      })
+      .sort((a, b) => a.text.localeCompare(b.text))
+  }
   const [stations, rows] = await Promise.all([
     fetchStationMarks(stale),
     name !== null ? fetchAdminAll(props.table, '') : null,

@@ -51,10 +51,12 @@ const props = withDefaults(
     /** подпись выбранной точки; пусто — без подписи */
     text?: string
     marks?: PointMark[]
+    /** вид кружков точек рядом: dark — тёмно-серые */
+    marksKind?: 'normal' | 'dark'
     /** загрузка marks: спиннер и ошибка — поверх карты */
     source?: Loadable | null
   }>(),
-  { text: '', marks: () => [], source: null },
+  { text: '', marks: () => [], marksKind: 'normal', source: null },
 )
 
 const model = defineModel<MapPoint | null>({ default: null })
@@ -105,7 +107,7 @@ function drawMarks() {
   // подпись выбранной точки в прореживании не участвует: она поверх всех
   const ordered = p ? nearestMarks(props.marks, p) : props.marks
   const shownMarks = thinnedMarks(m, ordered, new Set(), p ? nearMarks(props.marks, [p]) : new Set())
-  for (const shown of shownMarks) markCircle(shown).addTo(marksLayer)
+  for (const shown of shownMarks) markCircle(shown, props.marksKind).addTo(marksLayer)
   marker?.bringToFront()
 }
 
@@ -178,6 +180,7 @@ onBeforeUnmount(() => {
 watch(model, draw)
 watch(() => props.text, drawText)
 watch(() => props.marks, drawMarks)
+watch(() => props.marksKind, drawMarks)
 </script>
 
 <style scoped lang="scss">

@@ -12,9 +12,10 @@
       :type="password && !revealed ? 'password' : 'text'"
       :inputmode="inputmode"
       :placeholder="placeholder && t(placeholder)"
+      :disabled="disabled"
     />
     <button
-      v-if="model"
+      v-if="model && !disabled"
       type="button"
       tabindex="-1"
       class="text-input__clear q-pa-none"
@@ -60,8 +61,10 @@ withDefaults(
     inputmode?: 'text' | 'numeric' | 'decimal'
     /** ввод пароля: символы скрыты, «глаз» справа показывает их */
     password?: boolean
+    /** поле недоступно: показано бледным, ввод закрыт */
+    disabled?: boolean
   }>(),
-  { placeholder: '', width: '100%', mono: false, inputmode: 'text', password: false },
+  { placeholder: '', width: '100%', mono: false, inputmode: 'text', password: false, disabled: false },
 )
 
 const model = defineModel<string>({ default: '' })
@@ -104,6 +107,11 @@ defineExpose({ focus })
     border-color: $primary;
     outline: none;
     box-shadow: 0 0 0 0.0625rem $primary;
+  }
+
+  &:disabled {
+    background: $zs-bg-button-soft;
+    color: $zs-text-faint;
   }
 
   &--mono {

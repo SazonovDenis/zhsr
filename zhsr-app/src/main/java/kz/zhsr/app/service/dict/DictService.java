@@ -51,8 +51,13 @@ public class DictService {
                 res.put("station", r.getLong("station"));
                 return res;
             }),
-            // hub - узловая станция (RouteNetwork.hubs): его добавляет records
-            "Station", new Def("station", r -> rec(r, "text", r.getString("name"))),
+            // hub - узловая станция: станция в составе участка (RouteNetwork.hubs), его добавляет records
+            "Station", new Def("station", r -> {
+                Map<String, Object> res = rec(r, "text", r.getString("name"));
+                res.put("section", r.getLong("section"));
+                return res;
+            }),
+            "Section", new Def("section", r -> rec(r, "text", r.getString("name"))),
             "Yard", new Def("yard", r -> {
                 Map<String, Object> res = rec(r, "text", r.getString("name"));
                 res.put("station", r.getLong("station"));

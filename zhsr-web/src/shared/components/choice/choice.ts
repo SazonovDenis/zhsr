@@ -27,6 +27,8 @@ export interface ChoiceItem {
   count?: number
   /** данные вызывающего для своего вида строки (слоты option и value у CbList) */
   data?: Record<string, unknown>
+  /** группа второго уровня (CbList): заголовок над вариантами; варианты группы идут в values подряд */
+  group?: string
   /** дополнительный текст для поиска в CbList, не показывается: например, все станции маршрута */
   search?: string
 }

@@ -24,7 +24,8 @@ export interface ShownMark {
   label: 'left' | 'right' | null
 }
 
-export type MarkKind = 'normal' | 'strong' | 'selected'
+/** dark — тёмно-серый кружок с подписью */
+export type MarkKind = 'normal' | 'strong' | 'selected' | 'dark'
 
 /** Вся республика: место и масштаб карты, пока показывать нечего. */
 export const DEFAULT_CENTER: [number, number] = [48.0, 67.0]
@@ -38,7 +39,7 @@ const NEAR_COUNT = 20
 const FOCUS_KM = 200
 
 // радиус кружка, пикселей: Leaflet берёт его только числом
-const RADIUS: Record<MarkKind, number> = { normal: 4, strong: 10, selected: 10 }
+const RADIUS: Record<MarkKind, number> = { normal: 4, strong: 10, selected: 10, dark: 4 }
 
 // размеры подписи для прореживания, rem: кегль, высота строки, от середины кружка до текста, промежуток между точками
 const LABEL_SIZE = 0.8
@@ -143,9 +144,10 @@ export function markCircle(
   kind: MarkKind = 'normal',
   onClick: (() => void) | null = null,
 ): CircleMarker {
-  const strong = kind !== 'normal'
+  const strong = kind === 'strong' || kind === 'selected'
+  const dark = kind === 'dark'
   const circle = circleMarker([mark.point.y, mark.point.x], {
-    className: strong ? 'map-point' : 'map-mark',
+    className: strong ? 'map-point' : dark ? 'map-mark map-mark--dark' : 'map-mark',
     radius: RADIUS[kind],
     interactive: !!onClick,
     bubblingMouseEvents: false,
@@ -155,7 +157,7 @@ export function markCircle(
     permanent: label !== null,
     direction: label ?? 'right',
     interactive: !!onClick,
-    className: strong ? 'map-label map-label--point' : 'map-label',
+    className: strong ? 'map-label map-label--point' : dark ? 'map-label map-label--dark' : 'map-label',
   })
   if (onClick) circle.on('click', onClick)
   return circle

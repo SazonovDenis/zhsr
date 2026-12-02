@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- координаты участка на карте: x - долгота, y - широта (WGS 84); необязательны, оба заданы или оба пусты -->
+    <changeSet id="13-section-point-section" author="zhsr">
+        <addColumn tableName="section">
+            <column name="x" type="numeric(9,6)"/>
+            <column name="y" type="numeric(9,6)"/>
+        </addColumn>
+        <sql>alter table section add constraint ck_section_point check ((x is null) = (y is null))</sql>
+    </changeSet>
+
+    <!-- справочник участков не менялся по составу, но фронт показывает название: версия растёт для единообразия -->
+    <changeSet id="13-section-point-dict_version" author="zhsr">
+        <sql>update dict_version set version = version + 1 where name = 'Section'</sql>
+    </changeSet>
+
+</databaseChangeLog>

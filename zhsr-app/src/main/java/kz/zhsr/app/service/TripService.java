@@ -131,16 +131,21 @@ public class TripService {
     private final TrainService trainService;
     private final TrainJournal trainJournal;
     private final RefResolver refResolver;
+    private final SectionService sectionService;
+    private final UsrLocationJournal usrLocationJournal;
 
     public TripService(Db db, CurrentUserService currentUserService, Visibility visibility, RouteService routeService,
                        ListService listService, WagonJournal wagonJournal,
                        TripResponsibleService tripResponsibleService,
                        WagonRun wagonRun, TrainService trainService, TrainJournal trainJournal,
-                       RefResolver refResolver) {
+                       RefResolver refResolver, SectionService sectionService,
+                       UsrLocationJournal usrLocationJournal) {
         this.db = db;
         this.currentUserService = currentUserService;
         this.visibility = visibility;
         this.routeService = routeService;
+        this.sectionService = sectionService;
+        this.usrLocationJournal = usrLocationJournal;
         this.listService = listService;
         this.wagonJournal = wagonJournal;
         this.tripResponsibleService = tripResponsibleService;
@@ -257,7 +262,7 @@ public class TripService {
     }
 
     /**
-     * Проводники для набора в бригаду: станции отправления и уже назначенные. Занятый в пересекающемся по времени
+     * Проводники для набора в бригаду: узла станции отправления и уже назначенные. Занятый в пересекающемся по времени
      * рейсе - в списке с пометкой busy, этим рейсом и временем его прибытия; назначить его не даст requireFree. У
      * остальных - рейс, после которого они освободятся к отправлению, и время его прибытия.
      */
@@ -267,7 +272,7 @@ public class TripService {
         DbRec trip = tripRec(id);
         Map<String, Object> params = new HashMap<>();
         params.put("trip", id);
-        params.put("station", crew.getTrip().getDepartureStation());
+        params.put("staff", sectionService.staff(crew.getTrip().getDepartureStation()));
         params.put("duty", CrewDuty.CONDUCTOR);
         params.put("role", RoleType.CONDUCTOR);
         params.put("senior", ConductorCategory.SENIOR);
@@ -479,6 +484,7 @@ public class TripService {
             }
         }
         db.updateRec("trip_crew", Map.of("dbeg", time), nullParam("trip", id, "dbeg"));
+        usrLocationJournal.move(crewUsrs(id), time, LocationType.TRIP, null, id);
         tripResponsibleService.markDeparture(load(id), time, body.responsibles());
         evictCrew(crew);
         return load(id);
@@ -529,6 +535,7 @@ public class TripService {
             }
         }
         db.updateRec("trip_crew", Map.of("dend", time), nullParam("trip", id, "dend"));
+        usrLocationJournal.move(crewUsrs(id), time, LocationType.STATION, station, null);
         tripResponsibleService.markArrival(load(id), time, body.responsibles());
         evictCrew(crew);
         return load(id);
@@ -682,6 +689,7 @@ public class TripService {
         }
         tripResponsibleService.retimeMarks(id, mark.point, trainWagons(trip), since, time);
         db.updateRec("trip_crew", Map.of(mark.crewColumn, time), Map.of("trip", id, mark.crewColumn, since));
+        usrLocationJournal.retime(crewUsrs(id), since, time);
         db.updateRec("trip", Map.of("id", id, mark.time, time));
         evictCrew(load(id));
         return load(id);
@@ -715,6 +723,7 @@ public class TripService {
         Map<String, Object> crewValues = new HashMap<>();
         crewValues.put(mark.crewColumn, null);
         db.updateRec("trip_crew", crewValues, Map.of("trip", id, mark.crewColumn, since));
+        usrLocationJournal.undo(crewUsrs(id), since);
         Map<String, Object> values = new HashMap<>();
         values.put("id", id);
         values.put("trip_status_type", mark.statusBefore);
@@ -724,6 +733,12 @@ public class TripService {
         db.updateRec("trip", values);
         evictCrew(load(id));
         return load(id);
+    }
+
+    /** Сотрудники бригады рейса: все строки бригады, в том числе у отправленного и прибывшего рейса. */
+    private List<Long> crewUsrs(long trip) throws Exception {
+        return db.loadList("trip_crew", Map.of("trip", trip)).stream()
+                .map(r -> r.getLong("usr")).distinct().toList();
     }
 
     /**

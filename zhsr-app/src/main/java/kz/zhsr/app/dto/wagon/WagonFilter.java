@@ -8,10 +8,12 @@ import java.util.List;
 /**
  * Фильтр списка вагонов.
  *
- * @param depot         id депо приписки вагона
+ * @param depot         id депо приписки вагона (принадлежность wagon_relation)
  * @param number        часть номера вагона
  * @param ids           id вагонов: только эти вагоны (например, состав поезда); пусто - без отбора
  * @param station       id станции: вагон на этой станции, в депо или в парке отстоя при ней
+ * @param section       id участка: вагон на станции участка, в депо или в парке отстоя при ней; вместе со station - оба
+ *                      условия
  * @param trip          id рейса, в составе которого вагон
  * @param locationKinds id вида расположения вагона (location_type)
  * @param states        id состояния вагона (wagon_status_type)
@@ -21,7 +23,7 @@ import java.util.List;
  *                      состояние на момент считаются по факту и по ожидающему плану (прицепки и отцепки поездов
  *                      до момента); иначе - только по текущим данным (отбор) и по факту (на момент)
  */
-public record WagonFilter(Long depot, String number, List<Long> ids, Long station, Long trip,
+public record WagonFilter(Long depot, String number, List<Long> ids, Long station, Long section, Long trip,
                           List<Long> locationKinds, List<Long> states,
                           @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime at, Boolean plan) {
 }

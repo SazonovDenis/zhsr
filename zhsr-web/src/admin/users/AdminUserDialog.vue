@@ -22,12 +22,16 @@
       </FormField>
     </FormSection>
 
-    <FormSection title="Роли и депо" divided columns="repeat(2, minmax(0, 1fr))">
+    <FormSection title="Роли и принадлежность" divided columns="repeat(2, minmax(0, 1fr))">
       <FormField label="Роли" class="admin-user__wide" :style="place('roles')">
         <CbList v-model="roles" placeholder="Выберите…" :values="roleChoices" :source="roleLoad" />
       </FormField>
+      <!-- принадлежность: депо или участок, не оба: выбор одного очищает другое -->
       <FormField label="Депо" :style="place('depot')">
         <CbList v-model="depot" single placeholder="Нет" :values="depotChoices" :source="depotLoad" />
+      </FormField>
+      <FormField label="Участок" :style="place('section')">
+        <CbList v-model="section" single placeholder="Нет" :values="sectionChoices" :source="sectionLoad" />
       </FormField>
       <FormField label="Категория проводника" :style="place('categoryType')">
         <CbList v-model="category" single placeholder="Нет" :values="categoryChoices" :source="categoryLoad" />
@@ -46,7 +50,7 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, shallowRef } from 'vue'
+import { reactive, ref, shallowRef, watch } from 'vue'
 
 import type { AdminUser, AdminUserDraft } from '@/api/admin'
 import { createAdminUser, updateAdminUser } from '@/api/admin'
@@ -94,11 +98,19 @@ const draft = reactive({
 })
 const roles = ref<ChoiceId[]>([...(props.user?.roles ?? [])])
 const depot = ref<ChoiceId | null>(props.user?.depot ?? null)
+const section = ref<ChoiceId | null>(props.user?.section ?? null)
+watch(depot, (value) => {
+  if (value !== null) section.value = null
+})
+watch(section, (value) => {
+  if (value !== null) depot.value = null
+})
 const category = ref<ChoiceId | null>(props.user?.categoryType ?? null)
 const disabled = ref<ChoiceId | null>(props.user?.disabled ? 'yes' : 'no')
 
 const roleChoices = shallowRef<ChoiceItem[]>([])
 const depotChoices = shallowRef<ChoiceItem[]>([])
+const sectionChoices = shallowRef<ChoiceItem[]>([])
 const categoryChoices = shallowRef<ChoiceItem[]>([])
 
 const running = ref(false)
@@ -114,11 +126,15 @@ const roleLoad = useLoad(async () => {
 const depotLoad = useLoad(async () => {
   depotChoices.value = toChoices(await adminOptions('depot'))
 })
+const sectionLoad = useLoad(async () => {
+  sectionChoices.value = toChoices(await adminOptions('section'))
+})
 const categoryLoad = useLoad(async () => {
   categoryChoices.value = toChoices(await adminOptions('category_type'))
 })
 void roleLoad.run()
 void depotLoad.run()
+void sectionLoad.run()
 void categoryLoad.run()
 
 function toDraft(): AdminUserDraft {
@@ -128,6 +144,7 @@ function toDraft(): AdminUserDraft {
     phone: draft.phone.trim(),
     roles: roles.value.map(Number),
     depot: depot.value === null ? null : Number(depot.value),
+    section: section.value === null ? null : Number(section.value),
     categoryType: category.value === null ? null : Number(category.value),
     disabled: disabled.value === 'yes',
     password: draft.password,

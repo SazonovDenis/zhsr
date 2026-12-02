@@ -26,14 +26,15 @@ final class CurrentUserSql {
     }
 
     /**
-     * Текущее депо сотрудника (id, station) - незакрытая запись usr_depot: она одна или её нет. Параметр: usr.
+     * Текущее депо сотрудника (depot, station) - депо незакрытой записи usr_relation: запись одна или её нет; у записи с
+     * участком вместо депо depot пуст. Параметр: usr.
      */
     static String currentDepot() {
         return """
-                select depot.id, depot.station
-                from usr_depot
-                join depot on depot.id = usr_depot.depot
-                where usr_depot.usr = :usr and usr_depot.dend is null
+                select usr_relation.depot, depot.station
+                from usr_relation
+                left join depot on depot.id = usr_relation.depot
+                where usr_relation.usr = :usr and usr_relation.dend is null
                 """;
     }
 

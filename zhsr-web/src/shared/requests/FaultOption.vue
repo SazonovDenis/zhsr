@@ -33,8 +33,7 @@ const kind = computed(() => (typeof props.item.data?.kind === 'string' ? props.i
 
   &--group {
     padding-left: 1rem;
-    font-size: 0.8rem;
-    font-weight: 600;
+    font-weight: 700;
   }
 
   &--fault {

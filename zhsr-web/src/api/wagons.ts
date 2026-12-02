@@ -26,8 +26,10 @@ export interface WagonOption {
 export interface WagonRow extends WagonOption {
   /** модель — id справочника WagonModel; null — не задана */
   modelType: number | null
-  /** депо приписки — id справочника Depot; null — не задано */
+  /** принадлежность: депо приписки — id справочника Depot; null — принадлежность участком или не задана */
   depot: number | null
+  /** принадлежность: участок — id справочника Section; null — принадлежность депо или не задана */
+  section: number | null
   /** с какого времени вагон в этом расположении, ISO с часовым поясом; null — расположение не задано */
   dbegLocation: string | null
   /** состояние вагона — id справочника WagonState (константы WagonStatus) */
@@ -85,6 +87,8 @@ export interface WagonFilter {
   ids?: number[]
   /** станция — id справочника Station */
   station: number | null
+  /** участок — id справочника Section: вагон на станции участка, в депо или парке отстоя при ней; не задано — без отбора */
+  section?: number | null
   /** рейс — id рейса (api/trips.ts) */
   trip: number | null
   /** виды расположения — id справочника LocationKind */
@@ -105,10 +109,10 @@ export interface WagonFilter {
  */
 export function wagonQuery(filter: WagonFilter): WagonFilter {
   if (!filter.number.trim()) return filter
-  return { number: filter.number, station: null, trip: null, locationKinds: [], states: [], at: filter.at ?? null, plan: filter.plan ?? false }
+  return { number: filter.number, station: null, section: null, trip: null, locationKinds: [], states: [], at: filter.at ?? null, plan: filter.plan ?? false }
 }
 
-/** Новый вагон: паспорт (wagon), депо приписки, начальное расположение и состояние. */
+/** Новый вагон: паспорт (wagon), принадлежность (депо приписки или участок), начальное расположение и состояние. */
 export interface WagonDraft {
   number: string
   /** тип вагона — id справочника WagonType */
@@ -117,8 +121,10 @@ export interface WagonDraft {
   modelType: number | null
   buildYear: string
   maker: string
-  /** депо приписки — id справочника Depot */
+  /** принадлежность: депо приписки — id справочника Depot; ровно одно из depot и section */
   depot: number | null
+  /** принадлежность: участок — id справочника Section */
+  section: number | null
   /** вид начального расположения — id справочника LocationKind: депо, парк отстоя или станция */
   locationType: number
   /** место: id справочника Depot, Yard или Station — по виду расположения */

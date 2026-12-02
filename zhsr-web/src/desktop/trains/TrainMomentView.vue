@@ -82,6 +82,7 @@ import { crewNorm } from '@/shared/trips/crewNorm'
 import CellMomentPlans from './cells/CellMomentPlans.vue'
 import CellMomentState from './cells/CellMomentState.vue'
 import { locationColumn, stateColumn, wagonColumn } from '../wagons/compositionColumns'
+import { sameNode } from '@/shared/section'
 import CellWagonReadiness from './cells/CellWagonReadiness.vue'
 import type { MomentWagonDetails, ReadinessEntry, TripMoment } from './tripMoment'
 import { MOMENT_PLANS, TRIP_READINESS } from './tripMoment'
@@ -396,10 +397,16 @@ function departureEntries(wagon: number): ReadinessEntry[] {
   const r = rows.value.find((x) => x.wagon === wagon)
   if (r?.ghost && own.length && r.locationType !== null && r.locationType !== LocationType.TRIP) {
     const elsewhere = r.station !== props.trip!.departureStation
+    // другой участок - нужен рейс (красная), другая станция своего участка - передача (жёлтая)
+    const otherSection = elsewhere && !sameNode(r.station, props.trip!.departureStation)
     if (elsewhere || r.locationType !== LocationType.STATION)
       res.push({
-        title: elsewhere ? t('На другой станции') : t('Нужна передача на станцию'),
-        level: elsewhere ? ReadinessLevel.CRITICAL : ReadinessLevel.PROBLEM,
+        title: otherSection
+          ? t('В другом участке')
+          : elsewhere
+            ? t('На другой станции')
+            : t('Нужна передача на станцию'),
+        level: otherSection ? ReadinessLevel.CRITICAL : ReadinessLevel.PROBLEM,
         lines: [
           t('На момент отправления: {place} • {kind}', {
             place: placeText(r.locationType, r.place),

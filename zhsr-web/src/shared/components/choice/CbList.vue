@@ -115,30 +115,37 @@
         <div v-if="source?.loading" class="cb-list__state q-ma-sm"><q-spinner color="primary" size="1.5rem" /></div>
         <ErrorBox v-else-if="source?.error" :error="source.error" :retry="retrySource" class="cb-list__error q-ma-sm" />
         <div v-else ref="optionsEl" class="cb-list__options">
-          <div
-            v-for="(item, index) in filtered"
-            :key="item.id"
-            class="cb-list__option q-py-sm q-px-md"
-            :class="{
-              'cb-list__option--selected bg-selected': single && isSelected(item),
-              'cb-list__option--highlighted': index === highlighted,
-              'cb-list__option--disabled': isDisabled(item),
-            }"
-            @click.stop="onOptionClick(item)"
-            @mouseenter="highlighted = index"
-          >
-            <q-checkbox
-              v-if="!single"
-              :model-value="isSelected(item)"
-              dense
-              :disable="isDisabled(item)"
-              @update:model-value="onOptionClick(item)"
-              @click.stop
-            />
-            <span class="cb-list__option-body">
-              <slot name="option" :item="item"><CbOption :item="item" /></slot>
-            </span>
-          </div>
+          <template v-for="(item, index) in filtered" :key="item.id">
+            <!-- второй уровень: заголовок группы перед первым вариантом группы -->
+            <div v-if="item.group && item.group !== filtered[index - 1]?.group" class="cb-list__group q-py-xs q-px-md">
+              {{ t(item.group) }}
+            </div>
+            <div
+              class="cb-list__option q-py-sm"
+              :class="[
+                item.group ? 'q-pl-lg q-pr-md' : 'q-px-md',
+                {
+                  'cb-list__option--selected bg-selected': single && isSelected(item),
+                  'cb-list__option--highlighted': index === highlighted,
+                  'cb-list__option--disabled': isDisabled(item),
+                },
+              ]"
+              @click.stop="onOptionClick(item)"
+              @mouseenter="highlighted = index"
+            >
+              <q-checkbox
+                v-if="!single"
+                :model-value="isSelected(item)"
+                dense
+                :disable="isDisabled(item)"
+                @update:model-value="onOptionClick(item)"
+                @click.stop
+              />
+              <span class="cb-list__option-body">
+                <slot name="option" :item="item"><CbOption :item="item" /></slot>
+              </span>
+            </div>
+          </template>
           <div v-if="filtered.length === 0 && customCandidates.length === 0" class="cb-list__no-options q-pa-sm">
             {{ t('Нет вариантов') }}
           </div>
@@ -206,6 +213,11 @@ import { displayOf, effectiveOf, isDisabled, labelOf, modelIds, modelOf, nextEna
  * обычное поле поиска. item.search — дополнительный текст для поиска: «Карага» находит маршрут через Караганду.
  * Сложный вид строки собирается в предметном компоненте поверх CbList (пример — RouteOption), сам CbList про
  * предметную область не знает.
+ * item.group — второй уровень: вариант показывается под заголовком своей группы (текст на русском, переводится при
+ * показе). Варианты одной группы вызывающий ставит в values подряд; поиск отбирает варианты, заголовок остаётся у
+ * тех, что нашлись.
+ * hiddenValues — значения, которых нет в списке, но выбранное из них видно в поле: например, сотрудник, найденный
+ * поиском, когда без поиска список короче.
  * Событие open — список открывается: значения, которые зависят от обстоятельств, можно загрузить в этот момент.
  * Событие search — изменился текст поиска: варианты, которые ищет сервер, владелец загружает по нему; CbList по-прежнему
  * отбирает из values строки, подходящие к тексту.
@@ -234,6 +246,8 @@ const props = withDefaults(
     disabled?: boolean
     /** single: без крестика сброса в поле */
     noClear?: boolean
+    /** значения, которые не показываются в списке, но выбранное из них видно в поле (например, найденное поиском) */
+    hiddenValues?: ChoiceItem[]
   }>(),
   {
     single: false,
@@ -248,6 +262,7 @@ const props = withDefaults(
     source: null,
     disabled: false,
     noClear: false,
+    hiddenValues: () => [],
   },
 )
 
@@ -343,7 +358,7 @@ const customCandidates = computed(() => {
 })
 
 watch(() => props.modelValue, syncSelected, { immediate: true })
-watch(() => props.values, syncSelected)
+watch(() => [props.values, props.hiddenValues], syncSelected)
 watch(query, (text) => {
   highlighted.value = -1
   emit('search', text ?? '')
@@ -354,7 +369,7 @@ watch(query, (text) => {
 function syncSelected() {
   const list: ChoiceItem[] = []
   for (const id of modelIds(props.modelValue)) {
-    const item = props.values.find((v) => v.id === id)
+    const item = props.values.find((v) => v.id === id) ?? props.hiddenValues.find((v) => v.id === id)
     if (item) {
       list.push(item)
     } else if (props.allowCustom) {
@@ -976,6 +991,12 @@ onBeforeUnmount(() => {
       background: transparent;
     }
   }
+}
+
+.cb-list__group {
+  color: $zs-text;
+  font-size: 0.9rem;
+  font-weight: 700;
 }
 
 .cb-list__option-body {

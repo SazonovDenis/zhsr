@@ -30,7 +30,7 @@ import java.util.Objects;
  * Сотрудники: список с тем, где сотрудник сейчас и на какой рейс назначен; перемещение в другое депо и смена категории
  * проводника. Доступно планировщику вагонов, планировщику проводников и администратору.
  * <p>
- * Депо и категория - периоды (usr_depot, usr_category): новое значение закрывает текущий период временем изменения и
+ * Принадлежность и категория - периоды (usr_relation, usr_category): новое значение закрывает текущий период временем изменения и
  * открывает новый с этого времени.
  */
 @Service
@@ -87,7 +87,7 @@ public class StaffService {
                 List.of(TripStatus.IN_PROGRESS))).isEmpty()) {
             throw ApiException.conflict("Сотрудник в рейсе: переместить его можно после прибытия");
         }
-        setPeriod(id, "usr_depot", "depot", body.value(), body.time(), "Сотрудник уже в этом депо");
+        setPeriod(id, "usr_relation", "depot", body.value(), body.time(), "Сотрудник уже в этом депо");
         currentUserService.evict(id);
         return row(id);
     }
@@ -138,7 +138,7 @@ public class StaffService {
     }
 
     /**
-     * Период сотрудника (usr_depot, usr_category) со значением value с времени time: текущий период закрывается этим
+     * Период сотрудника (usr_relation, usr_category) со значением value с времени time: текущий период закрывается этим
      * временем. Время - не в будущем и не раньше начала текущего периода.
      */
     private void setPeriod(long usr, String table, String column, long value, OffsetDateTime time, String same)

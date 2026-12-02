@@ -1,0 +1,300 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- Участок (узел): группа станций, между которыми вагоны и сотрудники передаются без рейса. Участок - уровень выше
+         станции, привязки депо, парков отстоя, вагонов и сотрудников остаются: участок депо и парка отстоя - участок
+         их станции, участок вагона - участок его расположения (wagon_location), участок сотрудника - участок его
+         расположения (usr_location) или принадлежности (usr_relation). Станция без участка - сама по себе. -->
+
+    <changeSet id="12-section-section" author="zhsr">
+        <createTable tableName="section">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="code" type="varchar(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="name" type="varchar(255)">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="12-section-uq_section_code" author="zhsr">
+        <addUniqueConstraint tableName="section" columnNames="code" constraintName="uq_section_code"/>
+    </changeSet>
+
+    <!-- участок станции; пусто - станция не входит в участок -->
+    <changeSet id="12-section-station-section" author="zhsr">
+        <addColumn tableName="station">
+            <column name="section" type="bigint"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="12-section-fk_station_section" author="zhsr">
+        <addForeignKeyConstraint baseTableName="station" baseColumnNames="section" constraintName="fk_station_section"
+                                 referencedTableName="section" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="12-section-ix_station_section" author="zhsr">
+        <createIndex tableName="station" indexName="ix_station_section">
+            <column name="section"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- принадлежность сотрудника: депо или участок (ровно одно из двух), к которым сотрудник приписан постоянно, как
+         вагон к депо приписки; заполняется редко. Участок сотрудника с депо - участок станции депо. Запись действует с
+         dbeg по dend (не включая); dend пуст - текущая запись. Заменяет usr_depot. -->
+    <changeSet id="12-section-usr_relation" author="zhsr">
+        <createTable tableName="usr_relation">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="usr" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="dbeg" type="timestamptz">
+                <constraints nullable="false"/>
+            </column>
+            <column name="dend" type="timestamptz"/>
+            <column name="depot" type="bigint"/>
+            <column name="section" type="bigint"/>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="12-section-fk_usr_relation_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr_relation" baseColumnNames="usr" constraintName="fk_usr_relation_usr"
+                                 referencedTableName="usr" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="12-section-fk_usr_relation_depot" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr_relation" baseColumnNames="depot" constraintName="fk_usr_relation_depot"
+                                 referencedTableName="depot" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="12-section-fk_usr_relation_section" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr_relation" baseColumnNames="section" constraintName="fk_usr_relation_section"
+                                 referencedTableName="section" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="12-section-ix_usr_relation_depot" author="zhsr">
+        <createIndex tableName="usr_relation" indexName="ix_usr_relation_depot">
+            <column name="depot"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="12-section-ix_usr_relation_section" author="zhsr">
+        <createIndex tableName="usr_relation" indexName="ix_usr_relation_section">
+            <column name="section"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="12-section-ck_usr_relation_period" author="zhsr">
+        <sql>alter table usr_relation add constraint ck_usr_relation_period check (dend is null or dend &gt; dbeg)</sql>
+    </changeSet>
+
+    <!-- принадлежность: ровно одно из депо и участка -->
+    <changeSet id="12-section-ck_usr_relation_one" author="zhsr">
+        <sql>alter table usr_relation add constraint ck_usr_relation_one check (num_nonnulls(depot, section) = 1)</sql>
+    </changeSet>
+
+    <!-- у сотрудника одна текущая запись -->
+    <changeSet id="12-section-ux_usr_relation_current" author="zhsr">
+        <sql>create unique index ux_usr_relation_current on usr_relation (usr) where dend is null</sql>
+    </changeSet>
+
+    <!-- периоды сотрудника не пересекаются -->
+    <changeSet id="12-section-ex_usr_relation_overlap" author="zhsr">
+        <sql>alter table usr_relation add constraint ex_usr_relation_overlap exclude using gist (usr with =, tstzrange(dbeg, dend) with &amp;&amp;)</sql>
+    </changeSet>
+
+    <!-- перенос usr_depot: те же периоды, депо -->
+    <changeSet id="12-section-usr_relation-copy" author="zhsr">
+        <sql>
+            insert into usr_relation (usr, dbeg, dend, depot)
+            select usr, dbeg, dend, depot from usr_depot order by id
+        </sql>
+    </changeSet>
+
+    <changeSet id="12-section-usr_depot-drop" author="zhsr">
+        <dropTable tableName="usr_depot"/>
+    </changeSet>
+
+    <!-- текущее расположение сотрудника - станция или рейс (location_type: 1 - станция, 3 - рейс), как wagon_location;
+         пополняется отметками рейсов бригады и ручной правкой. Записей нет - сотрудник на станции депо из
+         usr_relation. Запись действует с dbeg по dend (не включая); dend пуст - текущая запись. -->
+    <changeSet id="12-section-usr_location" author="zhsr">
+        <createTable tableName="usr_location">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="usr" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="dbeg" type="timestamptz">
+                <constraints nullable="false"/>
+            </column>
+            <column name="dend" type="timestamptz"/>
+            <column name="location_type" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="station" type="bigint"/>
+            <column name="trip" type="bigint"/>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="12-section-fk_usr_location_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr_location" baseColumnNames="usr" constraintName="fk_usr_location_usr"
+                                 referencedTableName="usr" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="12-section-fk_usr_location_location_type" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr_location" baseColumnNames="location_type" constraintName="fk_usr_location_location_type"
+                                 referencedTableName="location_type" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="12-section-fk_usr_location_station" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr_location" baseColumnNames="station" constraintName="fk_usr_location_station"
+                                 referencedTableName="station" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="12-section-fk_usr_location_trip" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr_location" baseColumnNames="trip" constraintName="fk_usr_location_trip"
+                                 referencedTableName="trip" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="12-section-ck_usr_location_period" author="zhsr">
+        <sql>alter table usr_location add constraint ck_usr_location_period check (dend is null or dend &gt; dbeg)</sql>
+    </changeSet>
+
+    <!-- у сотрудника ровно одно расположение -->
+    <changeSet id="12-section-ck_usr_location_one" author="zhsr">
+        <sql>alter table usr_location add constraint ck_usr_location_one check (num_nonnulls(station, trip) = 1)</sql>
+    </changeSet>
+
+    <!-- заполнена ссылка, заданная видом расположения; id из location_type.tsv: 1 - станция, 3 - рейс -->
+    <changeSet id="12-section-ck_usr_location_location_type" author="zhsr">
+        <sql>alter table usr_location add constraint ck_usr_location_location_type check ((location_type = 1 and station is not null) or (location_type = 3 and trip is not null))</sql>
+    </changeSet>
+
+    <!-- у сотрудника одна текущая запись -->
+    <changeSet id="12-section-ux_usr_location_current" author="zhsr">
+        <sql>create unique index ux_usr_location_current on usr_location (usr) where dend is null</sql>
+    </changeSet>
+
+    <!-- периоды сотрудника не пересекаются -->
+    <changeSet id="12-section-ex_usr_location_overlap" author="zhsr">
+        <sql>alter table usr_location add constraint ex_usr_location_overlap exclude using gist (usr with =, tstzrange(dbeg, dend) with &amp;&amp;)</sql>
+    </changeSet>
+
+    <changeSet id="12-section-ix_usr_location_station_current" author="zhsr">
+        <sql>create index ix_usr_location_station_current on usr_location (station) where dend is null</sql>
+    </changeSet>
+
+    <changeSet id="12-section-ix_usr_location_trip_current" author="zhsr">
+        <sql>create index ix_usr_location_trip_current on usr_location (trip) where dend is null</sql>
+    </changeSet>
+
+    <!-- принадлежность вагона: депо приписки или участок (ровно одно из двух) с историей; заменяет wagon.depot.
+         Участок вагона для подбора - участок его расположения (wagon_location), не принадлежности. Запись действует с
+         dbeg по dend (не включая); dend пуст - текущая запись. Меняет только администратор. -->
+    <changeSet id="12-section-wagon_relation" author="zhsr">
+        <createTable tableName="wagon_relation">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="wagon" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="dbeg" type="timestamptz">
+                <constraints nullable="false"/>
+            </column>
+            <column name="dend" type="timestamptz"/>
+            <column name="depot" type="bigint"/>
+            <column name="section" type="bigint"/>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="12-section-fk_wagon_relation_wagon" author="zhsr">
+        <addForeignKeyConstraint baseTableName="wagon_relation" baseColumnNames="wagon" constraintName="fk_wagon_relation_wagon"
+                                 referencedTableName="wagon" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="12-section-fk_wagon_relation_depot" author="zhsr">
+        <addForeignKeyConstraint baseTableName="wagon_relation" baseColumnNames="depot" constraintName="fk_wagon_relation_depot"
+                                 referencedTableName="depot" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="12-section-fk_wagon_relation_section" author="zhsr">
+        <addForeignKeyConstraint baseTableName="wagon_relation" baseColumnNames="section" constraintName="fk_wagon_relation_section"
+                                 referencedTableName="section" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="12-section-ix_wagon_relation_depot" author="zhsr">
+        <createIndex tableName="wagon_relation" indexName="ix_wagon_relation_depot">
+            <column name="depot"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="12-section-ix_wagon_relation_section" author="zhsr">
+        <createIndex tableName="wagon_relation" indexName="ix_wagon_relation_section">
+            <column name="section"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="12-section-ck_wagon_relation_period" author="zhsr">
+        <sql>alter table wagon_relation add constraint ck_wagon_relation_period check (dend is null or dend &gt; dbeg)</sql>
+    </changeSet>
+
+    <!-- принадлежность: ровно одно из депо и участка -->
+    <changeSet id="12-section-ck_wagon_relation_one" author="zhsr">
+        <sql>alter table wagon_relation add constraint ck_wagon_relation_one check (num_nonnulls(depot, section) = 1)</sql>
+    </changeSet>
+
+    <!-- у вагона одна текущая запись -->
+    <changeSet id="12-section-ux_wagon_relation_current" author="zhsr">
+        <sql>create unique index ux_wagon_relation_current on wagon_relation (wagon) where dend is null</sql>
+    </changeSet>
+
+    <!-- периоды вагона не пересекаются -->
+    <changeSet id="12-section-ex_wagon_relation_overlap" author="zhsr">
+        <sql>alter table wagon_relation add constraint ex_wagon_relation_overlap exclude using gist (wagon with =, tstzrange(dbeg, dend) with &amp;&amp;)</sql>
+    </changeSet>
+
+    <!-- перенос wagon.depot: первая запись с даты ввода вагона в эксплуатацию (полночь по Алматы); вагон без депо
+         записи не получает -->
+    <changeSet id="12-section-wagon_relation-copy" author="zhsr">
+        <sql>
+            insert into wagon_relation (wagon, dbeg, depot)
+            select id, dbeg::timestamp at time zone 'Asia/Almaty', depot from wagon where depot is not null order by id
+        </sql>
+    </changeSet>
+
+    <changeSet id="12-section-wagon-depot-drop" author="zhsr">
+        <dropForeignKeyConstraint baseTableName="wagon" constraintName="fk_wagon_depot"/>
+        <dropColumn tableName="wagon" columnName="depot"/>
+    </changeSet>
+
+    <!-- кэш wagon_info: текущая запись принадлежности вагона wagon_relation; пусто - принадлежности нет -->
+    <changeSet id="12-section-wagon_info-wagon_relation" author="zhsr">
+        <addColumn tableName="wagon_info">
+            <column name="wagon_relation" type="bigint"/>
+        </addColumn>
+        <sql>
+            update wagon_info set wagon_relation = wagon_relation.id
+            from wagon_relation
+            where wagon_relation.wagon = wagon_info.wagon and wagon_relation.dend is null
+        </sql>
+    </changeSet>
+
+    <changeSet id="12-section-fk_wagon_info_wagon_relation" author="zhsr">
+        <addForeignKeyConstraint baseTableName="wagon_info" baseColumnNames="wagon_relation" constraintName="fk_wagon_info_wagon_relation"
+                                 referencedTableName="wagon_relation" referencedColumnNames="id"/>
+    </changeSet>
+
+</databaseChangeLog>

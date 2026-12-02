@@ -46,7 +46,7 @@ final class ListSql {
     static SqlQuery wagons(WagonFilter filter, Visibility.Access access, ListSort sort, Integer limit) {
         SqlWhere where = new SqlWhere();
         where.visible(
-                access.byDepot() ? (access.depot() == null ? "true" : "wagon.depot = :visDepot") : null,
+                access.byDepot() ? (access.depot() == null ? "true" : "wagon_relation.depot = :visDepot") : null,
                 access.allTripWagons() ? "wagon.id in " + TripWagonSql.wagonsOf("visTrip") : null,
                 access.wagons().isEmpty() ? null : "wagon.id = any(:visWagons)",
                 access);
@@ -78,6 +78,28 @@ final class ListSql {
                      or wagon_info.yard in (select yard.id from yard where yard.station = :station))""",
                     "station", filter.station());
         }
+        if (filter.section() != null) {
+            where.add(plan ? """
+                    ((wagon_at.location_type = :stationType
+                      and wagon_at.place in (select station.id from station where station.section = :section))
+                     or (wagon_at.location_type = :depotType
+                         and wagon_at.place in (select depot.id from depot
+                                                join station on station.id = depot.station
+                                                where station.section = :section))
+                     or (wagon_at.location_type = :yardType
+                         and wagon_at.place in (select yard.id from yard
+                                                join station on station.id = yard.station
+                                                where station.section = :section)))"""
+                    : """
+                    (wagon_info.station in (select station.id from station where station.section = :section)
+                     or wagon_info.depot in (select depot.id from depot
+                                             join station on station.id = depot.station
+                                             where station.section = :section)
+                     or wagon_info.yard in (select yard.id from yard
+                                            join station on station.id = yard.station
+                                            where station.section = :section))""",
+                    "section", filter.section());
+        }
         if (filter.trip() != null) {
             where.add("wagon_info.trip = :trip", "trip", filter.trip());
         }
@@ -85,7 +107,8 @@ final class ListSql {
         where.any(place + ".wagon_status_type", "states", filter.states());
 
         return where.query(with + """
-                select wagon.id, wagon.number, wagon.wagon_type, wagon.model_type, wagon.depot,
+                select wagon.id, wagon.number, wagon.wagon_type, wagon.model_type,
+                       wagon_relation.depot, wagon_relation.section,
                        wagon_info.location_type,
                        coalesce(wagon_info.station, wagon_info.depot, wagon_info.yard, wagon_info.trip) as place,
                        wagon_info.trip, wagon_info.dbeg_location, wagon_info.wagon_status_type,
@@ -93,6 +116,7 @@ final class ListSql {
                        wagon_info.run_km, wagon.initial_run_km, wagon.maker, wagon.build_year, wagon.dbeg, wagon.dend
                 from wagon
                 join wagon_info on wagon_info.wagon = wagon.id
+                left join wagon_relation on wagon_relation.id = wagon_info.wagon_relation
                 """ + (plan ? "join wagon_at on wagon_at.id = wagon.id\n" : ""), sort.orderBy(WAGON_SORT, "wagon.number") + (limit == null ? "" : "\nlimit " + limit));
     }
 

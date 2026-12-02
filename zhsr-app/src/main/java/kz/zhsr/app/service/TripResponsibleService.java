@@ -54,11 +54,14 @@ public class TripResponsibleService {
     private final Db db;
     private final WagonJournal wagonJournal;
     private final RefResolver refResolver;
+    private final SectionService sectionService;
 
-    public TripResponsibleService(Db db, WagonJournal wagonJournal, RefResolver refResolver) {
+    public TripResponsibleService(Db db, WagonJournal wagonJournal, RefResolver refResolver,
+                                  SectionService sectionService) {
         this.db = db;
         this.wagonJournal = wagonJournal;
         this.refResolver = refResolver;
+        this.sectionService = sectionService;
     }
 
     /**
@@ -458,7 +461,7 @@ public class TripResponsibleService {
         return crew.getTrip().getArrivalStation();
     }
 
-    /** Бригада рейса, затем сотрудники депо станции; по ФИО. */
+    /** Бригада рейса, затем сотрудники узла станции; по ФИО. */
     private List<ResponsibleCandidate> candidates(TripCrew crew, Long station) throws Exception {
         Map<Long, ResponsibleCandidate> res = new LinkedHashMap<>();
         for (TripCrew.Member m : crew.getCrew()) {
@@ -466,8 +469,8 @@ public class TripResponsibleService {
             c.setCrewDutyType(m.getCrewDutyType());
         }
         if (station != null) {
-            for (DbRec r : db.loadSql(WagonSql.depotStaff(), Map.of("station", station))) {
-                res.computeIfAbsent(r.getLong("id"), ResponsibleCandidate::candidate).setDepotStaff(true);
+            for (Long usr : sectionService.staff(station)) {
+                res.computeIfAbsent(usr, ResponsibleCandidate::candidate).setDepotStaff(true);
             }
         }
         return new ArrayList<>(res.values());

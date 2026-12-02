@@ -21,7 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Ввод вагона в эксплуатацию (Ф-ВАГ-01): паспорт, депо приписки, пробег на момент ввода, начальное расположение и
+ * Ввод вагона в эксплуатацию (Ф-ВАГ-01): паспорт, принадлежность (депо приписки или участок), пробег на момент ввода, начальное расположение и
  * состояние. Исправление данных вагона (Ф-ВАГ-08): те же поля. Вводит и исправляет администратор.
  */
 @Service
@@ -35,7 +35,8 @@ public class WagonEntryService {
      * @param modelType       модель (model_type)
      * @param buildYear       год постройки; null - не указан
      * @param maker           изготовитель; пусто - не указан
-     * @param depot           депо приписки (depot)
+     * @param depot           принадлежность: депо приписки (depot); ровно одно из depot и section
+     * @param section         принадлежность: участок (section)
      * @param dbeg            дата ввода в эксплуатацию
      * @param initialRunKm    пробег на момент ввода, км; null - 0
      * @param locationType    вид начального расположения: станция, депо или парк отстоя (location_type)
@@ -43,7 +44,7 @@ public class WagonEntryService {
      * @param wagonStatusType начальное состояние (wagon_status_type), кроме «в пути»
      */
     public record WagonBody(String number, Long wagonType, Long modelType, Integer buildYear, String maker, Long depot,
-                            LocalDate dbeg, Integer initialRunKm, Long locationType, Long place,
+                            Long section, LocalDate dbeg, Integer initialRunKm, Long locationType, Long place,
                             Long wagonStatusType) {
     }
 
@@ -52,9 +53,12 @@ public class WagonEntryService {
     private final ListService listService;
     private final WagonJournal wagonJournal;
     private final WagonRun wagonRun;
+    private final WagonRelationJournal wagonRelationJournal;
 
     public WagonEntryService(Db db, CurrentUserService currentUserService, ListService listService,
-                             WagonJournal wagonJournal, WagonRun wagonRun) {
+                             WagonJournal wagonJournal, WagonRun wagonRun,
+                             WagonRelationJournal wagonRelationJournal) {
+        this.wagonRelationJournal = wagonRelationJournal;
         this.db = db;
         this.currentUserService = currentUserService;
         this.listService = listService;
@@ -64,10 +68,10 @@ public class WagonEntryService {
 
     /**
      * Кэш и журналы вагона: удаляются вместе с ним, от ссылающихся на другие к остальным; кэш wagon_info ссылается на
-     * журнал ответственных - первым; состав ответственных (wagon_responsible_usr) - каскадом.
+     * журнал ответственных и принадлежности - первым; состав ответственных (wagon_responsible_usr) - каскадом.
      */
     private static final List<String> WAGON_JOURNALS = List.of(
-            "wagon_info", "wagon_edit", "wagon_responsible", "wagon_status", "wagon_location");
+            "wagon_info", "wagon_relation", "wagon_edit", "wagon_responsible", "wagon_status", "wagon_location");
 
     /**
      * Удалить вагон (DELETE /wagons/{id}): администратор. Журналы вагона удаляются вместе с ним; на вагон ссылаются
@@ -105,7 +109,8 @@ public class WagonEntryService {
             throw ApiException.forbidden("Вагон вводит администратор");
         }
         String number = number(body);
-        if (body.wagonType() == null || body.modelType() == null || body.depot() == null || body.dbeg() == null
+        if (body.wagonType() == null || body.modelType() == null || (body.depot() == null) == (body.section() == null)
+                || body.dbeg() == null
                 || body.locationType() == null || body.place() == null || body.wagonStatusType() == null) {
             throw ApiException.badRequest("Заполните все поля");
         }
@@ -139,6 +144,7 @@ public class WagonEntryService {
             info.put("wagon_status_type", body.wagonStatusType());
             info.put("run_km", initialRunKm);
             db.insertRec("wagon_info", info);
+            wagonRelationJournal.set(id, body.depot(), body.section(), now);
         } catch (Exception e) {
             throw DbErrors.translate(e);
         }
@@ -148,7 +154,7 @@ public class WagonEntryService {
     /**
      * Исправить данные вагона (PUT /wagons/{id}): паспорт - без ограничений; изменённые расположение и состояние -
      * ручная правка wagon_edit без комментария: новые записи журналов текущим временем, ответственные не меняются.
-     * Модель, депо приписки, расположение и состояние могут быть пусты: пустые расположение и состояние не меняются.
+     * Модель, принадлежность, расположение и состояние могут быть пусты: пустые принадлежность, расположение и состояние не меняются.
      *
      * @return вагон как строка списка вагонов
      * @throws ApiException 403 - не администратор; 400 - не заполнено или неверно; 409 - номер уже есть, вагон в рейсе
@@ -180,8 +186,17 @@ public class WagonEntryService {
             throw DbErrors.translate(e);
         }
         wagonRun.recalc(id);
+        changeRelation(id, body);
         changeState(id, body, me);
         return listService.wagonByNumber(number);
+    }
+
+    /** Принадлежность: изменённая при исправлении - новая запись журнала; не указана - не меняется. */
+    private void changeRelation(long id, WagonBody body) throws Exception {
+        if (body.depot() == null && body.section() == null) {
+            return;
+        }
+        wagonRelationJournal.set(id, body.depot(), body.section(), OffsetDateTime.now());
     }
 
     /** Изменённые при исправлении расположение и состояние - в журналы, одной ручной правкой. */
@@ -248,7 +263,6 @@ public class WagonEntryService {
         wagon.put("build_year", body.buildYear());
         wagon.put("maker", body.maker() == null || body.maker().isBlank() ? null : body.maker().trim());
         wagon.put("dbeg", body.dbeg());
-        wagon.put("depot", body.depot());
         wagon.put("initial_run_km", initialRunKm);
         return wagon;
     }

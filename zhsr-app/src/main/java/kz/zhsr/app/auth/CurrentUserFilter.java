@@ -5,6 +5,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -18,6 +20,8 @@ import java.util.Set;
  * Сверяет сотрудника из сеанса с {@link CurrentUserService#load} (кэш, затем БД): отключённый или удалённый
  * сотрудник теряет сеанс, изменённые роли и депо попадают в сеанс сразу.
  * <p>
+ * Сотрудник, которого не удалось загрузить, теряет сеанс так же: запрос получает 401, а не 500.
+ * <p>
  * Сотрудник, который должен сменить пароль ({@link CurrentUser#mustChangePassword}), получает на любой запрос, кроме входа,
  * смены пароля и выхода, ответ 406 {"message": "Смените пароль"}: фронт по нему переходит на страницу смены пароля.
  * <p>
@@ -29,6 +33,8 @@ public class CurrentUserFilter extends OncePerRequestFilter {
      * Запросы, разрешённые до смены пароля.
      */
     static final Set<String> PASSWORD_CHANGE_PATHS = Set.of("/session/password", "/session/login", "/session/logout");
+
+    private static final Logger log = LoggerFactory.getLogger(CurrentUserFilter.class);
 
     private final CurrentUserService currentUserService;
 
@@ -42,8 +48,19 @@ public class CurrentUserFilter extends OncePerRequestFilter {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         CurrentUser fresh = null;
         if (auth != null && auth.getPrincipal() instanceof CurrentUser user) {
-            fresh = currentUserService.load(user.id());
             HttpSession session = request.getSession(false);
+            try {
+                fresh = currentUserService.load(user.id());
+            } catch (RuntimeException e) {
+                // сотрудника из сеанса не загрузить (в БД нет данных, схема изменилась): сеанс негоден, ошибка входа
+                log.error("Не удалось загрузить сотрудника {} из сеанса, сеанс сброшен", user.id(), e);
+                if (session != null) {
+                    session.invalidate();
+                }
+                SecurityContextHolder.clearContext();
+                chain.doFilter(request, response);
+                return;
+            }
             if (fresh == null) {
                 if (session != null) {
                     session.invalidate();

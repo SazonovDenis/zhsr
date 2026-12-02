@@ -3,7 +3,13 @@
     <div>{{ t(row.pendingWithProperty ? 'с имуществом' : 'без имущества') }}</div>
     <div class="cell-transfer-property__note">{{ t('ожидает приёма, акт № {n}', { n: row.pendingAct }) }}</div>
   </div>
-  <CbSegment v-else single :model-value="value" :values="choices" @update:model-value="pick" />
+  <CbSegment
+    v-else
+    single
+    :model-value="value"
+    :values="choices"
+    @update:model-value="pick"
+  />
 </template>
 
 <script setup lang="ts">
@@ -25,10 +31,11 @@ const props = defineProps<CellProps<TransferWagon>>()
 
 const choice = inject(TRANSFER_CHOICE)!
 
-const choices = [
-  { id: 'with', text: 'с имуществом' },
-  { id: 'without', text: 'без имущества' },
-]
+// просмотр и приём: значения только показываются
+const choices = computed(() => [
+  { id: 'with', text: 'с имуществом', disabled: choice.readonly },
+  { id: 'without', text: 'без имущества', disabled: choice.readonly },
+])
 
 const value = computed(() => {
   const v = choice.chosen.value[props.row.number]

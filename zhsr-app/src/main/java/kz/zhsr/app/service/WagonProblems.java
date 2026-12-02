@@ -104,15 +104,19 @@ public class WagonProblems {
      */
     private record Data(Map<Long, List<Stay>> stays, Map<Long, List<DbRec>> facts,
                         Map<Long, List<DbRec>> factAttaches, Map<Long, List<DbRec>> trips,
-                        Map<Long, List<DbRec>> attaches, Map<Long, List<DbRec>> detaches, Map<Long, DbRec> places) {
+                        Map<Long, List<DbRec>> attaches, Map<Long, List<DbRec>> detaches, Map<Long, DbRec> places,
+                        Map<Long, Long> sections) {
     }
 
     private final Db db;
     private final RefResolver refResolver;
 
     private final TrainJournalStore journalStore;
+    private final SectionService sectionService;
 
-    public WagonProblems(Db db, RefResolver refResolver, TrainJournalStore journalStore) {
+    public WagonProblems(Db db, RefResolver refResolver, TrainJournalStore journalStore,
+                         SectionService sectionService) {
+        this.sectionService = sectionService;
         this.journalStore = journalStore;
         this.db = db;
         this.refResolver = refResolver;
@@ -593,7 +597,7 @@ public class WagonProblems {
             place.put(r.getLong("wagon"), r);
         }
         return new Data(stays, facts, factAttaches, trips, waiting(wagons, TrainWagonChangeType.ATTACH),
-                waiting(wagons, TrainWagonChangeType.DETACH), place);
+                waiting(wagons, TrainWagonChangeType.DETACH), place, sectionService.sections());
     }
 
     /** Ожидающие планы прицепки или отцепки вагонов по вагонам. */
@@ -673,7 +677,9 @@ public class WagonProblems {
         }
         int type;
         if (!Objects.equals(station, need.station())) {
-            type = WagonProblemType.STATION;
+            // другая станция своего участка - достаточно передачи, другой участок - нужен рейс
+            type = SectionService.sameNode(data.sections(), station, need.station())
+                    ? WagonProblemType.STATION : WagonProblemType.SECTION;
         } else if (UtCnv.toLong(locationType) != LocationType.STATION) {
             type = WagonProblemType.YARD;
         } else {
@@ -719,8 +725,9 @@ public class WagonProblems {
         WagonProblem p = new WagonProblem();
         p.setWagon(new WagonRef(need.wagon()));
         p.setWagonProblemType(type);
-        // вагон не на той станции к отправлению не успеет; передача на станцию и освобождение из поезда возможны
-        p.setReadinessLevel(type == WagonProblemType.STATION ? ReadinessLevel.CRITICAL : ReadinessLevel.PROBLEM);
+        // вагон в другом участке к отправлению не успеет: нужен рейс; на другой станции своего участка, в депо или парке
+        // отстоя - достаточно передачи; освобождение из поезда возможно
+        p.setReadinessLevel(type == WagonProblemType.SECTION ? ReadinessLevel.CRITICAL : ReadinessLevel.PROBLEM);
         p.setNeedDt(need.from());
         return p;
     }

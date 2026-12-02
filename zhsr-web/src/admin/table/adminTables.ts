@@ -6,6 +6,7 @@ import { defineColumns } from '@/shared/components/table/types'
 import { onSessionReset } from '@/shared/sessionState'
 import { sortFields } from '../shared/adminFieldOrder'
 import { sortOrderColumn } from '../shared/sortOrder'
+import { ADMIN_MAPS } from './adminMaps'
 
 /** Порядок показа: у таблицы с этим полем — сортировка по нему по умолчанию и кнопки перестановки строк. */
 export const SORT_ORDER = 'sort_order'
@@ -95,6 +96,8 @@ export function adminColumns(table: AdminTable): Column<AdminRow>[] {
   return defineColumns<AdminRow>(
     sortFields(table.name, table.columns, (col) => col.name)
       .filter((col) => col.listed)
+      // координаты участка — только в диалоге
+      .filter((col) => !(ADMIN_MAPS[table.name]?.ownPoint && (col.name === 'x' || col.name === 'y')))
       // порядок показа — первой колонкой
       .sort((a, b) => Number(b.name === SORT_ORDER) - Number(a.name === SORT_ORDER))
       .map((col) =>

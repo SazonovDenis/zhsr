@@ -87,7 +87,7 @@ public class ListService {
      */
     public WagonRow wagonByNumber(String number) throws Exception {
         String value = number == null ? "" : number.trim();
-        WagonFilter filter = new WagonFilter(null, value, null, null, null, null, null, null, null);
+        WagonFilter filter = new WagonFilter(null, value, null, null, null, null, null, null, null, null);
         List<WagonRow> rows = wagonRows(filter, new ListSort(null, false), WagonRow.class, false).stream()
                 .filter(w -> w.getNumber().equals(value))
                 .toList();

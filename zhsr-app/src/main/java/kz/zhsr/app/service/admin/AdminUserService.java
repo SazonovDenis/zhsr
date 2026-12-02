@@ -24,9 +24,9 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Редактор сотрудников в администрировании: сотрудник, его роли, депо и категория проводника. Только для роли ADMIN.
+ * Редактор сотрудников в администрировании: сотрудник, его роли, принадлежность и категория проводника. Только для роли ADMIN.
  * <p>
- * Сотрудник не удаляется, а отключается (usr.disabled). Депо и категория - периоды (usr_depot, usr_category): другое
+ * Сотрудник не удаляется, а отключается (usr.disabled). Принадлежность и категория - периоды (usr_relation, usr_category): другое
  * значение закрывает текущий (незакрытый) период и открывает новый с текущего момента. Пароль, заданный администратором,
  * сотрудник меняет при входе (usr.change_password).
  */
@@ -63,7 +63,7 @@ public class AdminUserService {
         try {
             id = db.insertRec("usr", values);
             setRoles(id, draft.roles());
-            setPeriod(id, "usr_depot", "depot", draft.depot());
+            setRelation(id, draft.depot(), draft.section());
             setPeriod(id, "usr_category", "category_type", draft.categoryType());
         } catch (Exception e) {
             throw DbErrors.translate(e);
@@ -88,7 +88,7 @@ public class AdminUserService {
         try {
             db.updateRec("usr", values);
             setRoles(id, draft.roles());
-            setPeriod(id, "usr_depot", "depot", draft.depot());
+            setRelation(id, draft.depot(), draft.section());
             setPeriod(id, "usr_category", "category_type", draft.categoryType());
         } catch (Exception e) {
             throw DbErrors.translate(e);
@@ -174,7 +174,37 @@ public class AdminUserService {
     }
 
     /**
-     * Период сотрудника (usr_depot, usr_category) со значением value с текущего момента: прежний период с другим
+     * Принадлежность сотрудника (usr_relation) с текущего момента: ровно одно из депо и участка; прежняя запись с
+     * другим значением закрывается; оба пусты - принадлежности больше нет.
+     */
+    private void setRelation(long usr, Long depot, Long section) throws Exception {
+        if (depot != null && section != null) {
+            throw ApiException.badRequest("Принадлежность - депо или участок, не оба");
+        }
+        Map<String, Object> open = new HashMap<>();
+        open.put("usr", usr);
+        open.put("dend", null);
+        DbRec current = db.loadRec("usr_relation", open);
+        if (current != null && Objects.equals(current.getLong("depot"), depot)
+                && Objects.equals(current.getLong("section"), section)) {
+            return;
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        if (current != null) {
+            db.updateRec("usr_relation", Map.of("id", current.getLong("id"), "dend", now));
+        }
+        if (depot != null || section != null) {
+            Map<String, Object> rec = new HashMap<>();
+            rec.put("usr", usr);
+            rec.put("dbeg", now);
+            rec.put("depot", depot);
+            rec.put("section", section);
+            db.insertRec("usr_relation", rec);
+        }
+    }
+
+    /**
+     * Период сотрудника (usr_category) со значением value с текущего момента: прежний период с другим
      * значением закрывается; value = null - периода больше нет.
      */
     private void setPeriod(long usr, String table, String column, Long value) throws Exception {

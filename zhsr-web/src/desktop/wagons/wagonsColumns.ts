@@ -11,9 +11,11 @@ export const wagonsColumns = defineColumns<WagonRow>([
   { field: 'wagonType', title: 'Тип', width: 'minmax(min-content, 0.67fr)', cell: CellWagonType },
   {
     field: 'depot',
-    title: 'Депо приписки',
+    title: 'Принадлежность',
     width: 'minmax(min-content, 0.6fr)',
-    format: (depot) => dictManager.getValue('Depot', depot as number | null),
+    // депо приписки или участок
+    format: (depot, row) =>
+      row.section ? dictManager.getValue('Section', row.section) : dictManager.getValue('Depot', depot as number | null),
   },
   { field: 'locationType', title: 'Расположение', cell: CellWagonLocation, sortable: true, sortField: 'dbegLocation' },
   { field: 'wagonStatusType', title: 'Состояние', cell: CellWagonState, sortable: true, sortField: 'dbegStatus' },

@@ -33,6 +33,7 @@ const admin = () => import('@/admin/admin')
 const ADMIN_TABLES = [
   'depot',
   'yard',
+  'section',
   'station',
   'stage',
   'wagon_type',
@@ -209,6 +210,12 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'acts/new',
         name: 'transfer',
+        meta: { hideMenu: true },
+        component: () => desktop().then((m) => m.TransferPage),
+      },
+      {
+        path: 'acts/:id(\\d+)',
+        name: 'act',
         meta: { hideMenu: true },
         component: () => desktop().then((m) => m.TransferPage),
       },

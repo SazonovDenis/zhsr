@@ -22,9 +22,11 @@ import java.util.Set;
 
 /**
  * Ответственный за вагон: кого можно назначить. Для рейса (текущего или закончившегося) - бригада рейса и сотрудники
- * депо станции (станция прибытия, станция отцепки или прицепки); для передачи - сотрудники депо станции акта и
- * бригады рейсов поезда вагонов: последнего закончившегося, текущего и ближайшего. Сотрудник депо станции - текущая
- * запись usr_depot на депо этой станции. Роль не важна.
+ * узла станции (станция прибытия, станция отцепки или прицепки); для передачи - сотрудники узла станции акта и
+ * бригады рейсов поезда вагонов: последнего закончившегося, текущего и ближайшего. Сотрудник узла - сотрудник, чьё
+ * текущее расположение (usr_location) - станция участка станции, а без расположения - чья принадлежность
+ * (usr_relation) - депо на станции участка или сам участок; станция без участка - узел из одной станции. Роль не
+ * важна.
  */
 @Service
 public class ResponsibleService {
@@ -32,17 +34,20 @@ public class ResponsibleService {
     private final Db db;
     private final CurrentUserService currentUserService;
     private final RefResolver refResolver;
+    private final SectionService sectionService;
 
-    public ResponsibleService(Db db, CurrentUserService currentUserService, RefResolver refResolver) {
+    public ResponsibleService(Db db, CurrentUserService currentUserService, RefResolver refResolver,
+                              SectionService sectionService) {
         this.db = db;
         this.currentUserService = currentUserService;
         this.refResolver = refResolver;
+        this.sectionService = sectionService;
     }
 
     /**
-     * Кого можно назначить ответственным (GET /wagons/responsibles): сначала бригада, затем сотрудники депо; по ФИО.
+     * Кого можно назначить ответственным (GET /wagons/responsibles): сначала бригада, затем сотрудники узла; по ФИО.
      *
-     * @param station станция: сотрудники её депо; null - у рейса станция прибытия, иначе без них
+     * @param station станция: сотрудники её узла; null - у рейса станция прибытия, иначе без них
      * @param trip    рейс: его бригада; null - без неё
      * @param wagons  id вагонов: бригады рейсов поезда вагонов; пусто - без них
      */
@@ -69,8 +74,8 @@ public class ResponsibleService {
             }
         }
         if (station != null) {
-            for (DbRec r : db.loadSql(WagonSql.depotStaff(), Map.of("station", station))) {
-                res.computeIfAbsent(r.getLong("id"), ResponsibleCandidate::candidate).setDepotStaff(true);
+            for (Long usr : sectionService.staff(station)) {
+                res.computeIfAbsent(usr, ResponsibleCandidate::candidate).setDepotStaff(true);
             }
         }
         List<ResponsibleCandidate> list = new ArrayList<>(res.values());

@@ -107,7 +107,7 @@ defineExpose({ show, close })
   border-radius: 0.3rem;
   background: #fff;
   box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.14);
-  font-size: 0.8rem;
+  font-size: 0.9rem;
 }
 
 .row-menu__item {
@@ -140,7 +140,7 @@ defineExpose({ show, close })
 
 .row-menu__reason {
   color: $zs-text;
-  font-size: 0.7rem;
+  font-size: 0.8rem;
   font-style: italic;
 }
 

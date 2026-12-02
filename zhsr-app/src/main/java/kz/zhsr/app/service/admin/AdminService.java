@@ -351,10 +351,6 @@ public class AdminService {
         if (dict != null) {
             dictService.changed(dict);
         }
-        // признак узловой станции (hub) в справочнике станций зависит от депо
-        if (table.name().equals("depot")) {
-            dictService.changed("Station");
-        }
     }
 
     /**

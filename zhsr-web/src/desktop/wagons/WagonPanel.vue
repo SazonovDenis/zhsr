@@ -72,8 +72,11 @@
       </span>
       <span>{{ t('Ввод в эксплуатацию') }}</span>
       <span>{{ isoDate(wagon.dbeg) }}</span>
-      <span>{{ t('Депо приписки') }}</span>
-      <span>{{ dictManager.getValue('Depot', wagon.depot) }}</span>
+      <span>{{ t('Принадлежность') }}</span>
+      <span>
+        <template v-if="wagon.section">{{ t('Участок') }}: {{ dictManager.getValue('Section', wagon.section) }}</template>
+        <template v-else>{{ dictManager.getValue('Depot', wagon.depot) }}</template>
+      </span>
       <template v-if="wagon.dend">
         <span>{{ t('Вывод из эксплуатации') }}</span>
         <span>{{ isoDate(wagon.dend) }}</span>

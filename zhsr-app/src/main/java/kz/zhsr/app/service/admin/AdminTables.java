@@ -54,17 +54,18 @@ public final class AdminTables {
     /**
      * Текстовое поле записи таблицы, на которую ссылаются: им ссылка показывается в строке и в вариантах выбора.
      */
-    private static final Map<String, String> TEXT_COLUMN = Map.of(
-            RoleType.TABLE, "text",
-            ConductorCategory.TABLE, "text",
-            "station", "name",
-            "depot", "name",
-            "fault_group_type", "name",
-            "fault_type", "name",
-            "wagon_type", "text",
-            "model_type", "text",
-            Severity.TABLE, "text",
-            ServiceType.TABLE, "text"
+    private static final Map<String, String> TEXT_COLUMN = Map.ofEntries(
+            Map.entry(RoleType.TABLE, "text"),
+            Map.entry(ConductorCategory.TABLE, "text"),
+            Map.entry("station", "name"),
+            Map.entry("section", "name"),
+            Map.entry("depot", "name"),
+            Map.entry("fault_group_type", "name"),
+            Map.entry("fault_type", "name"),
+            Map.entry("wagon_type", "text"),
+            Map.entry("model_type", "text"),
+            Map.entry(Severity.TABLE, "text"),
+            Map.entry(ServiceType.TABLE, "text")
     );
 
     /**
@@ -74,6 +75,7 @@ public final class AdminTables {
             "depot", "Depot",
             "yard", "Yard",
             "station", "Station",
+            "section", "Section",
             "wagon_type", "WagonType",
             "model_type", "WagonModel",
             "fault_group_type", "FaultGroup",
@@ -91,9 +93,16 @@ public final class AdminTables {
                 text("code", "Код", true, 20),
                 text("name", "Название", true, 255),
                 ref("station", "Станция", false, "station"))));
+        add(new AdminTable("section", "Участки", List.of(
+                text("code", "Код", true, 20),
+                text("name", "Название", true, 255),
+                // координаты участка на карте: необязательны, оба или ни одного
+                col("x", "Долгота", DECIMAL, false),
+                col("y", "Широта", DECIMAL, false))));
         add(new AdminTable("station", "Станции", List.of(
                 text("code", "Код", true, 20),
                 text("name", "Название", true, 255),
+                ref("section", "Участок", false, "section"),
                 formOnly(X, "Долгота", DECIMAL, false),
                 formOnly(Y, "Широта", DECIMAL, false))));
         add(new AdminTable("stage", "Перегоны", List.of(

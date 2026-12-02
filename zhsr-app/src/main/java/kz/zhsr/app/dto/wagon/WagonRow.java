@@ -18,8 +18,10 @@ import java.util.List;
 public class WagonRow extends WagonOption {
     /** модель вагона (model_type); null - не задана */
     private Long modelType;
-    /** депо приписки (depot); null - не задано */
+    /** депо приписки (принадлежность wagon_relation); null - принадлежность участком или не задана */
     private Long depot;
+    /** участок принадлежности (wagon_relation); null - принадлежность депо или не задана */
+    private Long section;
     /** с какого времени вагон в этом расположении */
     private OffsetDateTime dbegLocation;
     /** состояние вагона (wagon_status_type) */

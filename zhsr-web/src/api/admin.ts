@@ -108,8 +108,10 @@ export interface AdminUser {
   phone: string | null
   /** роли — id role_type (варианты — fetchAdminOptions('role_type')) */
   roles: number[]
-  /** депо, действующее сейчас; null — нет */
+  /** депо текущей принадлежности; null — принадлежность участком или нет её */
   depot: number | null
+  /** участок текущей принадлежности; null — принадлежность депо или нет её */
+  section: number | null
   /** категория проводника; null — нет */
   categoryType: number | null
   disabled: boolean
@@ -123,7 +125,9 @@ export interface AdminUserDraft {
   fullName: string
   phone: string
   roles: number[]
+  /** принадлежность: депо или участок, не оба; оба пусты — принадлежности нет */
   depot: number | null
+  section: number | null
   categoryType: number | null
   disabled: boolean
   password: string

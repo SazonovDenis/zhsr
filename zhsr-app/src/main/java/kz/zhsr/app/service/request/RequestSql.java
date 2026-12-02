@@ -119,9 +119,9 @@ final class RequestSql {
      */
     private static final String DONE_DEPOT = """
             exists (select 1 from repair_request_executor
-                    join usr_depot on usr_depot.usr = repair_request_executor.executor_usr and usr_depot.dend is null
+                    join usr_relation on usr_relation.usr = repair_request_executor.executor_usr and usr_relation.dend is null
                     where repair_request_executor.repair_request = repair_request.id
-                      and usr_depot.depot = :depot
+                      and usr_relation.depot = :depot
                       and repair_request_executor.dbeg <= """ + FIRST_DONE + """
 
                       and (repair_request_executor.dend is null

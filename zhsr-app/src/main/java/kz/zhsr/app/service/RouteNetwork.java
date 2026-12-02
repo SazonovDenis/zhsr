@@ -112,16 +112,11 @@ public class RouteNetwork {
     }
 
     /**
-     * Узловые станции: станции, на которых есть депо.
+     * Узловые станции: станции в составе участка (узла).
      */
     public Set<Long> hubs() throws Exception {
         Set<Long> res = new HashSet<>();
-        for (DbRec d : db.loadList("depot", Map.of())) {
-            Long station = d.getLong("station");
-            if (station != null) {
-                res.add(station);
-            }
-        }
+        db.loadSql(SectionSql.stationSections(), Map.of()).forEach(r -> res.add(r.getLong("id")));
         return res;
     }
 

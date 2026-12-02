@@ -41,13 +41,23 @@
       </FormField>
     </FormSection>
 
-    <FormSection title="Депо приписки" divided>
+    <FormSection title="Принадлежность" divided>
+      <CbSegment v-model="relationKind" single required :values="relationKinds" :max-button-count="2" />
       <CbList
+        v-if="relationKind === 'depot'"
         v-model="draft.depot"
         single
-        placeholder="Выберите…"
+        placeholder="Выберите депо приписки…"
         :values="dictChoices('Depot')"
         :source="dictSource('Depot')"
+      />
+      <CbList
+        v-else
+        v-model="draft.section"
+        single
+        placeholder="Выберите участок…"
+        :values="dictChoices('Section')"
+        :source="dictSource('Section')"
       />
     </FormSection>
 
@@ -108,7 +118,7 @@ import type { DictName } from '@/shared/dict/dicts'
 import { LocationType, WagonStatus } from '@/shared/constants/systemDicts'
 
 /**
- * Диалог «Ввод вагона» (Ф-ВАГ-01): паспорт с пробегом на момент ввода, депо приписки, начальное расположение и
+ * Диалог «Ввод вагона» (Ф-ВАГ-01): паспорт с пробегом на момент ввода, принадлежность (депо приписки или участок), начальное расположение и
  * состояние. С вагоном wagon — «Исправить данные вагона» (Ф-ВАГ-08): те же поля, заполненные данными вагона.
  * Открывается через openDialog, результат — созданный или исправленный вагон.
  */
@@ -129,11 +139,23 @@ const draft = reactive<WagonDraft>({
   buildYear: props.wagon?.buildYear?.toString() ?? '',
   maker: props.wagon?.maker ?? '',
   depot: props.wagon?.depot ?? null,
+  section: props.wagon?.section ?? null,
   locationType: (inTrip ? null : props.wagon?.locationType) ?? LocationType.DEPOT,
   place: (inTrip ? null : props.wagon?.place) ?? null,
   wagonStatusType: (inTrip ? null : props.wagon?.wagonStatusType) ?? null,
   dbeg: props.wagon?.dbeg ?? null,
   initialRunKm: String(props.wagon?.initialRunKm ?? 0),
+})
+
+// принадлежность вагона: депо приписки или участок; заполнено одно из двух
+const relationKind = ref<'depot' | 'section'>(props.wagon?.section ? 'section' : 'depot')
+const relationKinds = computed(() => [
+  { id: 'depot', text: t('Депо приписки') },
+  { id: 'section', text: t('Участок') },
+])
+watch(relationKind, (kind) => {
+  if (kind === 'depot') draft.section = null
+  else draft.depot = null
 })
 
 const running = ref(false)
@@ -166,10 +188,10 @@ function validate(): string {
   if (!/^[\d/]{5,20}$/.test(draft.number)) return t('Номер вагона — от 5 до 20 знаков: цифры и дробная черта')
   if (!draft.wagonType || !draft.dbeg) return t('Заполните все поля')
   if (props.wagon) {
-    // исправление: модель, депо и место могут быть не заданы; заданное место не очищается
+    // исправление: модель, принадлежность и место могут быть не заданы; заданное место не очищается
     const placeLost = props.wagon.place !== null && !draft.place
     if (!inTrip && (placeLost || !draft.wagonStatusType)) return t('Заполните все поля')
-  } else if (!draft.modelType || !draft.depot || !draft.place || !draft.wagonStatusType) {
+  } else if (!draft.modelType || !(draft.depot || draft.section) || !draft.place || !draft.wagonStatusType) {
     return t('Заполните все поля')
   }
   if (!/^\d+$/.test(draft.initialRunKm.trim())) return t('Пробег — целое неотрицательное число, км')

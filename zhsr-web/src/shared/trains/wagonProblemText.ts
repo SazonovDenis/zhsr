@@ -41,7 +41,7 @@ export function planProblemPhrase(row: PlanProblem, p: WagonProblem): Phrase {
       ? t('отцепка запланирована на {time}', { time: formatDateTime(p.dend) })
       : t('отцепка не запланирована')
     where = { key: 'в поезде {train} ({detach})', params: { train: p.train!.name, detach } }
-  } else if (p.wagonProblemType === WagonProblemType.STATION) {
+  } else if (p.wagonProblemType === WagonProblemType.STATION || p.wagonProblemType === WagonProblemType.SECTION) {
     where = p.station === null ? t('в рейсе') : station(p.station)
   } else {
     where = {
@@ -133,10 +133,16 @@ export function wagonProblemDetail(p: WagonProblem): string {
   }
   const station = (id: number | null) => dictManager.getValue('Station', id)
   if (p.wagonProblemType === WagonProblemType.STATION) {
+    return t('будет на станции {station}, а нужен на станции {need}: требуется передача на станцию', {
+      station: station(p.station),
+      need: station(p.needStation),
+    })
+  }
+  if (p.wagonProblemType === WagonProblemType.SECTION) {
     const need = station(p.needStation)
     return p.station === null
       ? t('будет в рейсе, а нужен на станции {need}: требуется перегоночный рейс', { need })
-      : t('будет на станции {station}, а нужен на станции {need}: требуется перегоночный рейс', {
+      : t('будет на станции {station} в другом участке, а нужен на станции {need}: требуется перегоночный рейс', {
           station: station(p.station),
           need,
         })

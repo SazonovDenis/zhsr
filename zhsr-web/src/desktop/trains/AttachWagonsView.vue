@@ -135,6 +135,7 @@ import ChangeWhereFields from './ChangeWhereFields.vue'
 import CouplingFrame from './CouplingFrame.vue'
 import CouplingResponsibles from './CouplingResponsibles.vue'
 import { useCouplingResponsible } from './couplingResponsible'
+import { stationSection } from '@/shared/section'
 
 /**
  * Экран «Прицепить вагоны» (Ф-ПОЕ-02, Ф-РЕЙ-02), справа — ответственные за вагоны: как, где и на какую позицию — по тому, где поезд и вагоны (ChangeWhereFields), и список вагонов как основной (GET /wagons):
@@ -183,16 +184,25 @@ const targetStation = computed<number | null>(() => fields.value?.targetStation 
 /** Момент прицепки: от него считается занятость вагонов. */
 const moment = computed<string>(() => fields.value?.moment ?? props.at)
 
-// станция — станция прицепки из полей экрана (выбор станции один); состояние — все, кроме «Отставлен»
+// станция или участок станции — станция прицепки из полей экрана (выбор станции один); состояние — все, кроме
+// «Отставлен»
 const filter = reactive<WagonFilter>({
   number: '',
-  station: props.station,
+  station: null,
+  section: null,
   trip: null,
   locationKinds: [],
   states: [WagonStatus.IN_IDLE, WagonStatus.IN_TRIP, WagonStatus.IN_REPAIR, WagonStatus.RESERVE],
   at: props.at,
 })
-watch(targetStation, (station) => (filter.station = station))
+// подбор по участку: у станции в участке отбираются вагоны всего участка, иначе - станции
+function setPlace(station: number | null) {
+  const section = stationSection(station)
+  filter.section = section
+  filter.station = section === null ? station : null
+}
+setPlace(props.station)
+watch(targetStation, setPlace)
 const searching = computed(() => filter.number.trim() !== '')
 const sort = ref<TableSort | null>(null)
 

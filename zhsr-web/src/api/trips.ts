@@ -203,6 +203,8 @@ export interface CouplingWagon {
   /** вид расположения — id справочника LocationKind */
   locationType: number | null
   place: number | null
+  /** станция расположения вагона (id справочника Station); у отцепки — null */
+  station: number | null
   /** состояние вагона — id справочника WagonState */
   wagonStatusType: number
   /** занятость вагона в другом поезде; null — вагон свободен */
