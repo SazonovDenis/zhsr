@@ -1894,8 +1894,8 @@ public class TrainService {
         if (!me.hasRole(RoleType.MASTER) || me.depotStation() == null) {
             return false;
         }
-        return db.loadRec("route_station", Map.of("route", trip.getLong("route"), "station", me.depotStation(),
-                "have_stop", true)) != null;
+        return !db.loadList("route_station", Map.of("route", trip.getLong("route"), "station", me.depotStation(),
+                "have_stop", true)).isEmpty();
     }
 
     /**
