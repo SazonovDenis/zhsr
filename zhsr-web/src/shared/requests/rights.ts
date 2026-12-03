@@ -64,7 +64,7 @@ export const ACTIONS: Record<RequestAction, ActionDef> = {
   },
   RELEASE: { title: 'Снять себя', kind: 'secondary', comment: null, from: [S.IN_PROGRESS] },
   DEFER: {
-    title: 'Отложить до ТО',
+    title: 'Отложить',
     kind: 'secondary',
     comment: 'Укажите причину',
     from: [S.NEW, S.ASSIGNED, S.IN_PROGRESS],

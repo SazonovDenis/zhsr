@@ -121,8 +121,21 @@ public class RequestService {
      * на исполнение» без других отборов.
      */
     public int todoCount() throws Exception {
-        RequestFilter filter = new RequestFilter("todo", null, null, null, null, null, null, null, null, null, null,
-                null);
+        RequestFilter filter = new RequestFilter("todo", null, null, null, null, null, null, null, null, null,
+                null, false);
+        return load(filter, true, new ListSort(null, false)).size();
+    }
+
+    /**
+     * Сколько заявок не назначено (счётчик меню «Заявки» у ЛНП, рядом с {@link #todoCount()}): новые заявки из списка
+     * «все». У остальных сотрудников - 0.
+     */
+    public int unassignedCount() throws Exception {
+        if (!currentUserService.get().hasRole(RoleType.LNP)) {
+            return 0;
+        }
+        RequestFilter filter = new RequestFilter("all", null, List.of(RequestStatus.NEW), null, null, null, null,
+                null, null, null, null, false);
         return load(filter, true, new ListSort(null, false)).size();
     }
 
@@ -434,7 +447,7 @@ public class RequestService {
      * Назначить исполнителя, сменить его или снять назначение (executor = null) - Ф-ЗАЯ-02. Новая заявка с
      * исполнителем становится «назначенной». Назначать, сменять и снимать исполнителя можно только у невыполненной
      * заявки ({@link RequestRights#checkAssign}). Без исполнителя назначенная и взятая в работу становятся «новыми»,
-     * отложенная до ТО остаётся отложенной. В остальных случаях статус не меняется.
+     * отложенная остаётся отложенной. В остальных случаях статус не меняется.
      */
     @Transactional
     public RequestDetail assign(long id, RequestExecutorBody body) throws Exception {
@@ -581,7 +594,7 @@ public class RequestService {
 
     private List<RequestRow> load(RequestFilter filter, boolean byStatus, ListSort sort) throws Exception {
         CurrentUser user = currentUserService.get();
-        SqlQuery q = RequestSql.list(filter, user.id(), visibility(user), List.copyOf(RequestRights.FINAL_STATUSES),
+        SqlQuery q = RequestSql.list(filter, user.id(), visibility(user), List.copyOf(RequestRights.ENDED_STATUSES),
                 byStatus, sort);
         return db.loadSql(q.sql(), q.params(), RequestRow.class);
     }

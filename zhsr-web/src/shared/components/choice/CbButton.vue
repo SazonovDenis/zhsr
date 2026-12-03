@@ -65,7 +65,8 @@ import { useButtonChoice } from './useButtonChoice'
  * стрелками (см. onItemKeydown в useButtonChoice).
  *
  * На телефоне кнопки крупные — под палец. wrap — все значения кнопками без «...», кнопки и текст в них переносятся;
- * columns (при wrap) — кнопки сеткой в столько колонок.
+ * columns (при wrap) — кнопки сеткой в столько колонок. На телефоне отступы между кнопками и
+ * внутри них сокращаются вместе с шириной экрана (vw).
  */
 const props = withDefaults(defineProps<ButtonChoiceProps & { label?: string; columns?: number }>(), {
   single: false,
@@ -168,13 +169,14 @@ const { visibleValues, hiddenValues, isSelected, onButtonClick, onMenuPick, tabS
   }
 }
 
-// телефон: кнопки под палец, стандартный шрифт
+// телефон: кнопки под палец, стандартный шрифт; отступы сокращаются с шириной экрана
 .cb-button--touch {
-  gap: 0.4rem;
+  gap: clamp(0.1rem, 1.5vw, 0.4rem);
 
   .cb-button__btn {
+    gap: clamp(0.2rem, 1.2vw, 0.4rem);
     min-height: 2.8rem;
-    padding: 0.3rem 0.8rem;
+    padding: 0.3rem clamp(0.3rem, 2.5vw, 0.8rem);
     border-radius: 1.4rem;
     font-size: inherit;
   }

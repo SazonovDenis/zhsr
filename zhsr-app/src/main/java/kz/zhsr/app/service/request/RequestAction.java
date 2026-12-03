@@ -22,7 +22,7 @@ public enum RequestAction {
     RETURN(RequestStatus.IN_PROGRESS, true, RequestStatus.DONE),
     /** Снять себя */
     RELEASE(RequestStatus.NEW, false, RequestStatus.IN_PROGRESS),
-    /** Отложить до ТО: выполнить сейчас невозможно */
+    /** Отложить: выполнить сейчас невозможно */
     DEFER(RequestStatus.DEFERRED, true, RequestStatus.NEW, RequestStatus.ASSIGNED, RequestStatus.IN_PROGRESS),
     /** Отклонить */
     REJECT(RequestStatus.REJECTED, true, RequestStatus.NEW, RequestStatus.ASSIGNED),

@@ -37,7 +37,7 @@ defineProps<{
   active: boolean
   collapsed: boolean
   indent?: boolean
-  count?: number
+  count?: number | string
   disabled?: boolean
 }>()
 </script>

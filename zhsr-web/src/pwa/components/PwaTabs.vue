@@ -28,7 +28,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { fetchLnpTrips } from '@/api/session'
-import { fetchCurrentState } from '@/api/state'
+import { fetchCurrentState, menuCount } from '@/api/state'
 import { t } from '@/boot/i18n'
 import { canSeeAnalytics } from '@/shared/analytics/rights'
 import { bus } from '@/shared/bus'
@@ -41,12 +41,12 @@ import { lnpTrips } from '../home/homeState'
 
 /**
  * Нижняя панель вкладок мобильной части: «Профиль», «Аналитика» (кому доступна — canSeeAnalytics), «Рейс», «Заявки»
- * (число — заявки, ожидающие обработки), «Проверки». У «Рейса» начальника поезда — нейтральное число его рейсов
+ * (число — заявки, ожидающие обработки; у ЛНП «ждут меня + не назначены»), «Проверки». У «Рейса» начальника поезда — нейтральное число его рейсов
  * (листов вкладки), если их больше одного; повторное нажатие на открытую вкладку листает их по кругу.
  */
 const route = useRoute()
 
-const requests = ref(0)
+const requests = ref<number | string>(0)
 
 async function loadTrips() {
   try {
@@ -60,7 +60,7 @@ async function loadTrips() {
 async function loadState() {
   void loadTrips()
   try {
-    requests.value = (await loadCached('state', fetchCurrentState)).data.counters.requests ?? 0
+    requests.value = menuCount((await loadCached('state', fetchCurrentState)).data.counters, 'requests')
   } catch {
     // счётчик: ошибку осознанно не показываем — без связи и без копии счётчик просто не виден
   }
@@ -71,7 +71,7 @@ interface Tab {
   label: string
   icon?: string
   svg?: IconName
-  badge?: number
+  badge?: number | string
   /** число — справочное, а не «ждёт действия»: серым */
   neutral?: boolean
 }
@@ -152,7 +152,7 @@ onMounted(loadState)
 .pwa-tabs__badge {
   position: absolute;
   top: -0.4rem;
-  right: -0.6rem;
+  right: -1.1rem;
   min-width: 1.1rem;
   height: 1.1rem;
   border-radius: 0.6rem;
@@ -162,6 +162,7 @@ onMounted(loadState)
   font-weight: 700;
   line-height: 1.1rem;
   text-align: center;
+  white-space: nowrap;
 
   &--neutral {
     background: #d5d9e0;

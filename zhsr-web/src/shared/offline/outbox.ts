@@ -399,6 +399,7 @@ export function outboxAsRequest(item: OutboxItem, authorName: string): QueuedReq
     receivedDt: item.created,
     description: item.draft.description,
     requestStatusType: RequestStatus.NEW,
+    dbegStatus: item.created,
     executorUsr: null,
     photoCount: queuedFor(item.guid).filter((x) => x.kind === 'photo').length,
     refused: item.refused,

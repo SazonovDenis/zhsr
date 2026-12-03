@@ -1,26 +1,26 @@
 <template>
   <PwaPage ref="page" :stale="stale">
     <CbSegment
-      :model-value="scope"
+      :model-value="choice === 'unsent' ? null : choice"
       single
       required
-      :values="scopes.map((x) => ({ ...x, disabled: mode === 'unsent' }))"
-      :max-button-count="3"
-      @update:model-value="scope = $event as RequestScope"
+      :values="lists"
+      :max-button-count="4"
+      @update:model-value="pickList($event)"
     />
+    <!-- «Не отправлено» — только пока есть что отправлять -->
     <CbSegment
-      :model-value="mode"
+      v-if="outbox.length > 0"
+      :model-value="choice === 'unsent' ? 'unsent' : null"
       single
-      required
-      :values="modes"
-      :max-button-count="3"
-      @update:model-value="mode = $event as RequestsMode"
+      :values="[{ id: 'unsent', text: 'Не отправлено' }]"
+      @update:model-value="pickList($event)"
     />
 
     <ErrorBox v-if="error" :error="error" :retry="load" class="requests__error q-py-sm q-px-md" />
     <LoadSpinner v-if="busy.active.value" />
 
-    <!-- «Все» открытые — группами, как были на вкладке «Рейс»; иначе — одним списком -->
+    <!-- «Мои», «Действующие» и «Завершённые» — группами; иначе — одним списком -->
     <template v-if="groups">
       <RequestSection
         v-for="g in groups"
@@ -33,7 +33,7 @@
     </template>
     <RequestSection
       v-else
-      :title="t(MODE_TITLE[mode])"
+      :title="t(LIST_TITLE[choice])"
       :requests="shown"
       :queued="queued"
       :empty="t('Ничего не найдено')"
@@ -52,7 +52,7 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, w
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
 
 import { isNetworkError } from '@/api/http'
-import type { RepairRequest, RequestScope } from '@/api/requests'
+import type { RepairRequest } from '@/api/requests'
 import { fetchRequests, requestFilter } from '@/api/requests'
 import { t } from '@/boot/i18n'
 import { bus } from '@/shared/bus'
@@ -63,73 +63,76 @@ import LoadSpinner from '@/shared/components/LoadSpinner.vue'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
-import { isoDateTime } from '@/shared/format'
 import { cachedRows, loadCached } from '@/shared/offline/cache'
 import { outbox, outboxAsRequest, queuedRequests, withQueuedEdit } from '@/shared/offline/outbox'
 import type { QueuedRequest } from '@/shared/offline/outbox'
 import { RequestStatus } from '@/shared/constants/systemDicts'
-import { canAccept, canWork, FINAL_STATUSES, seenByMe, waitsForMe } from '@/shared/requests/rights'
+import { seenByMe, waitsForMe } from '@/shared/requests/rights'
+import type { RequestListId } from '@/shared/requests/requestLists'
+import { ENDED_STATUSES, inList, listFilter } from '@/shared/requests/requestLists'
 import { isRequestList, loadOffline } from '@/shared/requests/useRequestCard'
 import { currentUser } from '@/shared/user'
 import PwaPage from '../components/PwaPage.vue'
-import type { RequestsMode } from './requestsListState'
-import { listMode as mode, listScope as scope, listState } from './requestsListState'
+import type { MobileList } from './requestsListState'
+import { listChoice as choice, listState } from './requestsListState'
 import RequestSection from '../components/RequestSection.vue'
 
 /**
- * Список заявок мобильной части (Ф-ЗАЯ-06): «Мои», «На исполнение», «Все» и под ними «Открытые» или закрытые заявки,
- * созданные за неделю. «Все» открытые — группами, как были на вкладке «Рейс» (groups).
- * Отбор и прокрутка запоминаются в памяти приложения (requestsListState). Заявки из очереди на телефоне показываются
- * первыми в открытых «Моих» и «Всех». Без связи — сохранённый список, а если этот список ещё не открывали — заявки из
+ * Список заявок мобильной части (Ф-ЗАЯ-06): «Мои», «Для меня», «Действующие», «Завершённые» — те же списки и тот же
+ * фильтр сервера, что на компьютере (shared/requests/requestLists.ts); период «Мои» и «Завершённых» — неделя, его здесь
+ * не меняют. «Для меня» — группами «на исполнение» и «на приём», «Действующие» — группами «не назначенные», «ожидающие» и «в работе», «Завершённые» — группами по статусам (groups).
+ * Выбор и прокрутка запоминаются в памяти приложения (requestsListState). Заявки из очереди на телефоне показываются
+ * первыми в «Моих» и «Действующих». Без связи — сохранённый список, а если этот список ещё не открывали — заявки из
  * других сохранённых списков.
  *
- * «Не отправлено» — заявки, у которых что-то ждёт отправки; отбор «Мои», «На исполнение», «Все» здесь не действует:
- * очередь своя, на телефоне. Открывается и со ссылки ?filter=unsent — из меню «Выход».
+ * «Не отправлено» — заявки, у которых что-то ждёт отправки; очередь своя, на телефоне. Открывается и со ссылки
+ * ?filter=unsent — из меню «Выход».
  */
 
-const scopes: { id: RequestScope; text: string }[] = [
+const lists: { id: RequestListId; text: string }[] = [
   { id: 'mine', text: 'Мои' },
-  { id: 'todo', text: 'На исполнение' },
-  { id: 'all', text: 'Все' },
+  { id: 'todo', text: 'Для меня' },
+  { id: 'open', text: 'Действующие' },
+  { id: 'ended', text: 'Завершённые' },
 ]
-// «Не отправлено» — только пока есть что отправлять
-const modes = computed<{ id: RequestsMode; text: string }[]>(() => [
-  { id: 'open', text: 'Открытые' },
-  { id: 'closed', text: 'Закрытые' },
-  ...(outbox.value.length > 0 ? [{ id: 'unsent' as const, text: 'Не отправлено' }] : []),
-])
 
-const MODE_TITLE: Record<RequestsMode, string> = {
-  open: 'Открытые',
-  closed: 'Созданные за неделю, закрытые',
+const LIST_TITLE: Record<MobileList, string> = {
+  mine: 'Открытые',
+  todo: 'На исполнение',
+  open: 'Действующие',
+  ended: 'Завершённые за неделю',
   unsent: 'Не отправлено',
 }
 
-// закрытые — только созданные за последние 7 дней
-function weekAgo(): string {
-  const d = new Date()
-  d.setDate(d.getDate() - 7)
-  return isoDateTime(d).slice(0, 10)
+/** Группы «Завершённых»: заголовки во множественном числе, как список. */
+const ENDED_GROUPS: { status: number; title: string }[] = [
+  { status: RequestStatus.DONE, title: 'Выполненные за неделю' },
+  { status: RequestStatus.CLOSED, title: 'Закрытые за неделю' },
+  { status: RequestStatus.REJECTED, title: 'Отклонённые за неделю' },
+  { status: RequestStatus.CANCELLED, title: 'Отменённые за неделю' },
+]
+
+function pickList(id: unknown) {
+  if (typeof id === 'string') choice.value = id as MobileList
 }
 
 const route = useRoute()
 // со ссылки ?filter=unsent — сразу «Не отправлено»; запомненного «Не отправлено» больше нет, если всё отправилось
-if (route.query.filter === 'unsent') mode.value = 'unsent'
-else if (mode.value === 'unsent' && outbox.value.length === 0) mode.value = 'open'
+if (route.query.filter === 'unsent') choice.value = 'unsent'
+else if (choice.value === 'unsent' && outbox.value.length === 0) choice.value = 'todo'
 watch(
   () => route.query.filter,
   (filter) => {
-    if (filter === 'unsent') mode.value = 'unsent'
+    if (filter === 'unsent') choice.value = 'unsent'
   },
 )
 // всё отправилось — список «Не отправлено» пуст, его кнопки больше нет
 watch(
   () => outbox.value.length,
   (n) => {
-    if (n === 0 && mode.value === 'unsent') mode.value = 'open'
+    if (n === 0 && choice.value === 'unsent') choice.value = 'todo'
   },
 )
-const closed = computed(() => mode.value === 'closed')
 
 const requests = shallowRef<RepairRequest[]>([])
 const stale = ref(false)
@@ -137,7 +140,7 @@ const error = ref<ShownError | null>(null)
 
 const queued = computed(() => {
   const u = currentUser.value
-  if (!u || closed.value || (mode.value === 'open' && scope.value === 'todo')) return []
+  if (!u || !(['mine', 'open', 'unsent'] as MobileList[]).includes(choice.value)) return []
   return queuedRequests.value.filter((x) => x.author === u.id).map((x) => outboxAsRequest(x, u.name))
 })
 
@@ -152,56 +155,85 @@ interface Group {
   queued: QueuedRequest[]
 }
 
-const OPEN_WORK: number[] = [
-  RequestStatus.NEW,
-  RequestStatus.ASSIGNED,
-  RequestStatus.IN_PROGRESS,
-  RequestStatus.DEFERRED,
-]
-
 /**
- * «Все» открытые — группами, как были на вкладке «Рейс»: «Ждут вашей приёмки», «Ваши открытые заявки», «На
- * исполнение», «Ждут приёмки автора», остальное — «Остальные открытые». Заявка — в первой подходящей группе; пустые
- * группы не показываются. Не «Все» открытые — null: один список.
+ * «Действующие» — группами по статусу: «Не назначенные» (новые), «Ожидающие» (назначенные, отложенные) и «В работе». «Завершённые» — группами по статусам.
+ * Пустые группы не показываются. Остальные списки — null: один список.
  */
 const groups = computed<Group[] | null>(() => {
   const u = currentUser.value
-  if (!u || scope.value !== 'all' || mode.value !== 'open') return null
-  const rest = [...shown.value]
-  const take = (test: (r: RepairRequest) => boolean) => {
-    const res = rest.filter(test)
-    res.forEach((r) => rest.splice(rest.indexOf(r), 1))
-    return res
+  if (!u) return null
+  if (choice.value === 'ended') {
+    const list: Group[] = ENDED_GROUPS.map((g) => ({
+      key: `status-${g.status}`,
+      title: g.title,
+      requests: shown.value.filter((r) => r.requestStatusType === g.status),
+      queued: [],
+    }))
+    const filled = list.filter((g) => g.requests.length > 0)
+    return filled.length > 0 ? filled : [{ key: 'empty', title: LIST_TITLE.ended, requests: [], queued: [] }]
   }
+  if (choice.value === 'todo') {
+    // выполненные ждут приёмки, остальные — исполнения
+    const list: Group[] = [
+      {
+        key: 'work',
+        title: 'На исполнение',
+        requests: shown.value.filter((r) => r.requestStatusType !== RequestStatus.DONE),
+        queued: [],
+      },
+      {
+        key: 'accept',
+        title: 'Принять работу',
+        requests: shown.value.filter((r) => r.requestStatusType === RequestStatus.DONE),
+        queued: [],
+      },
+    ]
+    const filled = list.filter((g) => g.requests.length > 0)
+    return filled.length > 0 ? filled : [{ key: 'empty', title: LIST_TITLE.todo, requests: [], queued: [] }]
+  }
+  if (choice.value === 'mine') {
+    const list: Group[] = [
+      {
+        key: 'open',
+        title: 'Открытые',
+        requests: shown.value.filter((r) => !ENDED_STATUSES.includes(r.requestStatusType)),
+        queued: queued.value,
+      },
+      {
+        key: 'ended',
+        title: 'Завершённые за неделю',
+        requests: shown.value.filter((r) => ENDED_STATUSES.includes(r.requestStatusType)),
+        queued: [],
+      },
+    ]
+    const filled = list.filter((g) => g.requests.length > 0 || g.queued.length > 0)
+    return filled.length > 0 ? filled : [{ key: 'empty', title: LIST_TITLE.mine, requests: [], queued: [] }]
+  }
+  if (choice.value !== 'open') return null
   const list: Group[] = [
     {
-      key: 'accept',
-      title: 'Ждут вашей приёмки',
-      requests: take((r) => r.requestStatusType === RequestStatus.DONE && canAccept(u, r)),
-      queued: [],
-    },
-    {
-      key: 'mine',
-      title: 'Ваши открытые заявки',
-      requests: take((r) => r.createdByUsr.id === u.id && r.requestStatusType !== RequestStatus.DONE),
+      key: 'new',
+      title: 'Не назначенные',
+      requests: shown.value.filter((r) => r.requestStatusType === RequestStatus.NEW),
       queued: queued.value,
     },
     {
-      key: 'todo',
-      title: 'На исполнение',
-      requests: take((r) => OPEN_WORK.includes(r.requestStatusType) && (r.executorUsr?.id === u.id || canWork(u, r))),
+      key: 'waiting',
+      title: 'Ожидающие',
+      requests: shown.value.filter(
+        (r) => r.requestStatusType === RequestStatus.ASSIGNED || r.requestStatusType === RequestStatus.DEFERRED,
+      ),
       queued: [],
     },
     {
-      key: 'waiting',
-      title: 'Ждут приёмки автора',
-      requests: take((r) => r.requestStatusType === RequestStatus.DONE && r.executorUsr?.id === u.id),
+      key: 'work',
+      title: 'В работе',
+      requests: shown.value.filter((r) => r.requestStatusType === RequestStatus.IN_PROGRESS),
       queued: [],
     },
   ]
-  list.push({ key: 'rest', title: 'Остальные открытые', requests: rest, queued: [] })
   const filled = list.filter((g) => g.requests.length > 0 || g.queued.length > 0)
-  return filled.length > 0 ? filled : [{ key: 'empty', title: MODE_TITLE.open, requests: [], queued: [] }]
+  return filled.length > 0 ? filled : [{ key: 'empty', title: LIST_TITLE.open, requests: [], queued: [] }]
 })
 
 // общее ожидание страницы: спиннер на месте содержимого — на всю цепочку загрузок
@@ -210,20 +242,21 @@ const busy = provideBusy()
 /** Заявки с сервера, к которым что-то ждёт отправки. */
 const unsentIds = computed(() => [...new Set(outbox.value.flatMap((x) => (x.request === null ? [] : [x.request])))])
 
-/** Подходит ли заявка под отбор страницы: как на сервере, но по данным на телефоне. */
+/** Подходит ли заявка списку: как на сервере, но по данным на телефоне. */
 function matches(r: RepairRequest): boolean {
   const u = currentUser.value
-  if (FINAL_STATUSES.includes(r.requestStatusType) !== closed.value) return false
-  if (closed.value && r.createdDt.slice(0, 10) < weekAgo()) return false
-  if (scope.value === 'mine') return r.createdByUsr.id === u?.id
-  if (scope.value === 'todo') return !!u && waitsForMe(u, r)
-  return !!u && seenByMe(u, r)
+  const list = choice.value
+  if (list === 'unsent' || !u || !inList(list, r)) return false
+  if (list === 'mine') return r.createdByUsr.id === u.id
+  if (list === 'todo') return waitsForMe(u, r)
+  return seenByMe(u, r)
 }
 
-/** Список по отбору: с сервера; нет связи — его копия, а нет копии — заявки из других сохранённых списков. */
-async function loadList(): Promise<{ data: RepairRequest[]; stale: boolean }> {
-  const key = `requests:${scope.value}:${closed.value}`
-  const filter = requestFilter(scope.value, { closed: closed.value, from: closed.value ? weekAgo() : null })
+/** Список по выбору: с сервера; нет связи — его копия, а нет копии — заявки из других сохранённых списков. */
+async function loadList(list: RequestListId): Promise<{ data: RepairRequest[]; stale: boolean }> {
+  const key = `requests:${list}`
+  const lf = listFilter(list)
+  const filter = requestFilter(lf.scope, lf)
   try {
     return await loadCached(key, () => fetchRequests(filter, null))
   } catch (e) {
@@ -250,7 +283,7 @@ async function load() {
     const [, result] = await busy.run(
       Promise.all([
         dictManager.prepareDicts('FaultType', 'WagonType'),
-        mode.value === 'unsent' ? loadUnsent() : loadList(),
+        choice.value === 'unsent' ? loadUnsent() : loadList(choice.value),
       ]),
     )
     if (my !== seq) return
@@ -264,7 +297,7 @@ async function load() {
 }
 
 // смена отбора — другой список, прокрутка с начала
-watch([scope, mode], () => {
+watch(choice, () => {
   listState.scrollTop = 0
   void load()
 })
@@ -277,7 +310,7 @@ onBeforeRouteLeave(() => {
 watch(
   () => unsentIds.value.join(),
   () => {
-    if (mode.value === 'unsent') void load()
+    if (choice.value === 'unsent') void load()
   },
 )
 

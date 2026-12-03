@@ -43,6 +43,8 @@ public class RequestRow {
     private String description;
     /** статус (repair_request_info.request_status_type) */
     private long requestStatusType;
+    /** когда заявка стала в текущем статусе (repair_request_info.dbeg_status) */
+    private OffsetDateTime dbegStatus;
     /** текущий исполнитель (repair_request_info.executor_usr); null - не назначен */
     private UserRef executorUsr;
     /** сколько фото приложено к заявке */

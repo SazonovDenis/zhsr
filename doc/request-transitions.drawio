@@ -19,7 +19,7 @@
         <mxCell id="closed" value="Закрыта&lt;br style=&quot;font-size: 20px;&quot;&gt;&lt;span style=&quot;font-weight: normal;&quot;&gt;(конечный статус)&lt;/span&gt;" style="rounded=0;whiteSpace=wrap;html=1;fontStyle=1;fontSize=20;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=3;" parent="1" vertex="1">
           <mxGeometry x="1600" y="960" width="240" height="160" as="geometry" />
         </mxCell>
-        <mxCell id="deferred" value="Отложена до ТО" style="rounded=0;whiteSpace=wrap;html=1;fontStyle=1;fontSize=20;fillColor=#e1d5e7;strokeColor=#9673a6;" parent="1" vertex="1">
+        <mxCell id="deferred" value="Отложена" style="rounded=0;whiteSpace=wrap;html=1;fontStyle=1;fontSize=20;fillColor=#e1d5e7;strokeColor=#9673a6;" parent="1" vertex="1">
           <mxGeometry x="1440" y="160" width="240" height="160" as="geometry" />
         </mxCell>
         <mxCell id="rejected" value="Отклонена&lt;br style=&quot;font-size: 20px;&quot;&gt;&lt;span style=&quot;font-weight: normal;&quot;&gt;(конечный статус)&lt;/span&gt;" style="rounded=0;whiteSpace=wrap;html=1;fontStyle=1;fontSize=20;fillColor=#f8cecc;strokeColor=#b85450;strokeWidth=3;" parent="1" vertex="1">
@@ -70,7 +70,7 @@
             <mxPoint y="1" as="offset" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="e_new_deferred" value="Отложить до ТО: мастер депо (Ф-ЗАЯ-03)" style="endArrow=classic;html=1;fontSize=18;labelBackgroundColor=#ffffff;exitX=0.9;exitY=0;exitDx=0;exitDy=0;edgeStyle=orthogonalEdgeStyle;rounded=0;" parent="1" source="new" target="deferred" edge="1">
+        <mxCell id="e_new_deferred" value="Отложить: мастер депо (Ф-ЗАЯ-03)" style="endArrow=classic;html=1;fontSize=18;labelBackgroundColor=#ffffff;exitX=0.9;exitY=0;exitDx=0;exitDy=0;edgeStyle=orthogonalEdgeStyle;rounded=0;" parent="1" source="new" target="deferred" edge="1">
           <mxGeometry x="0.5414" relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="576" y="440" />
@@ -79,12 +79,12 @@
             <mxPoint as="offset" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="e_assigned_deferred" value="Отложить до ТО: мастер депо (Ф-ЗАЯ-03)" style="endArrow=classic;html=1;fontSize=18;labelBackgroundColor=#ffffff;exitX=1;exitY=0.3;exitDx=0;exitDy=0;entryX=0;entryY=0.3;entryDx=0;entryDy=0;edgeStyle=orthogonalEdgeStyle;rounded=0;" parent="1" source="assigned" target="deferred" edge="1">
+        <mxCell id="e_assigned_deferred" value="Отложить: мастер депо (Ф-ЗАЯ-03)" style="endArrow=classic;html=1;fontSize=18;labelBackgroundColor=#ffffff;exitX=1;exitY=0.3;exitDx=0;exitDy=0;entryX=0;entryY=0.3;entryDx=0;entryDy=0;edgeStyle=orthogonalEdgeStyle;rounded=0;" parent="1" source="assigned" target="deferred" edge="1">
           <mxGeometry x="-0.2424" relative="1" as="geometry">
             <mxPoint x="-1" as="offset" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="e_progress_deferred" value="Отложить до ТО:&lt;br style=&quot;font-size: 18px;&quot;&gt;мастер депо, исполнитель&lt;br style=&quot;font-size: 18px;&quot;&gt;(Ф-ЗАЯ-03)" style="endArrow=classic;html=1;fontSize=18;labelBackgroundColor=#ffffff;edgeStyle=orthogonalEdgeStyle;rounded=0;" parent="1" source="progress" target="deferred" edge="1">
+        <mxCell id="e_progress_deferred" value="Отложить:&lt;br style=&quot;font-size: 18px;&quot;&gt;мастер депо, исполнитель&lt;br style=&quot;font-size: 18px;&quot;&gt;(Ф-ЗАЯ-03)" style="endArrow=classic;html=1;fontSize=18;labelBackgroundColor=#ffffff;edgeStyle=orthogonalEdgeStyle;rounded=0;" parent="1" source="progress" target="deferred" edge="1">
           <mxGeometry x="0.4701" relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="1120" y="280" />

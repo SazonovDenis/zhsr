@@ -11,7 +11,6 @@ import java.util.List;
  * @param scope      mine - поданные сотрудником; todo - ждут его действия лично (назначены ему, в работе у него,
  *                   ждут его приёма); all - видные ему: по службе для исполнения, ждут его действия или поданы
  *                   им, администратору - все; пусто - все заявки
- * @param closed     true - только в конечном статусе, false - только открытые, null - все
  * @param query      поиск по номеру заявки, номеру вагона и названию неисправности
  * @param statuses   статусы (request_status_type)
  * @param severities критичность (severity_type)
@@ -20,12 +19,14 @@ import java.util.List;
  * @param depot      текущее депо того, кто был исполнителем в момент первого выполнения (id); null - без ограничения
  * @param trip       рейс заявки
  * @param wagon      вагон заявки (id)
- * @param from       время подачи - с этой даты включительно; null - без ограничения
- * @param to         время подачи - по эту дату включительно; null - без ограничения
+ * @param from       с этой даты включительно; null - без ограничения. Время подачи заявки; но если выбраны только
+ *                   завершённые статусы ({@code RequestRights.ENDED_STATUSES}) или задан openAlways - время, когда
+ *                   заявка стала в текущем статусе (выполнена, закрыта - время выполнения, закрытия)
+ * @param to         по эту дату включительно; null - без ограничения; время то же, что у from
+ * @param openAlways true - период относится только к завершённым заявкам, остальные проходят его при любой дате
  */
 public record RequestFilter(
         String scope,
-        Boolean closed,
         String query,
         List<Long> statuses,
         List<Long> severities,
@@ -35,6 +36,7 @@ public record RequestFilter(
         Long trip,
         Long wagon,
         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to
+        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+        boolean openAlways
 ) {
 }

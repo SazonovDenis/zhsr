@@ -25,7 +25,7 @@ export interface WagonRef {
 
 /**
  * Действие над заявкой (Ф-ЗАЯ-03, Ф-ЗАЯ-07): взять в работу, выполнено, снять себя, принять работу, вернуть на
- * доработку, отклонить, отложить до ТО, отменить.
+ * доработку, отклонить, отложить, отменить.
  */
 export type RequestAction = 'TAKE' | 'COMPLETE' | 'RELEASE' | 'ACCEPT' | 'RETURN' | 'REJECT' | 'DEFER' | 'CANCEL'
 
@@ -63,6 +63,8 @@ export interface RepairRequest {
   description: string
   /** статус — id справочника RequestStatus (константы RequestStatus) */
   requestStatusType: number
+  /** когда заявка стала в текущем статусе, ISO: выполнена, закрыта — время выполнения, закрытия */
+  dbegStatus: string
   /** текущий исполнитель; null — не назначен */
   executorUsr: UserRef | null
   /** сколько фото приложено к заявке и примечаниям */
@@ -137,8 +139,6 @@ export type RequestScope = 'mine' | 'todo' | 'all'
 
 export interface RequestFilter {
   scope: RequestScope
-  /** true — только закрытые (в конечном статусе), false — только открытые, null — все */
-  closed: boolean | null
   /** поиск по номеру заявки, номеру вагона и неисправности */
   query: string
   /** статусы — id справочника RequestStatus */
@@ -155,16 +155,21 @@ export interface RequestFilter {
   trip: number | null
   /** вагон — id вагона */
   wagon: number | null
-  /** период по времени подачи: ISO-даты «2026-10-30» включительно; null — без ограничения */
+  /**
+   * период: ISO-даты «2026-10-30» включительно; null — без ограничения. По времени подачи; но если выбраны только
+   * завершённые статусы или задан openAlways — по времени, когда заявка стала в текущем статусе (время выполнения,
+   * закрытия)
+   */
   from: string | null
   to: string | null
+  /** true — период относится только к завершённым заявкам, остальные проходят его при любой дате */
+  openAlways: boolean
 }
 
 /** Пустой фильтр: все заявки списка scope. */
 export function requestFilter(scope: RequestScope, patch: Partial<RequestFilter> = {}): RequestFilter {
   return {
     scope,
-    closed: null,
     query: '',
     statuses: [],
     severities: [],
@@ -175,6 +180,7 @@ export function requestFilter(scope: RequestScope, patch: Partial<RequestFilter>
     wagon: null,
     from: null,
     to: null,
+    openAlways: false,
     ...patch,
   }
 }

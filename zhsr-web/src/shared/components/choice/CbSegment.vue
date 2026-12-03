@@ -21,7 +21,7 @@
         @keydown="onItemKeydown($event, item)"
         @keyup.space.prevent
       >
-        {{ displayOf(item) }}
+        <span class="cb-segment__text">{{ displayOf(item) }}</span>
       </button>
 
       <CbMoreMenu
@@ -56,7 +56,8 @@ import { useButtonChoice } from './useButtonChoice'
  *   <CbSegment v-model="period" label="Период:" :values="items" single required />
  *
  * Правила values, v-model и change — см. choice.ts. Клавиатура: ряд — одна остановка Tab, по кнопкам ходят стрелками
- * (см. onItemKeydown в useButtonChoice). На телефоне рамка и сегменты крупные — под палец.
+ * (см. onItemKeydown в useButtonChoice). На телефоне рамка и сегменты крупные — под палец; ряд не выходит за экран: если сегменты не помещаются, боковые
+ * отступы в них сжимаются сами (до нуля), текст не обрезается.
  */
 const props = withDefaults(defineProps<ButtonChoiceProps & { label?: string }>(), {
   single: false,
@@ -135,8 +136,25 @@ const { visibleValues, hiddenValues, isSelected, onButtonClick, onMenuPick, tabS
 .cb-segment--touch {
   --zs-control-height: 2.8rem;
 
+  max-width: 100%;
+  gap: 0.05rem;
+
+  // Боковой отступ — поля подписи (margin), а не padding сегмента: сегмент может сужаться (flex-shrink) ниже
+  // подпись + отступ, подпись при этом не сжимается и по центру выходит за его края — сжимается только отступ.
   .cb-segment__item {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    padding: 0;
+    overflow: visible;
     font-size: inherit;
+  }
+
+  .cb-segment__text {
+    flex: none;
+    margin: 0 0.9rem;
   }
 }
 </style>

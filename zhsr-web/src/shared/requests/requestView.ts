@@ -90,7 +90,7 @@ const ACTION_EVENTS: Record<string, string> = {
   ACCEPT: 'Работа принята, заявка закрыта',
   RETURN: 'Возвращена на доработку',
   REJECT: 'Отклонена',
-  DEFER: 'Отложена до следующего ТО',
+  DEFER: 'Отложена',
   CANCEL: 'Отменена',
 }
 
@@ -124,6 +124,15 @@ export function wagonRequestsPeriod(): { from: string; to: string } {
   const now = new Date()
   return {
     from: date.formatDate(date.subtractFromDate(now, { months: 1 }), 'YYYY-MM-DD'),
+    to: date.formatDate(now, 'YYYY-MM-DD'),
+  }
+}
+
+/** Период списка «Выполненные»: «Неделя» PeriodPicker — сегодня и шесть дней до него, ISO-даты. */
+export function requestsWeekPeriod(): { from: string; to: string } {
+  const now = new Date()
+  return {
+    from: date.formatDate(date.subtractFromDate(now, { days: 6 }), 'YYYY-MM-DD'),
     to: date.formatDate(now, 'YYYY-MM-DD'),
   }
 }

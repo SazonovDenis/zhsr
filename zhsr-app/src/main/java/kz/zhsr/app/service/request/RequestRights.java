@@ -32,6 +32,12 @@ public class RequestRights {
             RequestStatus.CANCELLED);
 
     /**
+     * Завершённые статусы - список «завершённые»: работа выполнена (ждёт приёмки) или заявка в конечном статусе.
+     */
+    public static final Set<Long> ENDED_STATUSES = Set.of(RequestStatus.DONE, RequestStatus.CLOSED,
+            RequestStatus.REJECTED, RequestStatus.CANCELLED);
+
+    /**
      * Сколько после подачи автор может исправить заявку (Ф-ЗАЯ-07).
      */
     public static final Duration EDIT_PERIOD = Duration.ofMinutes(10);

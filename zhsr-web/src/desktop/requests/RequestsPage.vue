@@ -17,7 +17,7 @@
         @keydown.esc="searchEsc($event, filter.query, () => (filter.query = ''))"
       />
       <!-- список: можно снять — тогда «все»; при фильтре по вагону недоступен -->
-      <CbSegment v-model="list" single :values="listChoices" />
+      <CbSegment v-model="list" single :values="listChoices" :max-button-count="4" />
       <span v-if="wagonFilter" class="requests__chip q-py-xs q-pl-sm q-pr-xs">
         {{ t('Вагон № {number}', { number: wagonFilter.number }) }}
         <button type="button" class="requests__chip-clear q-pa-none" :title="t('Снять фильтр')" @click="clearWagon">
@@ -47,19 +47,22 @@
           ✕
         </button>
       </span>
-      <PeriodPicker v-model:start-date="filter.from" v-model:end-date="filter.to" label="Период:" clearable />
-    </FilterBar>
-
-    <FilterBar>
-      <CbButton
-        v-model="filter.statuses"
-        label="Статус"
-        :values="statusChoices"
-        :hidden="[RequestStatus.CLOSED]"
-        :max-button-count="6"
-      />
-      <CbButton v-model="filter.severities" label="Критичность" :values="severityChoices" :max-button-count="4" />
+      <PeriodPicker v-model:start-date="filter.from" v-model:end-date="filter.to" :label="periodLabel" clearable />
       <CbButton v-model="filter.services" label="Служба" :values="serviceChoices" />
+      <CbButton v-model="filter.severities" label="Критичность" :values="severityChoices" :max-button-count="4" />
+      <!-- один статус; несколько статусов (список, переход из диаграммы) в поле не показываются -->
+      <CbList
+        v-model="statusChoice"
+        single
+        class="requests__status"
+        placeholder="Статус"
+        :values="statusChoices"
+      >
+        <template #option="{ item }">
+          <span>{{ t(item.text ?? '') }}</span>
+          <span v-if="item.count !== undefined" class="q-ml-sm text-grey">{{ item.count }}</span>
+        </template>
+      </CbList>
       <template #right>{{ t('{n} заявок', rows.length) }}</template>
     </FilterBar>
 
@@ -93,11 +96,14 @@ import { fetchRequestCounts, fetchRequests, requestFilter } from '@/api/requests
 import { t } from '@/boot/i18n'
 import { bus } from '@/shared/bus'
 import CbButton from '@/shared/components/choice/CbButton.vue'
+import CbList from '@/shared/components/choice/CbList.vue'
 import CbSegment from '@/shared/components/choice/CbSegment.vue'
-import type { ChoiceItem } from '@/shared/components/choice/choice'
+import type { ChoiceItem, ChoiceModel } from '@/shared/components/choice/choice'
 import { openDialog } from '@/shared/components/dialog/openDialog'
 import FilterBar from '@/shared/components/FilterBar.vue'
 import TextInput from '@/shared/components/form/TextInput.vue'
+import type { ListFilter, RequestListId } from '@/shared/requests/requestLists'
+import { DESKTOP_LISTS, ENDED_STATUSES, listFilter, OPEN_STATUSES } from '@/shared/requests/requestLists'
 import { wagonRequestsPeriod } from '@/shared/requests/requestView'
 import PeriodPicker from '@/shared/components/period/PeriodPicker.vue'
 import DataTable from '@/shared/components/table/DataTable.vue'
@@ -126,7 +132,7 @@ import { requestsColumns } from './requestsColumns'
 import { useKeptSelection } from '../frame/keptSelection'
 
 /**
- * Список заявок на ремонт (Ф-ЗАЯ-06): «созданные мной», «мне на исполнение», «все»; фильтры по периоду подачи, статусу, критичности,
+ * Список заявок на ремонт (Ф-ЗАЯ-06): «созданные мной», «мне на исполнение», «действующие», «завершённые»; фильтры по периоду подачи, статусу, критичности,
  * службе, поиск по номеру, вагону и неисправности (складывается с остальными фильтрами). Справа — карточка выбранной заявки с действиями.
  */
 
@@ -139,31 +145,56 @@ const route = useRoute()
 // по умолчанию — заявки, которые ждут действия пользователя; статусы не выбраны
 const filter = reactive(requestFilter('todo'))
 
-/** Выбор списка: «созданные мной», «мне на исполнение», «действующие»; null — все. */
-type ListChoice = 'mine' | 'todo' | 'open'
-const list = ref<ListChoice | null>('todo')
+/** Выбор списка (shared/requests/requestLists.ts); null — все. */
+const list = ref<RequestListId | null>('todo')
 
 /** Фильтр по вагону — переход «Заявки вагона» с панели вагона; отключает выбор списка. */
 const wagonFilter = ref<{ id: number; number: string } | null>(null)
 
-const LISTS: { id: ListChoice; text: string }[] = [
-  { id: 'mine', text: 'Созданные мной' },
-  { id: 'todo', text: 'Мне на исполнение' },
-  { id: 'open', text: 'Действующие' },
-]
-const listChoices = computed<ChoiceItem[]>(() => LISTS.map((c) => ({ ...c, disabled: !!wagonFilter.value })))
+const listChoices = computed<ChoiceItem[]>(() => DESKTOP_LISTS.map((c) => ({ ...c, disabled: !!wagonFilter.value })))
 
-// выбор списка и вагон → фильтр сервера: «действующие» — все видные, не в конечном статусе; без выбора и по вагону —
-// все
+// выбор списка и вагон → фильтр сервера (listFilter). Статусы и период, заданные прежним списком, снимаются, если
+// пользователь их не менял; без выбора и по вагону — все заявки
+let appliedList: ListFilter | null = null
 watch(
   [list, wagonFilter],
   () => {
     const choice = wagonFilter.value ? null : list.value
-    filter.scope = choice === 'mine' || choice === 'todo' ? choice : 'all'
-    filter.closed = choice === 'open' ? false : null
     filter.wagon = wagonFilter.value?.id ?? null
+    const prev = appliedList
+    const next = choice ? listFilter(choice) : null
+    // выбран список — его статусы; выбор снят — статусы прежнего списка уходят, если пользователь их не менял
+    if (next) filter.statuses = next.statuses
+    else if (prev && sameIds(filter.statuses, prev.statuses)) filter.statuses = []
+    if (prev?.from && filter.from === prev.from && filter.to === prev.to) {
+      filter.from = null
+      filter.to = null
+    }
+    filter.scope = next?.scope ?? 'all'
+    filter.openAlways = next?.openAlways ?? false
+    if (next?.from) {
+      filter.from = next.from
+      filter.to = next.to
+    }
+    appliedList = next
   },
   { immediate: true },
+)
+
+function sameIds(a: number[], b: number[]): boolean {
+  return a.length === b.length && a.every((id) => b.includes(id))
+}
+
+// пользователь сменил статус: сняли — снова все статусы списка («действующие», «завершённые»); выбрали не из статусов
+// списка — выбор списка снимается, а заданный им период, если его не меняли, остаётся
+watch(
+  () => filter.statuses,
+  (statuses) => {
+    if (wagonFilter.value || (list.value !== 'open' && list.value !== 'ended')) return
+    const allowed = list.value === 'open' ? OPEN_STATUSES : ENDED_STATUSES
+    if (statuses.length === 0) filter.statuses = [...allowed]
+    else if (!statuses.every((id) => allowed.includes(id))) list.value = null
+  },
 )
 
 /**
@@ -240,6 +271,25 @@ const sort = ref<TableSort | null>(null)
 const statusChoices = computed(() =>
   dictChoices('RequestStatus').map((c) => ({ ...c, count: counts.value.requestStatusType[Number(c.id)] ?? 0 })),
 )
+// период — по времени подачи; у завершённых статусов (и в «созданных мной» для закрытых) — по времени, когда заявка
+// стала в статусе: один статус — его название, иначе «Завершена»
+const periodByEnd = computed(
+  () => filter.openAlways || (filter.statuses.length > 0 && filter.statuses.every((id) => ENDED_STATUSES.includes(id))),
+)
+const periodLabel = computed(() => {
+  if (!periodByEnd.value) return 'Создана:'
+  const only = filter.statuses.length === 1 ? filter.statuses[0] : undefined
+  return only !== undefined && ENDED_STATUSES.includes(only)
+    ? `${dictManager.getValue('RequestStatus', only)}:`
+    : 'Завершена:'
+})
+// статус фильтра — один; несколько статусов (переход из диаграммы) показаны без выбранной кнопки
+const statusChoice = computed<ChoiceModel>({
+  get: () => (filter.statuses.length === 1 ? (filter.statuses[0] ?? null) : null),
+  set: (id) => {
+    filter.statuses = id === null || Array.isArray(id) ? [] : [Number(id)]
+  },
+})
 const severityChoices = computed(() =>
   dictChoices('Severity').map((c) => ({ ...c, count: counts.value.severityType[Number(c.id)] ?? 0 })),
 )
@@ -359,6 +409,10 @@ void init()
 </script>
 
 <style scoped lang="scss">
+.requests__status {
+  width: 14rem;
+}
+
 .requests__chip {
   display: inline-flex;
   align-items: center;

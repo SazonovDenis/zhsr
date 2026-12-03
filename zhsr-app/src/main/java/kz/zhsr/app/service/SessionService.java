@@ -157,11 +157,12 @@ public class SessionService {
 
     /**
      * Сводка для сотрудника - счётчики пунктов меню (id из menu.json): requests - заявки, которые ждут его действия;
-     * acts - акты приёма-передачи, которые ждут его приёма.
+     * requestsUnassigned - не назначенные заявки (только у ЛНП); acts - акты приёма-передачи, которые ждут его приёма.
      */
     public CurrentState state() throws Exception {
         currentUserService.get();
-        return new CurrentState(Map.of("requests", requestService.todoCount(), "acts", transferService.pendingCount()));
+        return new CurrentState(Map.of("requests", requestService.todoCount(),
+                "requestsUnassigned", requestService.unassignedCount(), "acts", transferService.pendingCount()));
     }
 
     /**

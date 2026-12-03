@@ -14,7 +14,7 @@
         :item="item"
         :active="isActive(item)"
         :collapsed="collapsed"
-        :count="counters[item.id] ?? 0"
+        :count="menuCount(counters, item.id)"
         @click.stop="select(item)"
       />
 
@@ -66,7 +66,7 @@
                   class="desktop-menu__deep"
                   :active="isActive(sub)"
                   :collapsed="collapsed"
-                  :count="counters[sub.id] ?? 0"
+                  :count="menuCount(counters, sub.id)"
                   :disabled="!sub.route"
                   @click.stop="bus.emit(menuEvent(sub))"
                 />
@@ -78,7 +78,7 @@
               indent
               :active="isActive(item)"
               :collapsed="collapsed"
-              :count="counters[item.id] ?? 0"
+              :count="menuCount(counters, item.id)"
               :disabled="!item.route"
               @click.stop="bus.emit(menuEvent(item))"
             />
@@ -98,7 +98,7 @@ import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import type { CurrentUser } from '@/api/session'
-import { fetchCurrentState } from '@/api/state'
+import { fetchCurrentState, menuCount } from '@/api/state'
 import { t } from '@/boot/i18n'
 import { bus } from '@/shared/bus'
 import SvgIcon from '@/shared/icons/SvgIcon.vue'

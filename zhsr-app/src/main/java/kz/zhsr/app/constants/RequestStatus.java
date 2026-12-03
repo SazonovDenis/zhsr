@@ -22,7 +22,7 @@ public final class RequestStatus {
     public static final long CLOSED = 5;
     /** Отклонена - получатель счёл заявку необоснованной */
     public static final long REJECTED = 6;
-    /** Отложена до ТО - выполнить сейчас невозможно: мастер депо или исполнитель отложил работу до ТО */
+    /** Отложена - выполнить сейчас невозможно: мастер депо или исполнитель отложил работу */
     public static final long DEFERRED = 7;
     /** Отменена - автор отозвал заявку */
     public static final long CANCELLED = 8;

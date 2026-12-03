@@ -7,6 +7,7 @@ import kz.zhsr.app.dto.request.RequestFilter;
 import kz.zhsr.app.service.SqlQuery;
 import kz.zhsr.app.service.SqlWhere;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -137,7 +138,8 @@ final class RequestSql {
             select repair_request.id, repair_request.number, repair_request.wagon, repair_request.trip,
                    repair_request.created_by_usr, repair_request.created_dt, repair_request.received_dt,
                    repair_request.fault_type, repair_request.severity_type, repair_request.description,
-                   repair_request_info.request_status_type, repair_request_info.service,
+                   repair_request_info.request_status_type, repair_request_info.dbeg_status,
+                   repair_request_info.service,
                    repair_request_info.executor_usr,
                    wagon_info.location_type,
                    coalesce(wagon_info.station, wagon_info.depot, wagon_info.yard) as place,
@@ -152,10 +154,10 @@ final class RequestSql {
      *
      * @param me         сотрудник - для списков
      * @param visibility параметры условий {@link #TODO} и {@link #SEEN}, кроме me
-     * @param finals     конечные статусы - для отбора открытых и закрытых
+     * @param ended      завершённые статусы - для периода по времени начала статуса
      * @param byStatus   отбирать по статусам и критичности фильтра
      */
-    static SqlQuery list(RequestFilter filter, long me, Map<String, Object> visibility, List<Long> finals,
+    static SqlQuery list(RequestFilter filter, long me, Map<String, Object> visibility, List<Long> ended,
                          boolean byStatus, ListSort sort) {
         SqlWhere where = new SqlWhere();
         if ("mine".equals(filter.scope())) {
@@ -170,10 +172,6 @@ final class RequestSql {
         if ("all".equals(filter.scope())) {
             where.add(SEEN, "me", me);
             visibility.forEach(where::param);
-        }
-        if (filter.closed() != null) {
-            where.add((filter.closed() ? "" : "not ") + "repair_request_info.request_status_type = any(:finals)",
-                    "finals", finals);
         }
         if (filter.query() != null && !filter.query().isBlank()) {
             where.add("""
@@ -199,11 +197,28 @@ final class RequestSql {
         if (filter.wagon() != null) {
             where.add("repair_request.wagon = :wagon", "wagon", filter.wagon());
         }
+        // период: по времени подачи; завершённые статусы (выбраны только они или openAlways) - по времени начала
+        // текущего статуса заявки; при openAlways незавершённые заявки проходят период всегда
+        boolean byStatusBegin = filter.openAlways() || (filter.statuses() != null && !filter.statuses().isEmpty()
+                && ended.containsAll(filter.statuses()));
+        String period = byStatusBegin ? "repair_request_info.dbeg_status" : "repair_request.created_dt";
+        List<String> bounds = new ArrayList<>();
         if (filter.from() != null) {
-            where.add("repair_request.created_dt >= :from", "from", filter.from());
+            bounds.add(period + " >= :from");
+            where.param("from", filter.from());
         }
         if (filter.to() != null) {
-            where.add("repair_request.created_dt < :toNext", "toNext", filter.to().plusDays(1));
+            bounds.add(period + " < :toNext");
+            where.param("toNext", filter.to().plusDays(1));
+        }
+        if (!bounds.isEmpty()) {
+            String inPeriod = String.join(" and ", bounds);
+            if (filter.openAlways()) {
+                where.add("(not repair_request_info.request_status_type = any(:ended) or (" + inPeriod + "))",
+                        "ended", ended);
+            } else {
+                where.add(inPeriod);
+            }
         }
         where.param("tripLocation", LocationType.TRIP);
         return where.query(SELECT, sort.orderBy(SORT, "repair_request.created_dt desc, repair_request.number desc"));
