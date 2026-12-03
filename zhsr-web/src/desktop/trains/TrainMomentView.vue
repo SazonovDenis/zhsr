@@ -9,6 +9,7 @@
     </GroupTitle>
 
     <ErrorBox v-if="equipError" :error="equipError" :retry="loadEquip" />
+    <ErrorBox v-if="requestsError" :error="requestsError" :retry="loadRequests" />
     <ErrorBox v-if="stateError" :error="stateError" :retry="loadState" />
 
     <DataTable
@@ -33,6 +34,8 @@ import { useRouter } from 'vue-router'
 
 import type { EquipListShortage } from '@/api/equip'
 import { fetchEquipShortages } from '@/api/equip'
+import type { WagonRequestCount } from '@/api/requests'
+import { fetchOpenRequestCounts } from '@/api/requests'
 import type { TrainCard, TrainChange, TrainMoment, TrainMomentWagon, TrainWagon } from '@/api/trains'
 import { fetchTrainMoment } from '@/api/trains'
 import { t } from '@/boot/i18n'
@@ -525,6 +528,39 @@ async function loadEquip() {
 }
 watch([equipWagons, equipAt], loadEquip, { immediate: true })
 
+// незакрытые заявки вагонов состава для колонки «Готовность»: текущие, на момент состава не зависят; null — ещё не
+// загружены
+const requestCounts = shallowRef<Map<number, WagonRequestCount> | null>(null)
+const requestsError = ref<ShownError | null>(null)
+
+async function loadRequests() {
+  const key = equipWagons.value
+  requestsError.value = null
+  requestCounts.value = null
+  if (!key) return
+  try {
+    const counts = await fetchOpenRequestCounts(key.split(',').map(Number))
+    if (equipWagons.value === key) requestCounts.value = new Map(counts.map((c) => [c.wagon, c]))
+  } catch (e) {
+    if (equipWagons.value === key) requestsError.value = shownError(e)
+  }
+}
+watch(equipWagons, loadRequests, { immediate: true })
+
+const requests: ReadinessSource['requests'] = {
+  counts: (wagon) => {
+    if (!requestCounts.value) return null
+    const c = requestCounts.value.get(wagon)
+    return { open: c?.openCount ?? 0, critical: c?.criticalCount ?? 0 }
+  },
+  // раздел «Заявки»: номер вагона в поиске по тексту, незакрытые заявки; у ссылки «критические» — только критические
+  open: (w, critical) =>
+    void router.push({
+      name: 'requests',
+      query: { unclosed: w.number, ...(critical ? { critical: '1' } : {}) },
+    }),
+}
+
 const equip: ReadinessSource['equip'] = {
   lists: (wagon) => equipLists.value?.filter((l) => l.wagon.id === wagon) ?? null,
   // раздел «Описи»: поиск по номеру вагона, период — день описи, опись выбрана
@@ -601,7 +637,7 @@ const conductors: ReadinessSource['conductors'] = {
   view: (w) => void viewConductors(w),
 }
 
-const source: ReadinessSource = { departure: departureEntries, transfer, conductors, equip }
+const source: ReadinessSource = { departure: departureEntries, transfer, conductors, equip, requests }
 /** Готовность вагонов показанного состава по ключу строки; рейс не выбран — пусто. */
 const readiness = computed(
   () => new Map(withReadiness.value ? rows.value.map((r) => [r.key, wagonReadiness(r, source)]) : []),

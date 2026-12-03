@@ -38,6 +38,10 @@ export interface TripReadiness {
   equipNoList: string[]
   /** сколько позиций описей экипировки в недостаче */
   equipShortage: number
+  /** незакрытых заявок на едущие вагоны */
+  requestOpen: number
+  /** из них критических */
+  requestCritical: number
 }
 
 /** Строка таблицы рейсов: вариант выбора рейса и поля таблицы. */

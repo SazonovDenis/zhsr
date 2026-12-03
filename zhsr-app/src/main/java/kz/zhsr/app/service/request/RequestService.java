@@ -28,6 +28,7 @@ import kz.zhsr.app.dto.request.RequestPhoto;
 import kz.zhsr.app.dto.request.RequestRow;
 import kz.zhsr.app.dto.request.RequestStatusRecord;
 import kz.zhsr.app.dto.request.StaffCandidate;
+import kz.zhsr.app.dto.request.WagonRequestCount;
 import kz.zhsr.app.service.ApiException;
 import kz.zhsr.app.service.OfflineReceiptService;
 import kz.zhsr.app.service.SqlQuery;
@@ -85,15 +86,18 @@ public class RequestService {
     private final FileStorage storage;
     private final RefResolver refResolver;
     private final OfflineReceiptService offlineReceipt;
+    private final WagonRequests wagonRequests;
 
     public RequestService(Db db, CurrentUserService currentUserService, RequestRights rights, FileStorage storage,
-                          RefResolver refResolver, OfflineReceiptService offlineReceipt) {
+                          RefResolver refResolver, OfflineReceiptService offlineReceipt,
+                          WagonRequests wagonRequests) {
         this.db = db;
         this.currentUserService = currentUserService;
         this.rights = rights;
         this.storage = storage;
         this.refResolver = refResolver;
         this.offlineReceipt = offlineReceipt;
+        this.wagonRequests = wagonRequests;
     }
 
     // --- чтение
@@ -151,6 +155,13 @@ public class RequestService {
             severities.merge(r.getSeverityType(), 1, Integer::sum);
         }
         return new RequestCounts(statuses, severities);
+    }
+
+    /**
+     * Незакрытые заявки вагонов и сколько из них критических: пункт готовности вагона.
+     */
+    public List<WagonRequestCount> openCounts(List<Long> wagons) throws Exception {
+        return wagonRequests.openCounts(wagons);
     }
 
     /**

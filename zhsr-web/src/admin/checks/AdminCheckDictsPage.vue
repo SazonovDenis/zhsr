@@ -15,7 +15,16 @@
         >
           {{ t('Варианты ответов') }}
         </q-btn>
-        <q-btn unelevated no-caps color="primary" @click="edit(null)">{{ t('Создать шаблон') }}</q-btn>
+        <q-btn
+          unelevated
+          no-caps
+          color="primary"
+          :disable="!!editReason"
+          :title="editReason || undefined"
+          @click="edit(null)"
+        >
+          {{ t('Создать шаблон') }}
+        </q-btn>
       </div>
     </template>
 
@@ -57,6 +66,7 @@ import CheckDictValuesDialog from './CheckDictValuesDialog.vue'
 import { canMoveIn, orderSort, provideSortOrder } from '../shared/sortOrder'
 import { textColumns } from './textColumns'
 import { useKeptSelection } from '@/desktop/frame/keptSelection'
+import { useAdminEdit } from '../shared/adminEdit'
 
 /**
  * Шаблоны ответов чек-листа (Ф-ЧЕК-01): «+ Шаблон» заводит шаблон ответов, «Варианты ответов» открывает варианты
@@ -64,6 +74,7 @@ import { useKeptSelection } from '@/desktop/frame/keptSelection'
  */
 
 const busy = provideBusy()
+const { reason: editReason } = useAdminEdit()
 const rows = shallowRef<CheckDict[]>([])
 // выбранная строка остаётся при возврате на страницу
 const selectedId = useKeptSelection()
@@ -95,12 +106,13 @@ void load()
 
 const rowMenu: RowMenuItem<CheckDict>[] = [
   { label: 'Варианты ответов', run: (row) => void openValues(row) },
-  { label: 'Изменить', run: (row) => void edit(row) },
-  { label: 'Удалить', run: (row) => void remove(row) },
-  { label: 'Создать шаблон', separator: true, run: () => void edit(null) },
+  { label: 'Изменить', disabled: () => editReason.value, run: (row) => void edit(row) },
+  { label: 'Удалить', disabled: () => editReason.value, run: (row) => void remove(row) },
+  { label: 'Создать шаблон', separator: true, disabled: () => editReason.value, run: () => void edit(null) },
 ]
 
 async function edit(dict: CheckDict | null) {
+  if (editReason.value) return
   const result = await openSpecDialog<CheckDict>({
     title: dict ? 'Шаблон ответов' : 'Новый шаблон ответов',
     okText: dict ? 'Сохранить' : 'Создать',
@@ -119,6 +131,7 @@ async function openValues(dict: CheckDict) {
 }
 
 async function remove(row: CheckDict) {
+  if (editReason.value) return
   if (!(await confirmDelete('Удаление записи', 'Удалить запись «{name}»?', { name: row.textRu }, () => deleteCheckDict(row.id)))) return
   await load()
   selectedId.value = null

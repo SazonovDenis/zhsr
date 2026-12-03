@@ -185,6 +185,16 @@ export function requestFilter(scope: RequestScope, patch: Partial<RequestFilter>
   }
 }
 
+/** Незакрытые заявки вагона; вагона без незакрытых заявок в ответе нет. */
+export interface WagonRequestCount {
+  /** вагон — id вагона */
+  wagon: number
+  /** незакрытых заявок */
+  openCount: number
+  /** из них критических */
+  criticalCount: number
+}
+
 /** Новая или исправленная заявка; photos — файлы. */
 export interface RequestDraft {
   /** вагон — id вагона */
@@ -210,6 +220,11 @@ export interface RequestDraft {
 export interface RequestCounts {
   requestStatusType: Record<number, number>
   severityType: Record<number, number>
+}
+
+/** Незакрытые заявки вагонов (работа не выполнена) и сколько из них критических. */
+export async function fetchOpenRequestCounts(wagons: number[]): Promise<WagonRequestCount[]> {
+  return (await http.get<WagonRequestCount[]>('/requests/open-counts', { params: { wagons: wagons.join(',') } })).data
 }
 
 /** Фото в ответе сервера: файл — GET /requests/photos/{id}. */

@@ -15,7 +15,16 @@
         >
           {{ t('Пункты') }}
         </q-btn>
-        <q-btn unelevated no-caps color="primary" @click="edit(null)">{{ t('Создать шаблон') }}</q-btn>
+        <q-btn
+          unelevated
+          no-caps
+          color="primary"
+          :disable="!!editReason"
+          :title="editReason || undefined"
+          @click="edit(null)"
+        >
+          {{ t('Создать шаблон') }}
+        </q-btn>
       </div>
     </template>
 
@@ -57,6 +66,7 @@ import { nextOrder, openSpecDialog, ORDER_FIELDS, TEXT_FIELDS, textValues } from
 import { canMoveIn, orderSort, provideSortOrder } from '../shared/sortOrder'
 import { textColumns } from './textColumns'
 import { useKeptSelection } from '@/desktop/frame/keptSelection'
+import { useAdminEdit } from '../shared/adminEdit'
 
 /**
  * Шаблоны чек-листов (Ф-ЧЕК-02): название, объект проверки, порядок. «Пункты» и двойной клик открывают пункты и
@@ -65,6 +75,7 @@ import { useKeptSelection } from '@/desktop/frame/keptSelection'
 
 const router = useRouter()
 const busy = provideBusy()
+const { reason: editReason } = useAdminEdit()
 const rows = shallowRef<CheckTemplate[]>([])
 // выбранная строка остаётся при возврате на страницу
 const selectedId = useKeptSelection()
@@ -101,9 +112,9 @@ void load()
 
 const rowMenu: RowMenuItem<CheckTemplate>[] = [
   { label: 'Пункты', run: (row) => openItems(row) },
-  { label: 'Изменить', run: (row) => void edit(row) },
-  { label: 'Удалить', run: (row) => void remove(row) },
-  { label: 'Создать шаблон', separator: true, run: () => void edit(null) },
+  { label: 'Изменить', disabled: () => editReason.value, run: (row) => void edit(row) },
+  { label: 'Удалить', disabled: () => editReason.value, run: (row) => void remove(row) },
+  { label: 'Создать шаблон', separator: true, disabled: () => editReason.value, run: () => void edit(null) },
 ]
 
 function openItems(tpl: CheckTemplate) {
@@ -111,6 +122,7 @@ function openItems(tpl: CheckTemplate) {
 }
 
 async function edit(tpl: CheckTemplate | null) {
+  if (editReason.value) return
   const result = await openSpecDialog<CheckTemplate>({
     title: tpl ? 'Шаблон чек-листа' : 'Новый шаблон чек-листа',
     okText: tpl ? 'Сохранить' : 'Создать',
@@ -129,6 +141,7 @@ async function edit(tpl: CheckTemplate | null) {
 }
 
 async function remove(row: CheckTemplate) {
+  if (editReason.value) return
   if (!(await confirmDelete('Удаление записи', 'Удалить запись «{name}»?', { name: row.textRu }, () => deleteCheckTemplate(row.id)))) return
   await load()
   selectedId.value = null

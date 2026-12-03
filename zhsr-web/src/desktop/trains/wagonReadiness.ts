@@ -5,6 +5,7 @@ import { textOf } from '@/shared/checks/texts'
 import { ReadinessLevel } from '@/shared/constants/ReadinessLevel'
 import { WagonProblemType } from '@/shared/constants/WagonProblemType'
 import { formatDateTime } from '@/shared/format'
+import { openRequestsText } from '@/shared/requests/openRequests'
 import { wagonProblemLines } from '@/shared/trains/wagonProblemText'
 import type { WagonNorm } from '@/shared/trips/crewNorm'
 import type { ReadinessEntry, ReadinessLink, WagonReadiness } from './tripMoment'
@@ -50,6 +51,12 @@ export interface ReadinessSource {
     createReason: () => string
     create: (w: ReadinessWagon) => void
   }
+  requests: {
+    /** незакрытые заявки вагона; null — ещё не загружены */
+    counts: (wagon: number) => { open: number; critical: number } | null
+    /** открыть список заявок вагона: незакрытые или только критические */
+    open: (w: ReadinessWagon, critical: boolean) => void
+  }
 }
 
 /**
@@ -58,11 +65,11 @@ export interface ReadinessSource {
  * (ghost) есть только невыполненные к отправке планы.
  */
 export function wagonReadiness(row: ReadinessWagon & { ghost: boolean }, source: ReadinessSource): WagonReadiness {
-  const { transfer, conductors, equip } = source
+  const { transfer, conductors, equip, requests } = source
   const entries: ReadinessEntry[] = [...source.departure(row.wagon)]
   const ready: string[] = []
   const links: ReadinessLink[] = []
-  if (row.ghost) return { entries, ready, links }
+  if (row.ghost) return { entries, ready, links, nav: [] }
 
   for (const p of transfer.problems(row)) {
     const reason = transfer.reason(row)
@@ -104,6 +111,23 @@ export function wagonReadiness(row: ReadinessWagon & { ghost: boolean }, source:
   // норма требуется только пассажирскому вагону
   if (norm?.passenger && norm.ok) ready.push(t('Проводники по норме'))
 
+  // незакрытые заявки: плашка с числами, в панели — ссылки в список заявок; заявки ещё не загружены — пункта нет
+  const open = requests.counts(row.wagon)
+  if (open?.open) {
+    entries.push({
+      level: ReadinessLevel.PROBLEM,
+      title: openRequestsText(open.open, open.critical),
+      panelTitle: t('Не закрыто:'),
+      linkJoin: t('из них'),
+      lines: [],
+      links: [
+        { text: t('{n} заявок', open.open), run: () => requests.open(row, false) },
+        ...(open.critical
+          ? [{ text: t('{n} критических', open.critical), run: () => requests.open(row, true) }]
+          : []),
+      ],
+    })
+  } else if (open) ready.push(openRequestsText(0, 0))
   // описи ещё не загружены — пунктов экипировки нет
   const lists = equip.lists(row.wagon)
   if (lists?.length === 0) {
@@ -121,17 +145,16 @@ export function wagonReadiness(row: ReadinessWagon & { ghost: boolean }, source:
       level: ReadinessLevel.PROBLEM,
       title: t('Недостача по {n} позициям', l.shortageCount),
       lines: [],
-      links: [
-        {
-          text: 'Опись',
-          suffix: t('от {date}', { date: formatDateTime(l.createdDt) }),
-          title: textOf(l.equipListTemplate),
-          run: () => equip.open(l, row.number),
-        },
-      ],
+      links: [],
     })
   }
   if (lists?.length && !shortages.length) ready.push(t('Вагон экипирован'))
-  // проблем нет — одна плашка вместо выполненных пунктов; пока описи не загружены, готовым вагон не называется
-  return { entries, ready: lists && !entries.length ? [t('Вагон готов')] : ready, links }
+  // описи, на основании которых сделано заключение, — переходы показываются всегда
+  const nav: ReadinessLink[] = (lists ?? []).map((l) => ({
+    text: textOf(l.equipListTemplate),
+    suffix: t('от {date}', { date: formatDateTime(l.createdDt) }),
+    run: () => equip.open(l, row.number),
+  }))
+  // проблем нет — одна плашка вместо выполненных пунктов; пока описи и заявки не загружены, готовым вагон не называется
+  return { entries, ready: lists && open && !entries.length ? [t('Вагон готов')] : ready, links, nav }
 }

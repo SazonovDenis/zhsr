@@ -52,7 +52,7 @@ public class CheckAdminService {
     // --- шаблоны ответов
 
     public List<CheckDictRow> dicts() throws Exception {
-        adminService.requireAdmin();
+        adminService.requireReader();
         List<CheckDictRow> res = new ArrayList<>(db.loadList("check_dict", Map.of(), CheckDictRow.class));
         res.sort(Comparator.comparingInt(CheckDictRow::getSortOrder).thenComparing(CheckDictRow::getTextRu));
         return res;
@@ -95,7 +95,7 @@ public class CheckAdminService {
     }
 
     public List<CheckDictValueRow> dictValues(long dict) throws Exception {
-        adminService.requireAdmin();
+        adminService.requireReader();
         rec("check_dict", dict, "Шаблон ответов не найден");
         return sortedValues(db.loadList("check_dict_value", Map.of("check_dict", dict), CheckDictValueRow.class));
     }
@@ -134,7 +134,7 @@ public class CheckAdminService {
     // --- шаблоны чек-листов
 
     public List<CheckTemplateRow> templates() throws Exception {
-        adminService.requireAdmin();
+        adminService.requireReader();
         return sortedTemplates(db.loadList("check_list_template", Map.of(), CheckTemplateRow.class));
     }
 
@@ -176,7 +176,7 @@ public class CheckAdminService {
     // --- пункты
 
     public List<CheckItemRow> items(long template) throws Exception {
-        adminService.requireAdmin();
+        adminService.requireReader();
         rec("check_list_template", template, "Шаблон чек-листа не найден");
         return sortedItems(db.loadList("check_list_template_item", Map.of("check_list_template", template),
                 CheckItemRow.class));
@@ -227,7 +227,7 @@ public class CheckAdminService {
      * Текущие (незакрытые) нормативы пункта с допустимыми вариантами ответа.
      */
     public List<CheckNormRow> norms(long item) throws Exception {
-        adminService.requireAdmin();
+        adminService.requireReader();
         rec("check_list_template_item", item, "Пункт не найден");
         Map<String, Object> key = new HashMap<>();
         key.put("check_list_template_item", item);

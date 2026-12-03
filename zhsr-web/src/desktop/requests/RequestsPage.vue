@@ -119,7 +119,7 @@ import {
   editBlockReason,
   requestActions,
 } from '@/shared/requests/rights'
-import { RequestStatus, ServiceType } from '@/shared/constants/systemDicts'
+import { RequestStatus, ServiceType, Severity } from '@/shared/constants/systemDicts'
 import { dictChoices } from '@/shared/dict/dictChoices'
 import { provideBusy } from '@/shared/busy'
 import { dictManager } from '@/shared/dict/DictManager'
@@ -231,6 +231,18 @@ function applyRouteQuery() {
     void router.replace({ name: 'requests' })
     return
   }
+  // переход из готовности вагона (?unclosed=номер[&critical=1]): номер вагона в поиске по тексту, список «действующие»
+  // (без периода), с critical=1 — только критические; остальные фильтры сброшены
+  const unclosed = route.query.unclosed
+  if (typeof unclosed === 'string' && unclosed) {
+    const severities = route.query.critical === '1' ? [Severity.CRITICAL] : []
+    Object.assign(filter, requestFilter('all', { query: unclosed, statuses: [...OPEN_STATUSES], severities }))
+    list.value = 'open'
+    wagonFilter.value = null
+    selectedId.value = null
+    void router.replace({ name: 'requests' })
+    return
+  }
   const id = Number(route.query.wagon)
   const number = route.query.number
   if (!id || typeof number !== 'string') return
@@ -324,7 +336,7 @@ async function loadCounts() {
 }
 
 applyRouteQuery()
-watch(() => [route.query.wagon, route.query.request, route.query.faults], applyRouteQuery)
+watch(() => [route.query.wagon, route.query.request, route.query.faults, route.query.unclosed], applyRouteQuery)
 
 // фильтр или сортировка изменились — данные загружаются заново
 watch([filter, sort], load, { deep: true })

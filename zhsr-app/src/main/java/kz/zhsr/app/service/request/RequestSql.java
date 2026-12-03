@@ -160,18 +160,23 @@ final class RequestSql {
     static SqlQuery list(RequestFilter filter, long me, Map<String, Object> visibility, List<Long> ended,
                          boolean byStatus, ListSort sort) {
         SqlWhere where = new SqlWhere();
+        // поиск, совпавший с номером вагона целиком, показывает заявки этого вагона в любом списке и независимо от
+        // видимости; иначе отбор списка: «созданные мной», «мне на исполнение», «все» - видные сотруднику
+        boolean byQuery = filter.query() != null && !filter.query().isBlank();
+        String scope = null;
         if ("mine".equals(filter.scope())) {
-            where.add("repair_request.created_by_usr = :me", "me", me);
+            scope = "repair_request.created_by_usr = :me";
+        } else if ("todo".equals(filter.scope())) {
+            scope = TODO;
+        } else if ("all".equals(filter.scope())) {
+            scope = SEEN;
         }
-        // «мне на исполнение»: ждёт действия лично сотрудника
-        if ("todo".equals(filter.scope())) {
-            where.add(TODO, "me", me);
+        if (scope != null) {
+            where.add(byQuery ? "(" + scope + " or wagon.number = :wagonNumber)" : scope, "me", me);
             visibility.forEach(where::param);
-        }
-        // «все»: видные сотруднику
-        if ("all".equals(filter.scope())) {
-            where.add(SEEN, "me", me);
-            visibility.forEach(where::param);
+            if (byQuery) {
+                where.param("wagonNumber", filter.query().trim());
+            }
         }
         if (filter.query() != null && !filter.query().isBlank()) {
             where.add("""

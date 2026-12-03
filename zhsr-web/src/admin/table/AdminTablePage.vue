@@ -3,7 +3,14 @@
     <template #header>
       <h1 class="desktop-frame__title">{{ t(def?.title ?? '') }}</h1>
       <div class="desktop-frame__actions">
-        <q-btn unelevated no-caps color="primary" :disable="!def" @click="edit(null)">{{ t('Добавить') }}</q-btn>
+        <q-btn
+          unelevated
+          no-caps
+          color="primary"
+          :disable="!def || !!editReason"
+          :title="editReason || undefined"
+          @click="edit(null)"
+        >{{ t('Добавить') }}</q-btn>
       </div>
     </template>
 
@@ -85,6 +92,7 @@ import { provideSortOrder } from '../shared/sortOrder'
 import { ADMIN_MAPS } from './adminMaps'
 import { adminColumns, adminTable, forgetAdminOptions, SORT_ORDER, stageName } from './adminTables'
 import { useKeptSelection } from '@/desktop/frame/keptSelection'
+import { useAdminEdit } from '../shared/adminEdit'
 
 /**
  * Общий редактор таблицы администрирования: поиск, страницы, сортировка по колонкам. «Добавить», двойной клик по
@@ -93,6 +101,7 @@ import { useKeptSelection } from '@/desktop/frame/keptSelection'
 
 const props = defineProps<{ table: string }>()
 
+const { reason: editReason } = useAdminEdit()
 const hasMap = computed(() => !!ADMIN_MAPS[props.table])
 const dataTable = useTemplateRef<{ focus: () => void }>('dataTable')
 const searchField = useTemplateRef<InstanceType<typeof TextInput>>('searchField')
@@ -166,8 +175,8 @@ async function open(name: string) {
 watch(() => props.table, open, { immediate: true })
 
 const rowMenu: RowMenuItem<AdminRow>[] = [
-  { label: 'Редактировать', run: (row) => void edit(row) },
-  { label: 'Удалить', run: (row) => void remove(row) },
+  { label: 'Редактировать', disabled: () => editReason.value, run: (row) => void edit(row) },
+  { label: 'Удалить', disabled: () => editReason.value, run: (row) => void remove(row) },
 ]
 
 // Escape, когда строка не выбрана, очищает поиск. На window — после таблицы (document): выбор она снимает сама и
@@ -207,7 +216,7 @@ function rowName(table: AdminTable, row: AdminRow): string {
 
 async function remove(row: AdminRow) {
   const table = def.value
-  if (!table) return
+  if (!table || editReason.value) return
   const name = rowName(table, row)
   if (
     !(await confirmDelete('Удаление записи', 'Удалить запись «{name}»?', { name }, () =>
@@ -222,7 +231,7 @@ async function remove(row: AdminRow) {
 }
 
 async function edit(row: AdminRow | null) {
-  if (!def.value) return
+  if (!def.value || editReason.value) return
   const result = await openDialog<AdminRow | 'deleted'>(AdminRowDialog, { table: def.value, row })
   if (!result) return
   // запись могла быть вариантом поля-ссылки другой таблицы: варианты загрузятся заново

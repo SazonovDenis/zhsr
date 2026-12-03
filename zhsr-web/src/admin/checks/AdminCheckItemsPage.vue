@@ -9,12 +9,20 @@
           no-caps
           class="zs-soft-border"
           color="ink"
-          :disable="!template"
+          :disable="!template || !!editReason"
+          :title="editReason || undefined"
           @click="edit(null, true)"
         >
           {{ t('Добавить раздел') }}
         </q-btn>
-        <q-btn unelevated no-caps color="primary" :disable="!template" @click="edit(null, false)">
+        <q-btn
+          unelevated
+          no-caps
+          color="primary"
+          :disable="!template || !!editReason"
+          :title="editReason || undefined"
+          @click="edit(null, false)"
+        >
           {{ t('Добавить пункт') }}
         </q-btn>
       </div>
@@ -72,6 +80,7 @@ import { canMoveIn, orderSort, provideSortOrder, sortOrderColumn } from '../shar
 import { nextOrder, openSpecDialog, ORDER_FIELDS, TEXT_FIELDS, textValues } from '../shared/spec'
 import CheckItemPanel from './CheckItemPanel.vue'
 import { useKeptSelection } from '@/desktop/frame/keptSelection'
+import { useAdminEdit } from '../shared/adminEdit'
 
 /**
  * Пункты шаблона чек-листа (Ф-ЧЕК-02): дерево разделов и пунктов со значением. «+ Раздел», «+ Пункт» и двойной клик
@@ -92,6 +101,7 @@ interface ItemRow {
 
 const router = useRouter()
 const busy = provideBusy()
+const { reason: editReason } = useAdminEdit()
 const template = shallowRef<CheckTemplate | null>(null)
 const items = shallowRef<CheckItem[]>([])
 const dicts = shallowRef<CheckDict[]>([])
@@ -163,11 +173,11 @@ async function init() {
 void init()
 
 const rowMenu: RowMenuItem<ItemRow>[] = [
-  { label: 'Изменить', run: (row) => void edit(row.item, row.section) },
-  { label: 'Удалить', run: (row) => void remove(row) },
-  { label: 'Добавить пункт в раздел', visible: (row) => row.section, run: (row) => void edit(null, false, row.id) },
-  { label: 'Добавить раздел', separator: true, run: () => void edit(null, true) },
-  { label: 'Добавить пункт', run: () => void edit(null, false) },
+  { label: 'Изменить', disabled: () => editReason.value, run: (row) => void edit(row.item, row.section) },
+  { label: 'Удалить', disabled: () => editReason.value, run: (row) => void remove(row) },
+  { label: 'Добавить пункт в раздел', disabled: () => editReason.value, visible: (row) => row.section, run: (row) => void edit(null, false, row.id) },
+  { label: 'Добавить раздел', disabled: () => editReason.value, separator: true, run: () => void edit(null, true) },
+  { label: 'Добавить пункт', disabled: () => editReason.value, run: () => void edit(null, false) },
 ]
 
 /** Разделы шаблона, в которые можно поместить пункт: кроме самого пункта и его подразделов. */
@@ -195,6 +205,7 @@ function sectionChoices(item: CheckItem | null) {
  * Карточка пункта: item = null — новый раздел (section) или пункт; parent — раздел нового пункта.
  */
 async function edit(item: CheckItem | null, section: boolean, parent: number | null = null) {
+  if (editReason.value) return
   const siblings = items.value.filter((i) => i.parentItem === (item?.parentItem ?? parent))
   const dictChoices = dicts.value.map((d) => ({ id: d.id, text: d.textRu, disabled: d.disabled }))
   const result = await openSpecDialog<CheckItem>({
@@ -249,6 +260,7 @@ async function edit(item: CheckItem | null, section: boolean, parent: number | n
 }
 
 async function remove(row: ItemRow) {
+  if (editReason.value) return
   if (!(await confirmDelete('Удаление записи', 'Удалить запись «{name}»?', { name: row.item.textRu }, () => deleteCheckItem(row.id)))) return
   try {
     await loadItems()

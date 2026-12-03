@@ -46,7 +46,7 @@ public class EquipAdminService {
     // --- шаблоны
 
     public List<EquipTemplateRow> templates() throws Exception {
-        adminService.requireAdmin();
+        adminService.requireReader();
         return sortedTemplates(db.loadList("equip_list_template", Map.of(), EquipTemplateRow.class));
     }
 
@@ -86,7 +86,7 @@ public class EquipAdminService {
     // --- пункты
 
     public List<EquipItemRow> items(long template) throws Exception {
-        adminService.requireAdmin();
+        adminService.requireReader();
         rec("equip_list_template", template, "Шаблон описи не найден");
         return sortedItems(db.loadList("equip_list_template_item", Map.of("equip_list_template", template),
                 EquipItemRow.class));
@@ -136,7 +136,7 @@ public class EquipAdminService {
      * Текущие (незакрытые) нормативы позиции.
      */
     public List<EquipNormRow> norms(long item) throws Exception {
-        adminService.requireAdmin();
+        adminService.requireReader();
         rec("equip_list_template_item", item, "Пункт не найден");
         Map<String, Object> key = new HashMap<>();
         key.put("equip_list_template_item", item);

@@ -33,7 +33,7 @@ import java.util.Set;
 
 /**
  * Общий редактор администрирования: список со страницами и поиском, чтение, создание, изменение и удаление записей
- * таблиц из {@link AdminTables}. Только для роли ADMIN.
+ * таблиц из {@link AdminTables}. Читают все сотрудники, меняет только роль ADMIN.
  * <p>
  * Запись, на которую ссылаются другие данные, не удаляется (409); её можно отключить, если у таблицы есть поле disabled.
  * После любого изменения таблицы, которая является
@@ -56,12 +56,12 @@ public class AdminService {
      * Таблицы общего редактора с полями.
      */
     public List<AdminTable> tables() {
-        requireAdmin();
+        requireReader();
         return AdminTables.all();
     }
 
     public AdminPage<Map<String, Object>> page(String tableName, AdminQuery query) throws Exception {
-        requireAdmin();
+        requireReader();
         AdminTable table = table(tableName);
         int size = query.sizeOrDefault();
         if (size > AdminQuery.MAX_SIZE) {
@@ -79,14 +79,14 @@ public class AdminService {
      * Все строки, найденные поиском, - тем же, что у страницы ({@link #page}), в порядке страницы по умолчанию.
      */
     public List<Map<String, Object>> all(String tableName, String search) throws Exception {
-        requireAdmin();
+        requireReader();
         AdminTable table = table(tableName);
         SqlQuery query = AdminSql.all(table, search, sortColumn(table, null));
         return withRefTexts(table, db.loadSql(query.sql(), query.params()));
     }
 
     public Map<String, Object> get(String tableName, long id) throws Exception {
-        requireAdmin();
+        requireReader();
         return row(table(tableName), id);
     }
 
@@ -159,7 +159,7 @@ public class AdminService {
      * Варианты для поля-ссылки: записи таблицы, на которую ссылается поле таблицы общего редактора.
      */
     public List<AdminOption> options(String refTable) throws Exception {
-        requireAdmin();
+        requireReader();
         String textColumn = AdminTables.textColumn(refTable);
         if (textColumn == null) {
             throw ApiException.notFound("Нет вариантов для таблицы " + refTable);
@@ -186,6 +186,14 @@ public class AdminService {
         if (!currentUserService.get().hasRole(RoleType.ADMIN)) {
             throw ApiException.forbidden("Нужна роль «Администратор компании»");
         }
+    }
+
+    /**
+     * Проверить, что чтение разрешено: справочники администрирования (таблицы {@link AdminTables}, шаблоны ответов,
+     * чек-листы, описи) читает любой вошедший сотрудник. Сотрудников это не касается: их читает только ADMIN.
+     */
+    public void requireReader() {
+        currentUserService.get();
     }
 
     // --- внутреннее

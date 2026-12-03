@@ -15,8 +15,8 @@
               :key="String(up)"
               type="button"
               class="dict-values__move q-pa-none"
-              :disabled="moving || (up ? i === 0 : i === values.length - 1)"
-              :title="up ? t('Выше') : t('Ниже')"
+              :disabled="moving || !!editReason || (up ? i === 0 : i === values.length - 1)"
+              :title="editReason || (up ? t('Выше') : t('Ниже'))"
               @click="move(v, up)"
             >
               {{ up ? '▲' : '▼' }}
@@ -25,7 +25,7 @@
           <button
             type="button"
             class="dict-values__text zs-focusable q-pa-none"
-            :title="t('Изменить')"
+            :title="editReason || t('Изменить')"
             @click="edit(v)"
           >
             {{ v.textRu }}
@@ -38,7 +38,16 @@
       </template>
     </div>
     <template #actions-left>
-      <q-btn no-caps unelevated outline color="primary" :label="t('Добавить вариант')" @click="edit(null)" />
+      <q-btn
+        no-caps
+        unelevated
+        outline
+        color="primary"
+        :label="t('Добавить вариант')"
+        :disable="!!editReason"
+        :title="editReason || undefined"
+        @click="edit(null)"
+      />
     </template>
   </FormDialog>
 </template>
@@ -55,6 +64,7 @@ import FormDialog from '@/shared/components/dialog/FormDialog.vue'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
+import { useAdminEdit } from '../shared/adminEdit'
 import { nextOrder, openSpecDialog, ORDER_FIELDS, TEXT_FIELDS, textValues } from '../shared/spec'
 
 /**
@@ -66,6 +76,7 @@ const show = defineModel<boolean>('show', { default: false })
 const emit = defineEmits<{ done: [ok: boolean] }>()
 
 const busy = provideBusy()
+const { reason: editReason } = useAdminEdit()
 const values = shallowRef<CheckDictValue[]>([])
 const loadError = ref<ShownError | null>(null)
 const title = computed(() => t('Варианты ответов: {name}', { name: props.dict.textRu }))
@@ -83,6 +94,7 @@ void load()
 // перестановка вариантов кнопками ▲▼: ошибка — в месте списка
 const moving = ref(false)
 async function move(value: CheckDictValue, up: boolean) {
+  if (editReason.value) return
   moving.value = true
   try {
     await moveSortOrder('check_dict_value', value.id, up)
@@ -95,6 +107,7 @@ async function move(value: CheckDictValue, up: boolean) {
 }
 
 async function edit(value: CheckDictValue | null) {
+  if (editReason.value) return
   const result = await openSpecDialog({
     title: value ? 'Вариант ответа' : 'Новый вариант ответа',
     okText: value ? 'Сохранить' : 'Добавить',

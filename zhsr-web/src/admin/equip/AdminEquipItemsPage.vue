@@ -9,12 +9,20 @@
           no-caps
           class="zs-soft-border"
           color="ink"
-          :disable="!template"
+          :disable="!template || !!editReason"
+          :title="editReason || undefined"
           @click="edit(null, true)"
         >
           {{ t('Добавить раздел') }}
         </q-btn>
-        <q-btn unelevated no-caps color="primary" :disable="!template" @click="edit(null, false)">
+        <q-btn
+          unelevated
+          no-caps
+          color="primary"
+          :disable="!template || !!editReason"
+          :title="editReason || undefined"
+          @click="edit(null, false)"
+        >
           {{ t('Добавить позицию') }}
         </q-btn>
       </div>
@@ -64,6 +72,7 @@ import { canMoveIn, orderSort, provideSortOrder, sortOrderColumn } from '../shar
 import { nextOrder, openSpecDialog, ORDER_FIELDS, TEXT_FIELDS, textValues } from '../shared/spec'
 import EquipItemPanel from './EquipItemPanel.vue'
 import { useKeptSelection } from '@/desktop/frame/keptSelection'
+import { useAdminEdit } from '../shared/adminEdit'
 
 /**
  * Позиции шаблона описи экипировки (Ф-ЭКП-01): дерево разделов и позиций с единицей измерения. «+ Раздел», «+ Позиция»
@@ -83,6 +92,7 @@ interface ItemRow {
 
 const router = useRouter()
 const busy = provideBusy()
+const { reason: editReason } = useAdminEdit()
 const template = shallowRef<EquipTemplate | null>(null)
 const items = shallowRef<EquipItem[]>([])
 // выбранная строка остаётся при возврате на страницу
@@ -147,11 +157,11 @@ async function init() {
 void init()
 
 const rowMenu: RowMenuItem<ItemRow>[] = [
-  { label: 'Изменить', run: (row) => void edit(row.item, row.section) },
-  { label: 'Удалить', run: (row) => void remove(row) },
-  { label: 'Добавить позицию в раздел', visible: (row) => row.section, run: (row) => void edit(null, false, row.id) },
-  { label: 'Добавить раздел', separator: true, run: () => void edit(null, true) },
-  { label: 'Добавить позицию', run: () => void edit(null, false) },
+  { label: 'Изменить', disabled: () => editReason.value, run: (row) => void edit(row.item, row.section) },
+  { label: 'Удалить', disabled: () => editReason.value, run: (row) => void remove(row) },
+  { label: 'Добавить позицию в раздел', disabled: () => editReason.value, visible: (row) => row.section, run: (row) => void edit(null, false, row.id) },
+  { label: 'Добавить раздел', disabled: () => editReason.value, separator: true, run: () => void edit(null, true) },
+  { label: 'Добавить позицию', disabled: () => editReason.value, run: () => void edit(null, false) },
 ]
 
 function sectionChoices(item: EquipItem | null) {
@@ -175,6 +185,7 @@ function sectionChoices(item: EquipItem | null) {
 }
 
 async function edit(item: EquipItem | null, section: boolean, parent: number | null = null) {
+  if (editReason.value) return
   const siblings = items.value.filter((i) => i.parentItem === (item?.parentItem ?? parent))
   const result = await openSpecDialog<EquipItem>({
     title: item ? (section ? 'Раздел' : 'Позиция') : section ? 'Новый раздел' : 'Новая позиция',
@@ -224,6 +235,7 @@ async function edit(item: EquipItem | null, section: boolean, parent: number | n
 }
 
 async function remove(row: ItemRow) {
+  if (editReason.value) return
   if (!(await confirmDelete('Удаление записи', 'Удалить запись «{name}»?', { name: row.item.textRu }, () => deleteEquipItem(row.id)))) return
   try {
     await loadItems()

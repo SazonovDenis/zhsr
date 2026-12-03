@@ -6,8 +6,8 @@
         :key="String(up)"
         type="button"
         class="cell-order__btn q-pa-none"
-        :disabled="running || !!ctx.reason() || !ctx.canMove(row, up)"
-        :title="ctx.reason() || (up ? t('Выше') : t('Ниже'))"
+        :disabled="running || !!editReason || !!ctx.reason() || !ctx.canMove(row, up)"
+        :title="editReason || ctx.reason() || (up ? t('Выше') : t('Ниже'))"
         @click.stop="move(up)"
         @dblclick.stop
       >
@@ -23,6 +23,7 @@ import { ref } from 'vue'
 import { t } from '@/boot/i18n'
 import type { CellProps } from '@/shared/components/table/types'
 import { notifyError } from '@/shared/errors'
+import { useAdminEdit } from './adminEdit'
 import { useSortOrder } from './sortOrder'
 
 /**
@@ -31,6 +32,7 @@ import { useSortOrder } from './sortOrder'
  */
 const props = defineProps<CellProps<unknown>>()
 const ctx = useSortOrder()
+const { reason: editReason } = useAdminEdit()
 const running = ref(false)
 
 async function move(up: boolean) {

@@ -10,6 +10,7 @@ import kz.zhsr.app.dto.request.RequestFilter;
 import kz.zhsr.app.dto.request.RequestNoteBody;
 import kz.zhsr.app.dto.request.RequestRow;
 import kz.zhsr.app.dto.request.StaffCandidate;
+import kz.zhsr.app.dto.request.WagonRequestCount;
 import kz.zhsr.app.service.request.RequestAction;
 import kz.zhsr.app.service.request.RequestService;
 import kz.zhsr.app.service.storage.FileStorage;
@@ -54,6 +55,11 @@ public class RequestController {
     @GetMapping("/requests/counts")
     public RequestCounts counts(RequestFilter filter) throws Exception {
         return requestService.counts(filter);
+    }
+
+    @GetMapping("/requests/open-counts")
+    public List<WagonRequestCount> openCounts(@RequestParam List<Long> wagons) throws Exception {
+        return requestService.openCounts(wagons);
     }
 
     @GetMapping("/requests/{id}")

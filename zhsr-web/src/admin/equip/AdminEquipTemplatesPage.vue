@@ -15,7 +15,16 @@
         >
           {{ t('Пункты') }}
         </q-btn>
-        <q-btn unelevated no-caps color="primary" @click="edit(null)">{{ t('Создать шаблон') }}</q-btn>
+        <q-btn
+          unelevated
+          no-caps
+          color="primary"
+          :disable="!!editReason"
+          :title="editReason || undefined"
+          @click="edit(null)"
+        >
+          {{ t('Создать шаблон') }}
+        </q-btn>
       </div>
     </template>
 
@@ -57,6 +66,7 @@ import { canMoveIn, orderSort, provideSortOrder } from '../shared/sortOrder'
 import { textColumns } from '../checks/textColumns'
 import { nextOrder, openSpecDialog, ORDER_FIELDS, TEXT_FIELDS, textValues } from '../shared/spec'
 import { useKeptSelection } from '@/desktop/frame/keptSelection'
+import { useAdminEdit } from '../shared/adminEdit'
 
 /**
  * Шаблоны описей экипировки (Ф-ЭКП-01): название, неисправность заявки по недостаче, порядок. «Пункты» и двойной клик
@@ -65,6 +75,7 @@ import { useKeptSelection } from '@/desktop/frame/keptSelection'
 
 const router = useRouter()
 const busy = provideBusy()
+const { reason: editReason } = useAdminEdit()
 const rows = shallowRef<EquipTemplate[]>([])
 // выбранная строка остаётся при возврате на страницу
 const selectedId = useKeptSelection()
@@ -108,9 +119,9 @@ void load()
 
 const rowMenu: RowMenuItem<EquipTemplate>[] = [
   { label: 'Пункты', run: (row) => openItems(row) },
-  { label: 'Изменить', run: (row) => void edit(row) },
-  { label: 'Удалить', run: (row) => void remove(row) },
-  { label: 'Создать шаблон', separator: true, run: () => void edit(null) },
+  { label: 'Изменить', disabled: () => editReason.value, run: (row) => void edit(row) },
+  { label: 'Удалить', disabled: () => editReason.value, run: (row) => void remove(row) },
+  { label: 'Создать шаблон', separator: true, disabled: () => editReason.value, run: () => void edit(null) },
 ]
 
 function openItems(tpl: EquipTemplate) {
@@ -118,6 +129,7 @@ function openItems(tpl: EquipTemplate) {
 }
 
 async function edit(tpl: EquipTemplate | null) {
+  if (editReason.value) return
   const result = await openSpecDialog<EquipTemplate>({
     title: tpl ? 'Шаблон описи' : 'Новый шаблон описи',
     okText: tpl ? 'Сохранить' : 'Создать',
@@ -142,6 +154,7 @@ async function edit(tpl: EquipTemplate | null) {
 }
 
 async function remove(row: EquipTemplate) {
+  if (editReason.value) return
   if (!(await confirmDelete('Удаление записи', 'Удалить запись «{name}»?', { name: row.textRu }, () => deleteEquipTemplate(row.id)))) return
   await load()
   selectedId.value = null

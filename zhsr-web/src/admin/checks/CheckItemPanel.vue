@@ -32,6 +32,8 @@
             color="primary"
             class="q-ml-auto zs-soft-border"
             padding="0.1rem 0.6rem"
+            :disable="!!editReason"
+            :title="editReason || undefined"
             @click="editNorm(null)"
           >
             {{ t('Добавить норматив') }}
@@ -47,7 +49,7 @@
           :key="n.id"
           type="button"
           class="item-panel__norm zs-focusable q-pa-sm q-mb-sm"
-          :title="t('Изменить')"
+          :title="editReason || t('Изменить')"
           @click="editNorm(n)"
         >
           <div class="item-panel__norm-head">
@@ -89,6 +91,7 @@ import { compareText } from '@/shared/format'
 import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
+import { useAdminEdit } from '../shared/adminEdit'
 import { openSpecDialog } from '../shared/spec'
 
 /**
@@ -101,6 +104,7 @@ const emit = defineEmits<{ close: [] }>()
 
 // ожидание панели: спиннер на месте нормативов — справочники типов вагона и неисправностей, нормативы, варианты ответа
 const busy = provideBusy()
+const { reason: editReason } = useAdminEdit()
 const norms = shallowRef<CheckNorm[]>([])
 const dictValues = shallowRef<CheckDictValue[]>([])
 const error = ref<ShownError | null>(null)
@@ -153,6 +157,7 @@ function normText(n: CheckNorm): string {
 }
 
 async function editNorm(norm: CheckNorm | null) {
+  if (editReason.value) return
   const item = props.item
   if (!item) return
   const isNumber = item.valueKind === CheckValueKind.NUMBER

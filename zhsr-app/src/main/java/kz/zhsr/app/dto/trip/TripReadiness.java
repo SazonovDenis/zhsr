@@ -43,6 +43,12 @@ public class TripReadiness extends Ref {
     /** номера едущих вагонов, у которых опись экипировки не проводилась ни разу */
     private List<String> equipNoList = List.of();
 
+    /** незакрытых заявок на едущие вагоны рейса (WagonRequests) */
+    private int requestOpen;
+
+    /** из них критических */
+    private int requestCritical;
+
     public TripReadiness() {
     }
 

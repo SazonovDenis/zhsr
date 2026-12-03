@@ -13,6 +13,7 @@ import kz.zhsr.app.constants.TrainWagonKind;
 import kz.zhsr.app.constants.TrainWagonPlanStatus;
 import kz.zhsr.app.constants.TripStatus;
 import kz.zhsr.app.dto.ref.UserRef;
+import kz.zhsr.app.dto.request.WagonRequestCount;
 import kz.zhsr.app.dto.train.WagonProblem;
 import kz.zhsr.app.dto.trip.TripCrew;
 import kz.zhsr.app.dto.trip.TripReadiness;
@@ -22,6 +23,7 @@ import kz.zhsr.app.service.TripLayerSql;
 import kz.zhsr.app.service.TripNorm;
 import kz.zhsr.app.service.TripService;
 import kz.zhsr.app.service.WagonProblems;
+import kz.zhsr.app.service.request.WagonRequests;
 import org.springframework.stereotype.Component;
 
 import java.time.OffsetDateTime;
@@ -55,10 +57,12 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
     private final RouteService routeService;
     private final WagonProblems wagonProblems;
     private final TrainJournalStore journalStore;
+    private final WagonRequests wagonRequests;
 
     TripReadinessLoader(Db db, RouteService routeService, WagonProblems wagonProblems,
-                        TrainJournalStore journalStore) {
+                        TrainJournalStore journalStore, WagonRequests wagonRequests) {
         this.journalStore = journalStore;
+        this.wagonRequests = wagonRequests;
         this.db = db;
         this.routeService = routeService;
         this.wagonProblems = wagonProblems;
@@ -151,6 +155,12 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                 shortages.computeIfAbsent(r.getLong("wagon"), k -> new HashSet<>())
                         .add(r.getLong("equip_list_template_item"));
             }
+        }
+
+        // незакрытые заявки едущих вагонов
+        Map<Long, WagonRequestCount> requests = new HashMap<>();
+        for (WagonRequestCount c : wagonRequests.openCounts(wagonIds)) {
+            requests.put(c.getWagon(), c);
         }
 
         // вагоны, у которых описей не было вовсе
@@ -277,6 +287,18 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                 shortItems.addAll(shortages.getOrDefault(wagon, Set.of()));
             }
             rec.put("equip_shortage", shortItems.size());
+            // заявки: по всем едущим вагонам рейса
+            int requestOpen = 0;
+            int requestCritical = 0;
+            for (Long wagon : ridingIds) {
+                WagonRequestCount c = requests.get(wagon);
+                if (c != null) {
+                    requestOpen += c.getOpenCount();
+                    requestCritical += c.getCriticalCount();
+                }
+            }
+            rec.put("request_open", requestOpen);
+            rec.put("request_critical", requestCritical);
             rec.put("equip_no_list", composition.stream().filter(w -> !listed.contains(w.getWagon()))
                     .map(TripCrew.Wagon::getNumber).toList());
             rec.put("norm_not_ok", TripNorm.notOk(composition, new ArrayList<>(members.values())));
@@ -299,6 +321,8 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
         ref.setConductors(rec.getBoolean("conductors"));
         ref.setEquipNoList((List<String>) rec.get("equip_no_list"));
         ref.setEquipShortage(rec.getInt("equip_shortage"));
+        ref.setRequestOpen(rec.getInt("request_open"));
+        ref.setRequestCritical(rec.getInt("request_critical"));
         ref.setNormNotOk((List<String>) rec.get("norm_not_ok"));
     }
 

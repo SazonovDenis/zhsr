@@ -17,6 +17,7 @@ import { ReadinessLevel } from '@/shared/constants/ReadinessLevel'
 import { TripStatus } from '@/shared/constants/systemDicts'
 import { WagonProblemType } from '@/shared/constants/WagonProblemType'
 import { formatWagons } from '@/shared/format'
+import { openRequestsText } from '@/shared/requests/openRequests'
 import { wagonProblemText } from '@/shared/trains/wagonProblemText'
 
 /**
@@ -100,6 +101,8 @@ const items = computed<Item[]>(() => {
       add('equipNoList', PROBLEM, t('Опись не проводилась: {wagons}', { wagons: formatWagons(r.equipNoList.length) }))
     if (r.equipShortage) add('equip', PROBLEM, t('Недостача по {n} позициям', r.equipShortage))
     else if (!r.equipNoList.length) add('equip', OK, t('Вагон экипирован'))
+    // незакрытые заявки едущих вагонов
+    add('requests', r.requestOpen ? PROBLEM : OK, openRequestsText(r.requestOpen, r.requestCritical))
   }
   return res
 })

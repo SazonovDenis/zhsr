@@ -4,9 +4,11 @@
       <GroupTitle>{{ details.readiness.title }}</GroupTitle>
       <!-- плашка, пояснение и ссылки — одним текстом: пояснение продолжает строку плашки -->
       <div v-for="(e, i) in details.readiness.entries" :key="i">
-        <ReadinessChip :level="e.level">{{ e.title }}</ReadinessChip>
+        <ReadinessChip :level="e.level">{{ e.panelTitle ?? e.title }}</ReadinessChip>
         <span v-if="e.lines.length" class="wagon-details__line q-ml-xs">{{ e.lines.join('. ') }}</span>
-        <template v-for="link in e.links" :key="link.text">
+        <template v-for="(link, li) in e.links" :key="link.text">
+          <span v-if="li > 0 && e.linkJoin" class="wagon-details__line">,</span>
+          <span v-if="li > 0 && e.linkJoin" class="wagon-details__line q-ml-xs">{{ e.linkJoin }}</span>
           <SoftLink
             :text="link.text"
             :disabled="!!link.disabled"
@@ -25,6 +27,12 @@
       <div v-for="link in details.readiness.links" :key="link.text">
         <span class="wagon-details__line q-mr-xs">{{ t('Ответственные за вагон') }}</span>
         <SoftLink :text="link.text" :title="link.title || undefined" @click="link.run" />
+      </div>
+      <div v-if="details.readiness.nav.length">
+        <template v-for="(link, i) in details.readiness.nav" :key="i">
+          <SoftLink :text="link.text" :title="link.title || undefined" @click="link.run" />
+          <span v-if="link.suffix" class="wagon-details__line q-ml-xs q-mr-sm">{{ link.suffix }}</span>
+        </template>
       </div>
     </div>
 
