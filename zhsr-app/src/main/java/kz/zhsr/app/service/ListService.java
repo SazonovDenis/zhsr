@@ -254,7 +254,7 @@ public class ListService {
      */
     public List<RouteOption> routeOptions(RouteFilter filter, ListSort sort) throws Exception {
         currentUserService.get();
-        Visibility.Access all = new Visibility.Access(true, filter.depot(), null, false, null, null, null);
+        Visibility.Access all = new Visibility.Access(true, filter.depot(), null, null, null, null, null);
         return routeRows(filter, all, sort, RouteOption.class);
     }
 
@@ -277,7 +277,7 @@ public class ListService {
         Visibility.Access access = visibility.access(currentUserService.get(), filter.depot());
         boolean search = pick && filter.number() != null && !filter.number().isBlank();
         if (search) {
-            access = new Visibility.Access(true, null, null, false, null, null, null);
+            access = new Visibility.Access(true, null, null, null, null, null, null);
         }
         SqlQuery q = ListSql.wagons(filter, access, sort, search ? WAGON_SEARCH_LIMIT : null);
         List<T> res = db.loadSql(q.sql(), q.params(), clazz);

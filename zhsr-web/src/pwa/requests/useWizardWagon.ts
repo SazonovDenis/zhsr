@@ -7,6 +7,7 @@ import { CrewDuty } from '@/shared/constants/systemDicts'
 import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
+import { requestTrip, wagonModeTexts } from '@/shared/requests/requestTrip'
 import { loadTripWagons } from '@/shared/requests/useWagonPick'
 
 /** Режим ввода вагона: мой вагон, мой рейс, другой вагон. */
@@ -28,13 +29,15 @@ const SEARCH_DELAY = 300
  * Смена режима очищает введённые цифры; выбранный вагон очищает страница. Режим исправляемой заявки — modeOf.
  */
 export function useWizardWagon(user: () => CurrentUser | null) {
-  const trip = computed(() => user()?.trip ?? null)
+  const tripInfo = computed(() => requestTrip(user()))
+  const trip = computed(() => tripInfo.value.trip)
+  const texts = computed(() => wagonModeTexts(tripInfo.value.kind))
   /** номера вагонов проводника в текущем рейсе */
   const myNumbers = computed(() => (trip.value?.crewDutyType === CrewDuty.CONDUCTOR ? trip.value.wagons : []))
 
   const modes = computed(() => [
-    ...(myNumbers.value.length > 0 ? [{ id: 'my', text: 'Мой вагон' }] : []),
-    ...(trip.value ? [{ id: 'trip', text: 'Мой рейс' }] : []),
+    ...(myNumbers.value.length > 0 ? [{ id: 'my', text: texts.value.my }] : []),
+    ...(trip.value ? [{ id: 'trip', text: texts.value.trip }] : []),
     { id: 'other', text: 'Другой вагон' },
   ])
 

@@ -370,6 +370,21 @@ final class RequestSql {
     }
 
     /**
+     * Вагон в рейсе на момент: запись журнала расположений о том, что вагон в составе рейса, действовавшая в этот
+     * момент; нет записи - вагон в рейсе не был. Параметры: wagon, trip, tripLocation, at.
+     */
+    static String wagonInTripAt() {
+        return """
+                select wagon_location.id
+                from wagon_location
+                where wagon_location.wagon = :wagon and wagon_location.trip = :trip
+                  and wagon_location.location_type = :tripLocation
+                  and wagon_location.dbeg <= :at and (wagon_location.dend is null or wagon_location.dend > :at)
+                limit 1
+                """;
+    }
+
+    /**
      * Бригада рейса - кому ЛНП назначает заявку: все сотрудники бригады; in_service - сотрудник службы заявки.
      * Параметры: service, trip.
      */

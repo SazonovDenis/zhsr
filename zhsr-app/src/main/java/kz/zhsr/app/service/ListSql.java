@@ -47,11 +47,12 @@ final class ListSql {
         SqlWhere where = new SqlWhere();
         where.visible(
                 access.byDepot() ? (access.depot() == null ? "true" : "wagon_relation.depot = :visDepot") : null,
-                access.allTripWagons() ? "wagon.id in " + TripWagonSql.wagonsOf("visTrip") : null,
+                access.wagonTrips().isEmpty() ? null : "wagon.id in " + TripWagonSql.wagonsOfAny("visWagonTrips"),
                 access.wagons().isEmpty() ? null : "wagon.id = any(:visWagons)",
                 access);
-        if (access.allTripWagons()) {
+        if (!access.wagonTrips().isEmpty()) {
             TripWagonSql.PARAMS.forEach(where::param);
+            where.param("visWagonTrips", access.wagonTrips());
         }
         where.any("wagon.id", "ids", filter.ids());
         if (filter.number() != null && !filter.number().isBlank()) {
@@ -101,7 +102,9 @@ final class ListSql {
                     "section", filter.section());
         }
         if (filter.trip() != null) {
-            where.add("wagon_info.trip = :trip", "trip", filter.trip());
+            // вагоны поезда рейса по слою статуса рейса: до отправления - ожидаемый состав, а не вагоны, уже вставшие в рейс
+            where.add("wagon.id in " + TripWagonSql.wagonsOf("trip"), "trip", filter.trip());
+            TripWagonSql.PARAMS.forEach(where::param);
         }
         where.any(place + ".location_type", "locationKinds", filter.locationKinds());
         where.any(place + ".wagon_status_type", "states", filter.states());

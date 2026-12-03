@@ -25,12 +25,12 @@
               :values="nodes"
               @update:model-value="setNode($event as string | null)"
             />
-            <div v-if="foreignNode && !act" class="transfer__warn q-py-xs q-px-sm q-mt-xs">
+            <InfoBox v-if="foreignNode && !act" kind="warning" class="q-mt-xs">
               <span>{{ t('Это не ваш участок') }}</span
               ><template v-if="ownNodeName"
                 >{{ ', ' + t('ваше депо в') + ' ' }}<span class="text-weight-bold">{{ ownNodeName }}</span></template
               >.
-            </div>
+            </InfoBox>
           </FormField>
           <FormField label="Откуда">
             <CbList
@@ -102,19 +102,15 @@
               :fallback="receiverDefault"
             />
             <!-- кто кому сдаёт и в один или два шага -->
-            <div
+            <InfoBox
               v-if="toCode && modeParts.length"
-              :class="[
-                mode || act ? 'transfer__panel' : 'transfer__warn',
-                'q-py-xs',
-                'q-px-sm',
-                { 'q-mt-xs': receiverShown },
-              ]"
+              :kind="mode || act ? 'info' : 'warning'"
+              :class="{ 'q-mt-xs': receiverShown }"
             >
               <span v-for="(part, i) in modeParts" :key="i" :class="part.bold ? 'text-weight-bold' : 'text-weight-regular'">{{
                 part.text
               }}</span>
-            </div>
+            </InfoBox>
           </FormField>
         </div>
 
@@ -211,6 +207,7 @@ import { locationColumn, stateColumn, wagonColumn } from '../wagons/compositionC
 import CellTransferProperty from './cells/CellTransferProperty.vue'
 import ActRejectDialog from './ActRejectDialog.vue'
 import TransferPerson from './TransferPerson.vue'
+import InfoBox from '@/shared/components/InfoBox.vue'
 import TransferResponsibles from './TransferResponsibles.vue'
 import { TRANSFER_CHOICE } from './transferChoice'
 
@@ -705,28 +702,6 @@ async function save() {
 .transfer__act {
   min-height: 0;
   overflow-y: auto;
-}
-
-// предупреждение под полем: на жёлтой плашке, обычным шрифтом
-.transfer__warn {
-  border-radius: 0.3rem;
-  background: $zs-warning-bg;
-  color: $zs-text;
-  font-size: 0.8rem;
-  font-weight: 400;
-  line-height: 1.45;
-}
-
-// пояснение под полем: кто кому сдаёт
-.transfer__panel {
-  border-radius: 0.3rem;
-  background: $zs-selected-bg;
-  color: $zs-selected-fg;
-  font-size: 0.8rem;
-  font-weight: 400;
-  // перевод строки в тексте пояснения
-  white-space: pre-line;
-  line-height: 1.45;
 }
 
 // пояснение внизу, как в диалогах

@@ -114,13 +114,13 @@
       </template>
     </div>
 
-    <div v-for="warning in hubWarnings" :key="warning.keypath" class="stops-editor__warning q-px-md q-py-sm">
+    <InfoBox v-for="warning in hubWarnings" :key="warning.keypath" kind="warning">
       <i18n-t :keypath="warning.keypath" tag="span" scope="global">
         <template #station>
           <b>{{ dictManager.getValue('Station', warning.station) }}</b>
         </template>
       </i18n-t>
-    </div>
+    </InfoBox>
     <!-- пояснения — одним блоком: что не так с маршрутом и правило выбора станции -->
     <div class="stops-editor__notes q-pl-lg">
       <div v-if="problem">{{ problem }}</div>
@@ -143,6 +143,7 @@ import TimeInput from '@/shared/components/form/TimeInput.vue'
 import { dictManager } from '@/shared/dict/DictManager'
 import { compareText } from '@/shared/format'
 import { useLoad } from '@/shared/loadable'
+import InfoBox from '@/shared/components/InfoBox.vue'
 import { formatDuration, formatTime, leaveOf, stopOf } from './duration'
 
 /**
@@ -458,13 +459,6 @@ function remove(index: number) {
 .stops-editor__muted {
   color: $zs-text-muted;
   font-variant-numeric: tabular-nums;
-}
-
-.stops-editor__warning {
-  border-radius: 0.3rem;
-  background: $zs-warning-bg;
-  color: $zs-text;
-  font-size: 0.8rem;
 }
 
 // пояснения не влияют на ширину таблицы: переносятся по её ширине

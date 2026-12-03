@@ -6,6 +6,7 @@
       class="wagon-pick__list"
       :model-value="model"
       single
+      :search-first="mode === 'other'"
       :values="choices"
       :source="source"
       :placeholder="placeholder"
@@ -33,6 +34,7 @@ import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 
 import type { WagonRef } from '@/api/requests'
 import type { RequestWagon } from '@/api/wagons'
+import type { TripRef } from '@/api/wagons'
 import { fetchTripWagons, findWagons, WAGON_SEARCH_LIMIT } from '@/api/wagons'
 import WagonOption from '@/shared/components/WagonOption.vue'
 import CbList from '@/shared/components/choice/CbList.vue'
@@ -43,6 +45,8 @@ import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
 import type { Loadable } from '@/shared/loadable'
+import type { RequestTripKind } from '@/shared/requests/requestTrip'
+import { requestTrip, wagonModeTexts } from '@/shared/requests/requestTrip'
 import { tripRefText } from '@/shared/trips/tripRefText'
 import { t } from '@/boot/i18n'
 import { wagonBadge } from '@/shared/requests/requestView'
@@ -52,6 +56,7 @@ import { placeText } from '@/shared/wagonPlace'
 /**
  * Вагон на десктопе — в диалоге заявки, в чек-листе и в описи: три режима ввода и в каждом — выпадающий список вагонов.
  *
+ * Рейс — текущий, а пока он не выполняется, ближайший из плана (requestTrip): режимы тогда называются «по плану»; нет и планового — последний завершённый рейс («Мой последний рейс»).
  * - «Мой вагон» — вагоны проводника в текущем рейсе: вагон один — выбирается сам, список недоступен; вагонов несколько —
  *   выбирает пользователь в списке.
  * - «Мой рейс» — вагоны состава текущего рейса пользователя.
@@ -64,17 +69,29 @@ import { placeText } from '@/shared/wagonPlace'
  */
 const props = withDefaults(defineProps<{ initial?: WagonRef | null }>(), { initial: null })
 const model = defineModel<number | null>({ default: null })
-const emit = defineEmits<{ pick: [wagon: RequestWagon] }>()
+const emit = defineEmits<{ pick: [wagon: RequestWagon]; trip: [info: RequestTripInfo] }>()
 
 type Mode = 'my' | 'trip' | 'other'
 
-const trip = computed(() => currentUser.value?.trip ?? null)
+/** Рейс заявки для показа: active — заявка в моём действующем рейсе, other — в другом действующем рейсе, plan — рейс по плану и past — прошедший рейс (заявка вне рейса), none — вне рейса */
+export interface RequestTripInfo {
+  kind: RequestTripKind | 'other' | 'none'
+  /** kind other: вагон из моего планового или прошедшего рейса, но сейчас едет в другом — вид моего рейса; none — своего рейса у пользователя нет */
+  from?: 'plan' | 'past' | 'none'
+  trip: TripRef | null
+}
+
+const requestTripInfo = computed(() => requestTrip(currentUser.value))
+const trip = computed(() => requestTripInfo.value.trip)
+const kind = computed(() => requestTripInfo.value.kind)
+/** вагоны выбираются из рейса, в котором вагон ещё/уже не стоит: заявка по ним вне рейса */
+const outside = computed(() => kind.value !== 'active')
 /** номера вагонов проводника в текущем рейсе */
 const myNumbers = computed(() => (trip.value?.crewDutyType === CrewDuty.CONDUCTOR ? trip.value.wagons : []))
 
 const modes = computed<ChoiceItem[]>(() => [
-  { id: 'my', text: 'Мой вагон', disabled: myNumbers.value.length === 0 },
-  { id: 'trip', text: 'Мой рейс', disabled: !trip.value },
+  { id: 'my', text: wagonModeTexts(kind.value).my, disabled: myNumbers.value.length === 0 },
+  { id: 'trip', text: wagonModeTexts(kind.value).trip, disabled: !trip.value },
   { id: 'other', text: 'Другой вагон' },
 ])
 
@@ -104,7 +121,9 @@ function setMode(value: ChoiceModel) {
 
 // пользователь загружается вместе с формой: режим по умолчанию — по его рейсу
 watch(trip, () => {
-  if (!modeTouched) mode.value = defaultMode()
+  const next = modeTouched ? mode.value : defaultMode()
+  if (next !== mode.value) mode.value = next
+  else void load()
 })
 
 /** вагоны состава текущего рейса — для «Мой вагон» и «Мой рейс» */
@@ -163,7 +182,45 @@ function choose(value: ChoiceModel) {
   picked.value = w
   model.value = w.id
   emit('pick', w)
+  // вагон из нашего рейса, найденный в «Другом вагоне», — это «Мой рейс»: переключатель переходит туда, выбор остаётся
+  const own = trip.value
+  if (mode.value === 'other' && own && (w.trip?.id === own.id || tripWagons.value.some((x) => x.id === w.id))) {
+    modeTouched = true
+    clearTimeout(timer)
+    query = ''
+    found.value = []
+    mode.value = 'trip'
+  }
 }
+
+/**
+ * Рейс заявки для показа. Вагон не выбран: есть рейс — по режиму («Мой вагон», «Мой рейс» — наш рейс, «Другой вагон» —
+ * вне рейса), рейса нет — вне рейса. Вагон выбран — по принадлежности вагона, не по режиму: вагон действующего рейса —
+ * заявка в этом рейсе; вагон состава нашего планового рейса — рейс по плану (заявка вне рейса); иначе — вне рейса.
+ */
+const shownTrip = computed<RequestTripInfo>(() => {
+  const t = trip.value
+  const own: TripRef | null = t ? { id: t.id, trainNumber: t.trainNumber, name: t.name, plannedDt: t.plannedDt } : null
+  const w = model.value === null ? null : picked.value
+  if (!w) {
+    if (!own || mode.value === 'other') return { kind: 'none', trip: null }
+    return { kind: kind.value, trip: own }
+  }
+  // вагон стоит в рейсе, но рейс не выполняется (плановый или прошедший): вагон не в рейсе, как и у рейса по плану
+  const stale = !!own && w.trip?.id === own.id && kind.value !== 'active'
+  if (w.trip && !stale) {
+    if (own && w.trip.id === own.id) return { kind: 'active', trip: w.trip }
+    const ownKind = kind.value
+    if (!own) return { kind: 'other', trip: w.trip, from: 'none' }
+    const fromOwn = tripWagons.value.some((x) => x.id === w.id)
+    return fromOwn && ownKind !== 'active'
+      ? { kind: 'other', trip: w.trip, from: ownKind }
+      : { kind: 'other', trip: w.trip }
+  }
+  if (outside.value && own && tripWagons.value.some((x) => x.id === w.id)) return { kind: kind.value, trip: own }
+  return { kind: 'none', trip: null }
+})
+watch(shownTrip, (info) => emit('trip', info), { immediate: true })
 
 // --- загрузка: свой источник вариантов списка; спиннер и ошибка — в самом списке, форма загрузку не ждёт
 
@@ -180,11 +237,15 @@ async function load() {
   state.error = null
   try {
     // справочники строк списка (тип вагона, место) — параллельно с вагонами
-    const [, list] = await Promise.all([
+    // «Другой вагон» при плановом рейсе: состав рейса нужен, чтобы узнать, что найденный вагон из него
+    const needPlanned = mode.value === 'other' && outside.value && !!trip.value && tripWagons.value.length === 0
+    const [, list, planned] = await Promise.all([
       dictManager.prepareDicts('WagonType', 'Station', 'Depot', 'Yard'),
       loadWagons(),
+      needPlanned ? fetchTripWagons(trip.value.id) : Promise.resolve(null),
     ])
     if (my !== seq) return
+    if (planned) tripWagons.value = planned
     if (mode.value === 'other') found.value = list
     else tripWagons.value = list
     autoPick()

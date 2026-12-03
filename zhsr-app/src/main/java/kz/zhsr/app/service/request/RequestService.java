@@ -8,6 +8,7 @@ import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
 import kz.zhsr.app.constants.CrewDuty;
 import kz.zhsr.app.constants.LocationType;
+import kz.zhsr.app.constants.TripStatus;
 import kz.zhsr.app.constants.RequestStatus;
 import kz.zhsr.app.constants.RoleType;
 import kz.zhsr.app.dto.common.ListSort;
@@ -255,7 +256,7 @@ public class RequestService {
         CurrentUser user = currentUserService.get();
         OffsetDateTime now = OffsetDateTime.now();
         OffsetDateTime created = clientTime(draft.clientDt(), now);
-        Map<String, Object> fields = draftFields(draft);
+        Map<String, Object> fields = draftFields(draft, created, false);
         long service = faultService(draft.faultType());
         if (draft.executorUsr() != null) {
             Long wagonTrip = wagonTrip(draft.wagon());
@@ -399,7 +400,10 @@ public class RequestService {
         OffsetDateTime edited = clientTime(draft.clientDt(), now);
         RequestRow row = row(id);
         rights.checkEdit(user, row, edited);
-        Map<String, Object> fields = draftFields(draft);
+        // рейс и вагон не менялись - рейс мог закончиться за 10 минут исправления: его не перепроверяем
+        boolean same = row.getWagon() != null && Objects.equals(row.getWagon().getId(), draft.wagon())
+                && row.getTrip() != null && Objects.equals(row.getTrip().getId(), draft.trip());
+        Map<String, Object> fields = draftFields(draft, edited, same);
         fields.put("id", id);
         db.updateRec("repair_request", fields);
         if (row.getFaultType() != draft.faultType()) {
@@ -672,9 +676,11 @@ public class RequestService {
     /**
      * Поля заявки из черновика: критичность по умолчанию - из неисправности.
      *
-     * @throws ApiException 400 - вагона, неисправности или рейса нет
+     * @param tripUnchanged рейс и вагон исправляемой заявки не менялись: рейс не перепроверяется
+     * @throws ApiException 400 - вагона, неисправности или рейса нет; рейс не выполнялся на время заявки
+     *                      или вагон не был в его составе
      */
-    private Map<String, Object> draftFields(RequestDraft draft) throws Exception {
+    private Map<String, Object> draftFields(RequestDraft draft, OffsetDateTime at, boolean tripUnchanged) throws Exception {
         DbRec wagon = draft.wagon() == null ? null : db.loadRec("wagon", draft.wagon());
         if (wagon == null) {
             throw ApiException.badRequest("Выберите вагон");
@@ -683,8 +689,17 @@ public class RequestService {
         if (fault == null) {
             throw ApiException.badRequest("Выберите неисправность");
         }
-        if (draft.trip() != null && db.loadRec("trip", draft.trip()) == null) {
-            throw ApiException.badRequest("Рейс не найден");
+        if (draft.trip() != null) {
+            DbRec trip = db.loadRec("trip", draft.trip());
+            if (trip == null) {
+                throw ApiException.badRequest("Рейс не найден");
+            }
+            // заявка в рейсе - только на вагон, который в составе рейса, выполнявшегося на время создания заявки (по
+            // часам пользователя: заявка могла ждать связи): вагон рейса «план» или «выполнен» в рейсе не стоит, заявка
+            // по нему подаётся вне рейса
+            if (!tripUnchanged && !wagonInRunningTripAt(wagon.getLong("id"), trip, at)) {
+                throw ApiException.badRequest("Заявка в рейсе возможна только на вагон выполняющегося рейса");
+            }
         }
         Long severity = draft.severityType() != null ? draft.severityType() : fault.getLong("severity_type");
 
@@ -695,6 +710,20 @@ public class RequestService {
         res.put("severity_type", severity);
         res.put("description", draft.description() == null ? "" : draft.description().trim());
         return res;
+    }
+
+    /**
+     * Рейс выполнялся в момент at (отправление не позже, прибытия нет или оно позже) и вагон в этот момент был в его
+     * составе.
+     */
+    private boolean wagonInRunningTripAt(long wagon, DbRec trip, OffsetDateTime at) throws Exception {
+        OffsetDateTime departed = trip.getDateTimeTZ("departed_dt");
+        OffsetDateTime arrived = trip.getDateTimeTZ("arrived_dt");
+        if (departed == null || departed.isAfter(at) || (arrived != null && !arrived.isAfter(at))) {
+            return false;
+        }
+        return db.loadSqlRec(RequestSql.wagonInTripAt(), Map.of("wagon", wagon, "trip", trip.getLong("id"),
+                "tripLocation", LocationType.TRIP, "at", at)) != null;
     }
 
     /**

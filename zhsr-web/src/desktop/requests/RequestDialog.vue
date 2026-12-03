@@ -11,7 +11,31 @@
     @ok="save"
   >
     <FormSection title="Вагон">
-      <RequestWagonField v-model="draft.wagon" :initial="r?.wagon ?? null" @pick="onWagon" />
+      <RequestWagonField v-model="draft.wagon" :initial="r?.wagon ?? null" @pick="onWagon" @trip="tripInfo = $event" />
+    </FormSection>
+
+    <!-- рейс, в котором будет создана заявка: вагон в моём действующем рейсе — «Заявка в моём рейсе», в другом — «Заявка в другом рейсе»; вагон планового рейса —
+         «Рейс по плану», заявка при этом вне рейса -->
+    <FormSection v-if="!request" :title="tripTitle" divided>
+      <div>{{ tripText }}</div>
+      <!-- панели — только после выбора вагона. Вагон моего планового или прошедшего рейса сейчас едет в другом рейсе: заявка уйдёт в тот рейс -->
+      <InfoBox v-if="draft.wagon && tripInfo.kind === 'other'">
+        <i18n-t :keypath="otherTripKeypath" tag="span" scope="global">
+          <template #number
+            ><b>{{ wagonNumber }}</b></template
+          >
+        </i18n-t>
+      </InfoBox>
+      <!-- рейс по плану ещё не начат, прошедший уже закончен: заявка вне рейса -->
+      <InfoBox v-if="draft.wagon && (tripInfo.kind === 'plan' || tripInfo.kind === 'past')">
+        {{
+          t(
+            tripInfo.kind === 'plan'
+              ? 'Ваш плановый рейс ещё не начат. Заявка будет оформлена вне рейса.'
+              : 'Ваш рейс уже закончен. Заявка будет оформлена вне рейса.',
+          )
+        }}
+      </InfoBox>
     </FormSection>
 
     <FormSection title="Неисправность" divided>
@@ -31,7 +55,7 @@
           placeholder="Не назначать — возьмёт любой сотрудник службы"
           :values="staffChoices"
           :disabled="!canChooseExecutor"
-          :title="canChooseExecutor ? undefined : t('Назначить можно, если выбран вагон вашего рейса')"
+          :title="canChooseExecutor ? undefined : executorHint"
         >
           <template #option="{ item }">
             <UserOption
@@ -63,6 +87,7 @@ import type { RepairRequest, RequestDraft, StaffCandidate } from '@/api/requests
 import { createRequest, fetchServiceStaff, updateRequest } from '@/api/requests'
 import type { RequestWagon } from '@/api/wagons'
 import { t } from '@/boot/i18n'
+import { tripRefDatedText } from '@/shared/trips/tripRefText'
 import type { ShownError } from '@/shared/errors'
 import { formError, shownError } from '@/shared/errors'
 import CbList from '@/shared/components/choice/CbList.vue'
@@ -84,7 +109,9 @@ import { currentUser, isMe, hasRole, loadCurrentUser, userName } from '@/shared/
 import { staffRow } from '@/shared/requests/staffRow'
 import UserOption from '@/shared/components/UserOption.vue'
 import { sortStaff } from '@/shared/requests/staff'
+import InfoBox from '@/shared/components/InfoBox.vue'
 import RequestWagonField from './RequestWagonField.vue'
+import type { RequestTripInfo } from './RequestWagonField.vue'
 
 /**
  * Диалог «Новая заявка» (Ф-ЗАЯ-01) и «Исправление заявки» (Ф-ЗАЯ-07, задан request): вагон, неисправность,
@@ -135,6 +162,14 @@ const executorShown = computed(() => {
   if (r || !u) return false
   return hasRole(u, RoleType.MASTER) || hasRole(u, RoleType.ADMIN) || u.trip?.crewDutyType === CrewDuty.LNP
 })
+// почему исполнителя нельзя назначить: ЛНП назначает по вагонам выполняющегося рейса, остальные заявки берёт служба
+const executorHint = computed(() =>
+  t(
+    draft.wagon
+      ? 'Вагон не в выполняющемся рейсе, поэтому исполнителя назначить нельзя: заявку возьмёт сотрудник службы'
+      : 'Сначала выберите вагон',
+  ),
+)
 const staff = shallowRef<StaffCandidate[]>([])
 // номер выбранного вагона: у кого из бригады этот вагон — жирным и выше в списке
 const wagonNumber = ref(r?.wagon.number ?? '')
@@ -161,12 +196,43 @@ const hint = computed(() =>
   r ? 'Исправить заявку можно в течение 10 минут после подачи, пока не сменились исполнитель и статус' : '',
 )
 
+// рейс заявки для показа (считает поле вагона)
+const tripInfo = shallowRef<RequestTripInfo>({ kind: 'none', trip: null })
+const TRIP_TITLES = {
+  active: 'Заявка в моём рейсе',
+  other: 'Заявка в другом рейсе',
+  plan: 'Рейс по плану',
+  past: 'Прошедший рейс',
+  none: 'Рейс',
+} as const
+const otherTripKeypath = computed(() => {
+  const from = tripInfo.value.from
+  if (from === 'none') return 'Выбранный вагон {number} сейчас находится в рейсе. Заявка будет отнесена на него.'
+  if (!from) return 'Выбранный вагон {number} сейчас находится в другом рейсе. Заявка будет отнесена на него.'
+  return from === 'past'
+    ? 'Выбранный вагон {number} из вашего прошедшего рейса сейчас находится в другом рейсе. Заявка будет отнесена на него.'
+    : 'Выбранный вагон {number} из вашего планируемого рейса сейчас находится в другом рейсе. Заявка будет отнесена на него.'
+})
+const tripTitle = computed(() => TRIP_TITLES[tripInfo.value.kind])
+const tripText = computed(() => (tripInfo.value.trip ? tripRefDatedText(tripInfo.value.trip) : t('вне рейса')))
+
 function onWagon(w: RequestWagon) {
   wagonNumber.value = w.number
-  wagonTrip.value = w.trip?.id ?? null
-  // рейс заявки — рейс, в составе которого вагон сейчас
-  draft.trip = w.trip?.id ?? null
+  // исправляемая заявка: рейс остаётся рейсом вагона; новая — рейс по блоку «Рейс» (см. ниже)
+  if (r) {
+    wagonTrip.value = w.trip?.id ?? null
+    draft.trip = w.trip?.id ?? null
+  }
 }
+
+// рейс новой заявки — рейс блока «Рейс»: только действующий рейс вагона (мой или другой); вагон планового или прошедшего рейса — вне рейса
+watch([tripInfo, () => draft.wagon], () => {
+  if (r) return
+  const info = tripInfo.value
+  const id = draft.wagon && (info.kind === 'active' || info.kind === 'other') ? (info.trip?.id ?? null) : null
+  wagonTrip.value = id
+  draft.trip = id
+})
 
 // неисправность выбрана — критичность по умолчанию из неё
 function onFault(value: ChoiceModel) {

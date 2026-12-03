@@ -1,6 +1,7 @@
 package kz.zhsr.app.service;
 
 import kz.zhsr.app.auth.CurrentUser;
+import kz.zhsr.app.constants.TripStatus;
 import kz.zhsr.app.constants.RoleType;
 import org.springframework.stereotype.Service;
 
@@ -75,15 +76,17 @@ public class Visibility {
      * @param byDepot      открыты данные по депо
      * @param depot        депо для фильтра, если byDepot; null - все депо
      * @param trip         открыт текущий рейс сотрудника и его маршрут; null - нет
-     * @param allTripWagons открыты все вагоны состава рейса trip
+     * @param wagonTrips   рейсы, чей состав открыт целиком: текущий рейс trip и плановый рейс сотрудника, по которому
+     *                     он выбирает вагон в заявке; пусто - нет
      * @param wagons       открыты эти вагоны; пусто - нет
      * @param trips        открытые рейсы сотрудника для списка рейсов: текущий и соседний (предыдущий или следующий),
      *                     если открыт текущий; пусто - нет
      * @param lnp          в списке рейсов открыты все рейсы, где этот сотрудник (usr.id) - начальник поезда; null - нет
      */
-    public record Access(boolean byDepot, Long depot, Long trip, boolean allTripWagons, List<Long> wagons,
+    public record Access(boolean byDepot, Long depot, Long trip, List<Long> wagonTrips, List<Long> wagons,
                          List<Long> trips, Long lnp) {
         public Access {
+            wagonTrips = wagonTrips == null ? List.of() : List.copyOf(wagonTrips);
             wagons = wagons == null ? List.of() : List.copyOf(wagons);
             trips = trips == null ? List.of() : List.copyOf(trips);
         }
@@ -139,7 +142,25 @@ public class Visibility {
             }
         }
         // проводник видит весь состав своего рейса, как ЛНП
-        return new Access(byDepot, byDepot ? depot : null, tripId, tripId != null, wagons, trips,
+        List<Long> wagonTrips = new ArrayList<>();
+        if (tripId != null) {
+            wagonTrips.add(tripId);
+        }
+        // плановый рейс (текущий или соседний), пока текущий не выполняется: его состав виден так же, как текущего
+        // рейса, - по нему сотрудник выбирает вагон в заявке до отметки отправления
+        if (trip == null || trip.state() != TripStatus.IN_PROGRESS) {
+            for (CurrentUser.Trip t : new CurrentUser.Trip[]{trip, user.otherTrip()}) {
+                if (t != null && t.state() == TripStatus.PLANNED && !wagonTrips.contains(t.id())
+                        && (ownTrip || ownLnpTrips || (ownWagon && !t.wagons().isEmpty()))) {
+                    wagonTrips.add(t.id());
+                    if (ownWagon) {
+                        wagons = new ArrayList<>(wagons);
+                        wagons.addAll(t.wagons());
+                    }
+                }
+            }
+        }
+        return new Access(byDepot, byDepot ? depot : null, tripId, wagonTrips, wagons, trips,
                 ownLnpTrips ? user.id() : null);
     }
 

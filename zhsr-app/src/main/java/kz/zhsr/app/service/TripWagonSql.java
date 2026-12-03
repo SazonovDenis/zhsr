@@ -26,11 +26,20 @@ public final class TripWagonSql {
 
     /** Вагоны поезда рейса :param (и {@link #PARAMS}) - подзапрос «(select train_wagon.wagon ...)» для условия «wagon in». */
     public static String wagonsOf(String param) {
+        return wagonsWhere("trip.id = :" + param);
+    }
+
+    /** Вагоны поездов рейсов :param (список id; и {@link #PARAMS}) - подзапрос для условия «wagon in». */
+    public static String wagonsOfAny(String param) {
+        return wagonsWhere("trip.id = any(:" + param + ")");
+    }
+
+    private static String wagonsWhere(String tripCondition) {
         return """
                 (select train_wagon.wagon from train_wagon
                  join trip on trip.train = train_wagon.train
-                 where trip.id = :%s
-                   and %s)""".formatted(param, WHERE);
+                 where %s
+                   and %s)""".formatted(tripCondition, WHERE);
     }
 
 }

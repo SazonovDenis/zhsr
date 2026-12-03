@@ -10,16 +10,16 @@
       :source="usersLoad"
       :disabled="disabled || locked || !!name.trim()"
     />
-    <div v-if="warning.length" class="transfer-person__warn q-py-xs q-px-sm">
+    <InfoBox v-if="warning.length" kind="warning">
       <span v-for="(part, i) in warning" :key="i" :class="part.bold ? 'text-weight-bold' : 'text-weight-regular'">{{
         part.text
       }}</span>
-    </div>
-    <div v-if="roleWarning.length" class="transfer-person__warn q-py-xs q-px-sm">
+    </InfoBox>
+    <InfoBox v-if="roleWarning.length" kind="warning">
       <span v-for="(part, i) in roleWarning" :key="i" :class="part.bold ? 'text-weight-bold' : 'text-weight-regular'">{{
         part.text
       }}</span>
-    </div>
+    </InfoBox>
     <!-- другого сотрудника — окном выбора или ФИО строкой; указывает только администратор; выбор и строка взаимно
          блокируются -->
     <TextInput
@@ -45,6 +45,7 @@ import { useLoad } from '@/shared/loadable'
 import type { ActNode } from '@/shared/transferUser'
 import { userEffectiveStation, userLocationLabel, userPlace, userRoleWarning, userRoles, userWarning } from '@/shared/transferUser'
 import { currentUser, isMe } from '@/shared/user'
+import InfoBox from '@/shared/components/InfoBox.vue'
 
 /**
  * Сдающий или принявший вагоны в акте (v-model — id сотрудника): выбором в CbUser из сотрудников (load) или ФИО строкой
@@ -149,15 +150,3 @@ function onName(value: string) {
 }
 </script>
 
-<style scoped lang="scss">
-// предупреждение под полем выбора сотрудника: на жёлтой плашке, обычным шрифтом
-.transfer-person__warn {
-  border-radius: 0.3rem;
-  background: $zs-warning-bg;
-  color: $zs-text;
-  font-size: 0.8rem;
-  // подпись поля (FormField) задаёт среднюю насыщенность: в плашке шрифт обычный, жирные — только названия
-  font-weight: 400;
-  line-height: 1.45;
-}
-</style>
