@@ -16,6 +16,8 @@ public class CheckTemplateRef extends Ref {
     private String textKk;
     /** название на английском; null - не задано */
     private String textEn;
+    /** пометка шаблона (check_list_template.code); null - без пометки */
+    private String code;
 
     public CheckTemplateRef() {
     }

@@ -10,7 +10,7 @@ import java.util.List;
  * @param checkListTemplate шаблон чек-листа
  * @param wagon             вагон - при проверке вагона
  * @param trip              рейс - при проверке сотрудника и рейса; у проверки вагона рейс определяет Система
- * @param checkedUsr        проверяемый сотрудник - при проверке сотрудника
+ * @param usr               проверяемый сотрудник - при проверке сотрудника
  * @param createdDt         когда проверка начата; null или позже времени сервера - время сервера
  * @param values            значения пунктов
  */
@@ -18,7 +18,7 @@ public record CheckListDraft(
         long checkListTemplate,
         Long wagon,
         Long trip,
-        Long checkedUsr,
+        Long usr,
         OffsetDateTime createdDt,
         List<CheckValueDraft> values
 ) {

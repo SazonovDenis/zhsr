@@ -66,4 +66,6 @@
 
     <include file="db/changelog/15-transfer-act-created-by.xml"/>
 
+    <include file="db/changelog/16-check-list-absorbs-equip.xml"/>
+
 </databaseChangeLog>

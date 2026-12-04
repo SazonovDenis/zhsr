@@ -7,6 +7,14 @@
   >
     <template v-if="item">
       <SidePanelFields>
+        <template v-if="item.unit !== null">
+          <span>{{ t('Единица измерения') }}</span>
+          <span>{{ item.unit }}</span>
+        </template>
+        <span>{{ t('Фото') }}</span>
+        <span>{{ item.allowedPhoto ? t('можно') : t('нельзя') }}</span>
+        <span>{{ t('Комментарий') }}</span>
+        <span>{{ item.allowedComment ? t('можно') : t('нельзя') }}</span>
         <template v-if="item.checkDict !== null">
           <span>{{ t('Шаблон ответов') }}</span>
           <span>{{ dictName }}</span>
@@ -76,12 +84,26 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 
 import type { CheckDict, CheckDictValue, CheckItem, CheckNorm } from '@/api/checks'
-import { CheckValueKind, deleteCheckNorm, fetchCheckDictValues, fetchCheckNorms, saveCheckNorm } from '@/api/checks'
+import {
+  CheckValueKind,
+  deleteCheckNorm,
+  EquipBasis,
+  EquipQuantityKind,
+  fetchCheckDictValues,
+  fetchCheckNorms,
+  saveCheckNorm,
+} from '@/api/checks'
 import { t } from '@/boot/i18n'
 import SidePanel from '@/desktop/frame/SidePanel.vue'
 import SidePanelFields from '@/desktop/frame/SidePanelFields.vue'
 import { provideBusy } from '@/shared/busy'
-import { valueKindText } from '@/shared/checks/labels'
+import {
+  EQUIP_BASES,
+  EQUIP_QUANTITY_KINDS,
+  equipBasisText,
+  equipQuantityKindText,
+  valueKindText,
+} from '@/shared/checks/labels'
 import { numText } from '@/shared/checks/texts'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
@@ -96,7 +118,7 @@ import { openSpecDialog } from '../shared/spec'
 
 /**
  * Нормативы выбранного пункта шаблона чек-листа (Ф-ЧЕК-02): для всех типов вагона или для типа вагона, обязательность,
- * границы числа, допустимые варианты ответа, «критичный», неисправность заявки. Клик по нормативу — правка, «+ Норматив»
+ * границы числа (вручную или расчётом по вагону: количество на единицу базы, способ сравнения, добавка), допустимые варианты ответа, «критичный», неисправность заявки. Клик по нормативу — правка, «+ Норматив»
  * — новый. Норматив, по которому проверены значения, сервер при правке закрывает и заводит новый.
  */
 const props = defineProps<{ item: CheckItem | null; dicts: CheckDict[] }>()
@@ -143,6 +165,12 @@ watch(() => props.item, load, { immediate: true })
 function normText(n: CheckNorm): string {
   const parts: string[] = []
   if (n.required) parts.push(t('обязателен'))
+  // расчёт по вагону: «не менее 2 на купе»
+  if (n.basis !== null) {
+    parts.push(`${equipQuantityKindText(n.quantityKind)} ${numText(n.quantityPerBasis)} ${equipBasisText(n.basis)}`)
+    if (n.headTailExtra) parts.push(t('в головной и хвостовой вагон ещё {n}', { n: numText(n.headTailExtra) }))
+    if (n.normText) parts.push(t('в приказе: {text}', { text: n.normText }))
+  }
   if (n.numMin !== null || n.numMax !== null) {
     parts.push(t('от {min} до {max}', { min: numText(n.numMin) || '…', max: numText(n.numMax) || '…' }))
   }
@@ -178,8 +206,55 @@ async function editNorm(norm: CheckNorm | null) {
       { name: 'required', label: 'Обязателен к заполнению', kind: 'bool' },
       ...(isNumber
         ? [
-            { name: 'numMin', label: 'Не меньше', kind: 'number' as const },
-            { name: 'numMax', label: 'Не больше', kind: 'number' as const },
+            { name: 'computed', label: 'Границы считаются по вагону', kind: 'bool' as const },
+            {
+              name: 'numMin',
+              label: 'Не меньше',
+              kind: 'number' as const,
+              visible: (v: Record<string, unknown>) => v.computed !== true,
+            },
+            {
+              name: 'numMax',
+              label: 'Не больше',
+              kind: 'number' as const,
+              visible: (v: Record<string, unknown>) => v.computed !== true,
+            },
+            {
+              name: 'quantityKind',
+              label: 'Способ сравнения',
+              kind: 'single' as const,
+              required: true,
+              choices: EQUIP_QUANTITY_KINDS,
+              visible: (v: Record<string, unknown>) => v.computed === true,
+            },
+            {
+              name: 'quantityPerBasis',
+              label: 'Количество на единицу базы',
+              kind: 'number' as const,
+              required: true,
+              visible: (v: Record<string, unknown>) => v.computed === true,
+            },
+            {
+              name: 'basis',
+              label: 'База расчёта',
+              kind: 'single' as const,
+              required: true,
+              choices: EQUIP_BASES,
+              visible: (v: Record<string, unknown>) => v.computed === true,
+            },
+            {
+              name: 'headTailExtra',
+              label: 'Добавка в головной и хвостовой вагон',
+              kind: 'number' as const,
+              visible: (v: Record<string, unknown>) => v.computed === true,
+            },
+            {
+              name: 'normText',
+              label: 'Норма текстом, как в приказе',
+              kind: 'text' as const,
+              wide: true,
+              visible: (v: Record<string, unknown>) => v.computed === true,
+            },
           ]
         : []),
       ...(isDict
@@ -206,8 +281,14 @@ async function editNorm(norm: CheckNorm | null) {
     initial: {
       wagonType: norm?.wagonType ?? null,
       required: norm?.required ?? false,
+      computed: norm?.basis != null,
       numMin: norm?.numMin ?? null,
       numMax: norm?.numMax ?? null,
+      quantityKind: norm?.quantityKind ?? EquipQuantityKind.AT_LEAST,
+      quantityPerBasis: norm?.quantityPerBasis ?? null,
+      basis: norm?.basis ?? EquipBasis.WAGON,
+      headTailExtra: norm?.headTailExtra ?? 0,
+      normText: norm?.normText ?? '',
       checkDictValues: norm?.checkDictValues ?? [],
       critical: norm?.critical ?? false,
       faultType: norm?.faultType ?? null,
@@ -216,8 +297,14 @@ async function editNorm(norm: CheckNorm | null) {
       saveCheckNorm(item.id, norm?.id ?? null, {
         wagonType: v.wagonType as number | null,
         required: v.required as boolean,
-        numMin: isNumber ? (v.numMin as number | null) : null,
-        numMax: isNumber ? (v.numMax as number | null) : null,
+        // границы — вручную или расчётом по вагону, не оба сразу
+        numMin: isNumber && v.computed !== true ? (v.numMin as number | null) : null,
+        numMax: isNumber && v.computed !== true ? (v.numMax as number | null) : null,
+        basis: isNumber && v.computed === true ? (v.basis as number) : null,
+        quantityPerBasis: isNumber && v.computed === true ? (v.quantityPerBasis as number) : null,
+        quantityKind: isNumber && v.computed === true ? (v.quantityKind as number) : null,
+        headTailExtra: isNumber && v.computed === true ? ((v.headTailExtra as number | null) ?? 0) : 0,
+        normText: isNumber && v.computed === true ? (v.normText as string | null)?.trim() || null : null,
         checkDictValues: isDict ? (v.checkDictValues as number[]) : [],
         critical: v.critical as boolean,
         faultType: v.faultType as number | null,

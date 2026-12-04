@@ -10,20 +10,12 @@
     <LoadSpinner v-if="busy.active.value" />
     <ErrorBox v-if="error" :error="error" :retry="loadTemplates" class="start__error q-py-sm q-px-md" />
 
-    <!-- шаг 1: вид (чек-лист или опись) и шаблон -->
+    <!-- шаг 1: шаблон чек-листа или описи -->
     <template v-if="stepName === 'template'">
-      <CbSegment
-        v-if="kinds.length > 1"
-        :model-value="kind"
-        single
-        required
-        :values="kinds"
-        @update:model-value="setKind($event as Kind)"
-      />
       <CbList
         :model-value="templateId"
         single
-        :placeholder="kind === 'check' ? 'Выберите чек-лист' : 'Выберите опись'"
+        placeholder="Выберите чек-лист"
         :values="templateChoices"
         @update:model-value="templateId = typeof $event === 'number' ? $event : null"
       />
@@ -49,14 +41,11 @@ import { useRouter } from 'vue-router'
 
 import type { CheckTemplate } from '@/api/checks'
 import { CheckObject, fetchCheckTemplates } from '@/api/checks'
-import type { EquipTemplate } from '@/api/equip'
-import { fetchEquipTemplates } from '@/api/equip'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
-import { anyCheckReason, checkReason, equipReason } from '@/shared/checks/rights'
+import { checkReason } from '@/shared/checks/rights'
 import { textOf } from '@/shared/checks/texts'
 import CbList from '@/shared/components/choice/CbList.vue'
-import CbSegment from '@/shared/components/choice/CbSegment.vue'
 import type { ChoiceItem } from '@/shared/components/choice/choice'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
@@ -71,42 +60,29 @@ import WagonModePicker from '../components/WagonModePicker.vue'
 import { exitPage } from './wizardHistory'
 
 /**
- * Начало чек-листа (Ф-ЧЕК-03) или описи (Ф-ЭКП-02) на телефоне — мастер, как подача заявки:
+ * Начало чек-листа или описи (Ф-ЧЕК-03) на телефоне — мастер, как подача заявки:
  *
- * 1. вид — чек-лист или опись (только доступные пользователю; доступен один — переключателя нет) — и шаблон из
- *    выпадающего списка;
+ * 1. шаблон из выпадающего списка (только доступные пользователю);
  * 2. вагон — тем же выбором, что при подаче заявки (WagonModePicker). Шага нет у чек-листа сотрудника или рейса:
  *    их объект выбирается на странице чек-листа.
  *
- * «Провести чек-лист» / «Провести опись» открывает заполнение (CheckFillPage, EquipFillPage) с выбранными шаблоном и
- * вагоном.
+ * «Провести» открывает заполнение (CheckFillPage) с выбранными шаблоном и вагоном.
  */
-
-type Kind = 'check' | 'equip'
 
 const router = useRouter()
 const busy = provideBusy()
 const error = ref<ShownError | null>(null)
 
-const kinds = computed<ChoiceItem[]>(() => [
-  ...(anyCheckReason() === '' ? [{ id: 'check', text: 'Чек-лист' }] : []),
-  ...(equipReason() === '' ? [{ id: 'equip', text: 'Опись' }] : []),
-])
-const kind = ref<Kind>('check')
 const templateId = ref<number | null>(null)
 const wagon = shallowRef<{ id: number; number: string; wagonType: number } | null>(null)
 
-const checkTemplates = shallowRef<CheckTemplate[]>([])
-const equipTemplates = shallowRef<EquipTemplate[]>([])
+const templates = shallowRef<CheckTemplate[]>([])
 
-const templateChoices = computed<ChoiceItem[]>(() =>
-  (kind.value === 'check' ? checkTemplates.value : equipTemplates.value).map((x) => ({ id: x.id, text: textOf(x) })),
-)
+const templateChoices = computed<ChoiceItem[]>(() => templates.value.map((x) => ({ id: x.id, text: textOf(x) })))
 
 /** Чек-лист сотрудника или рейса — без шага вагона. */
 const needsWagon = computed(() => {
-  if (kind.value === 'equip') return true
-  const tpl = checkTemplates.value.find((x) => x.id === templateId.value)
+  const tpl = templates.value.find((x) => x.id === templateId.value)
   return !tpl || tpl.checkObject === CheckObject.WAGON
 })
 
@@ -117,17 +93,11 @@ const last = computed(() => step.value === steps.value.length - 1)
 
 const canNext = computed(() => (stepName.value === 'template' ? templateId.value !== null : wagon.value !== null))
 
-function setKind(value: Kind) {
-  if (value === kind.value) return
-  kind.value = value
-  templateId.value = null
-}
-
 const navActions = computed<BottomBarAction[]>(() => [
   { key: 'back', title: step.value === 0 ? 'Отмена' : 'Назад', align: 'left' },
   {
     key: 'next',
-    title: last.value ? (kind.value === 'check' ? 'Провести чек-лист' : 'Провести опись') : 'Далее',
+    title: last.value ? 'Провести' : 'Далее',
     kind: 'primary',
     disabled: !canNext.value,
   },
@@ -159,23 +129,16 @@ function next() {
     query.number = wagon.value.number
     query.wagonType = String(wagon.value.wagonType)
   }
-  void router.push({ name: kind.value === 'check' ? 'pwa-check-new' : 'pwa-equip-new', query })
+  void router.push({ name: 'pwa-check-new', query })
 }
 
-// шаблоны, которые пользователь проводит: чек-листы — по объекту проверки (checkReason), описи — все
+// шаблоны, которые пользователь проводит: по объекту проверки, у описи — по ролям описи (checkReason)
 async function loadTemplates() {
   error.value = null
   try {
     await busy.run(Promise.all([loadCurrentUser(), dictManager.prepareDict('WagonType')]))
-    const [checks, equips] = await busy.run(
-      Promise.all([
-        anyCheckReason() === '' ? fetchCheckTemplates() : Promise.resolve([]),
-        equipReason() === '' ? fetchEquipTemplates() : Promise.resolve([]),
-      ]),
-    )
-    checkTemplates.value = checks.filter((x) => checkReason(x.checkObject) === '')
-    equipTemplates.value = equips
-    if (anyCheckReason() !== '') kind.value = 'equip'
+    const all = await busy.run(fetchCheckTemplates())
+    templates.value = all.filter((x) => checkReason(x.checkObject, x.code) === '')
   } catch (e) {
     error.value = shownError(e)
   }

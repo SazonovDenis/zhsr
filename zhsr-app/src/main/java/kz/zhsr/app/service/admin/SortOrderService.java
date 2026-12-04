@@ -31,9 +31,7 @@ public class SortOrderService {
             "check_dict", List.of(),
             "check_dict_value", List.of("check_dict"),
             "check_list_template", List.of(),
-            "check_list_template_item", List.of("check_list_template", "parent_item"),
-            "equip_list_template", List.of(),
-            "equip_list_template_item", List.of("equip_list_template", "parent_item")
+            "check_list_template_item", List.of("check_list_template", "parent_item")
     );
 
     private final Db db;

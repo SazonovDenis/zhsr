@@ -12,13 +12,23 @@
       <div class="view__attrs">
         <span>{{ t('Объект проверки') }}</span>
         <span>
-          <UserName v-if="detail.checkedUsr && !detail.wagon" :user="detail.checkedUsr" />
+          <UserName v-if="detail.usr && !detail.wagon" :user="detail.usr" />
           <template v-else>{{ subject || '—' }}</template>
         </span>
         <span>{{ t('Рейс') }}</span>
         <span>{{ detail.trip ? tripRefDatedText(detail.trip) : '—' }}</span>
         <span>{{ t('Проверяющий') }}</span>
         <span><UserName :user="detail.createdByUsr" /></span>
+        <!-- заявка на весь чек-лист -->
+        <template v-if="detail.repairRequest">
+          <span>{{ t('Заявка') }}</span>
+          <router-link
+            :to="{ name: 'pwa-request', params: { id: String(detail.repairRequest.id) } }"
+            class="view__link"
+          >
+            {{ detail.repairRequest.number }}
+          </router-link>
+        </template>
         <!-- подпись — по центру строки с кнопкой фильтра -->
         <span class="self-center">{{ t('Нарушений') }}</span>
         <!-- «Показать только нарушения» — сразу за числом: в списке только нарушенные пункты; нарушений нет — кнопки нет -->
@@ -30,9 +40,30 @@
       </div>
 
       <div class="view__items">
+        <!-- количества (опись): позиция, требуется, факт -->
+        <div v-if="isQuantity" class="view__qline view__qhead">
+          <span>{{ t('Позиция') }}</span>
+          <span>{{ t('Требуется') }}</span>
+          <span>{{ t('Факт') }}</span>
+        </div>
         <template v-for="{ item, depth } in rows" :key="item.id">
           <div v-if="item.valueKind === null" class="view__section q-pt-sm" :style="indent(depth)">
             {{ textOf(item) }}
+          </div>
+          <div v-else-if="item.unit !== null && valueOf(item.id)" class="view__pos q-py-sm" :style="indent(depth)">
+            <div class="view__qline view__qline--plain">
+              <span :class="toneClass(valueOf(item.id)!)">{{ textOf(item) }}, {{ item.unit }}</span>
+              <span>{{ numText(valueOf(item.id)!.numMin) || '—' }}</span>
+              <span>{{ numText(valueOf(item.id)!.valueNumber) }}</span>
+            </div>
+            <!-- текст — v-text: переносы строк примечания видны (pre-wrap), а отступы разметки — нет -->
+            <div v-if="valueOf(item.id)!.comment" class="view__comment q-mt-xs" v-text="valueOf(item.id)!.comment" />
+            <PhotoStrip
+              v-if="valueOf(item.id)!.photos.length > 0"
+              :photos="photosOf(valueOf(item.id)!)"
+              small
+              class="q-mt-xs"
+            />
           </div>
           <div v-else-if="valueOf(item.id)" class="view__item q-py-sm q-px-xs" :style="indent(depth)">
             <!-- нарушение — красное название, без нарушения по нормативу — зелёное -->
@@ -107,7 +138,7 @@ import BottomBar from '../components/BottomBar.vue'
 import PwaPage from '../components/PwaPage.vue'
 
 /**
- * Просмотр чек-листа на телефоне (Ф-ЧЕК-04): объект, рейс, проверяющий, значения пунктов по разделам; нарушенный
+ * Просмотр чек-листа или описи на телефоне (Ф-ЧЕК-04): объект, рейс, проверяющий, значения пунктов по разделам; нарушенный
  * пункт выделен, у него — описание, фото и созданная заявка (ссылкой на карточку заявки). Только при связи.
  */
 const props = defineProps<{ id: string }>()
@@ -132,13 +163,15 @@ const rows = computed(() => {
   if (!filter.value.includes(VIOLATIONS)) return all
   return treeRowsWhere(all, (item) => item.valueKind !== null && valueOf(item.id)?.violation === true)
 })
+/** В чек-листе есть количества (пункты с единицей измерения) — это опись. */
+const isQuantity = computed(() => (detail.value?.items ?? []).some((i) => i.unit !== null))
 const values = computed(() => new Map((detail.value?.values ?? []).map((v) => [v.checkListTemplateItem, v])))
 
 const subject = computed(() => {
   const d = detail.value
   if (!d) return ''
   if (d.wagon) return wagonShortText(d.wagon)
-  if (d.checkedUsr) return userName(d.checkedUsr)
+  if (d.usr) return userName(d.usr)
   return d.trip ? tripRefText(d.trip) : ''
 })
 
@@ -160,9 +193,9 @@ function answerKind(v: CheckListValue): 'ok' | 'bad' | 'neutral' {
 }
 
 function valueText(v: CheckListValue): string {
-  if (v.checkDictValue !== null) {
-    const dv = detail.value?.dictValues.find((d) => d.id === v.checkDictValue)
-    return dv ? textOf(dv) : `<<${v.checkDictValue}>>`
+  if (v.valueCheckDictValue !== null) {
+    const dv = detail.value?.dictValues.find((d) => d.id === v.valueCheckDictValue)
+    return dv ? textOf(dv) : `<<${v.valueCheckDictValue}>>`
   }
   if (v.valueNumber !== null) return numText(v.valueNumber)
   return v.valueString ?? ''
@@ -194,7 +227,7 @@ async function load() {
 void load()
 
 /** Мастер начала и заполнение: после сохранения «назад» в них не возвращает. */
-const WIZARD_ROUTES = ['pwa-check-start', 'pwa-check-new', 'pwa-equip-new']
+const WIZARD_ROUTES = ['pwa-check-start', 'pwa-check-new']
 
 // назад — туда, откуда пришли; открыли напрямую или пришли из мастера и заполнения — в список проверок и описей
 function goBack() {
@@ -245,6 +278,30 @@ function goBack() {
 
 .view__name--ok {
   color: $zs-ok-fg;
+}
+
+.view__qhead {
+  color: $zs-text-muted;
+  font-size: 0.8rem;
+}
+
+// количества: позиция, требуется, факт; линия снизу — у всей позиции с примечанием и фото
+.view__qline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.5rem 3.5rem;
+  gap: 0.5rem;
+
+  > :not(:first-child) {
+    text-align: right;
+  }
+}
+
+.view__pos {
+  border-bottom: 0.0625rem solid $zs-border-row;
+}
+
+.view__comment {
+  white-space: pre-wrap;
 }
 
 .view__line {

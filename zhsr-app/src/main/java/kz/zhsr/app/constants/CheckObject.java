@@ -11,7 +11,7 @@ public final class CheckObject {
     public static final int WAGON = 1;
 
     /**
-     * Сотрудник: check_list.checked_usr.
+     * Сотрудник: check_list.usr.
      */
     public static final int USR = 2;
 

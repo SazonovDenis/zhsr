@@ -24,7 +24,6 @@ public final class FkMessages {
             Map.entry("fk_train_wagon_change_train", "Поезд нельзя удалить: у него есть журнал состава"),
             // рейс
             Map.entry("fk_check_list_trip", "Рейс нельзя удалить: по нему есть чек-листы"),
-            Map.entry("fk_equip_list_trip", "Рейс нельзя удалить: по нему есть описи"),
             Map.entry("fk_repair_request_trip", "Рейс нельзя удалить: по нему есть заявки"),
             Map.entry("fk_train_wagon_change_trip", "Рейс нельзя удалить: в нём есть изменения состава поезда"),
             Map.entry("fk_wagon_info_trip", "Рейс нельзя удалить: в нём сейчас вагоны"),
@@ -32,7 +31,6 @@ public final class FkMessages {
             Map.entry("fk_wagon_run_trip", "Рейс нельзя удалить: по нему учтён пробег вагонов"),
             // вагон
             Map.entry("fk_check_list_wagon", "Вагон нельзя удалить: по нему есть чек-листы"),
-            Map.entry("fk_equip_list_wagon", "Вагон нельзя удалить: по нему есть описи"),
             Map.entry("fk_repair_request_wagon", "Вагон нельзя удалить: по нему есть заявки"),
             Map.entry("fk_train_wagon_wagon", "Вагон нельзя удалить: он есть или был в составе поезда"),
             Map.entry("fk_train_wagon_change_item_wagon", "Вагон нельзя удалить: его прицепляли или планировали прицепить"),

@@ -4,6 +4,8 @@ import kz.kis.kiscore.model.DbRec;
 import kz.kis.kiscore.utils.UtDb;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.constants.CheckValueKind;
+import kz.zhsr.app.constants.EquipBasis;
+import kz.zhsr.app.constants.EquipQuantityKind;
 import kz.zhsr.app.dto.check.CheckDictBody;
 import kz.zhsr.app.dto.check.CheckDictRow;
 import kz.zhsr.app.dto.check.CheckDictValueBody;
@@ -21,6 +23,7 @@ import kz.zhsr.app.service.admin.AdminService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -31,8 +34,8 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Администрирование чек-листов: шаблоны ответов и варианты ответа (Ф-ЧЕК-01), шаблоны чек-листов, пункты и нормативы
- * (Ф-ЧЕК-02). Только для роли ADMIN.
+ * Администрирование чек-листов: шаблоны ответов и варианты ответа (Ф-ЧЕК-01), шаблоны чек-листов с правилами, пункты и
+ * нормативы (Ф-ЧЕК-02). Только для роли ADMIN.
  * <p>
  * Запись, на которую ссылаются заполненные чек-листы, не удаляется (409) - её отключают (disabled). Норматив, по
  * которому проверены значения, при правке и удалении закрывается (dend), правка заводит новый норматив с того же
@@ -135,14 +138,15 @@ public class CheckAdminService {
 
     public List<CheckTemplateRow> templates() throws Exception {
         adminService.requireReader();
-        return sortedTemplates(db.loadList("check_list_template", Map.of(), CheckTemplateRow.class));
+        return withRules(sortedTemplates(db.loadList("check_list_template", Map.of(), CheckTemplateRow.class)));
     }
 
     @Transactional
     public CheckTemplateRow createTemplate(CheckTemplateBody body) throws Exception {
         adminService.requireAdmin();
         long id = insert("check_list_template", templateColumns(body));
-        return db.loadRec("check_list_template", id, true, CheckTemplateRow.class);
+        saveRules(id, body);
+        return withRules(List.of(db.loadRec("check_list_template", id, true, CheckTemplateRow.class))).get(0);
     }
 
     @Transactional
@@ -150,11 +154,12 @@ public class CheckAdminService {
         adminService.requireAdmin();
         rec("check_list_template", id, "Шаблон чек-листа не найден");
         update("check_list_template", id, templateColumns(body));
-        return db.loadRec("check_list_template", id, true, CheckTemplateRow.class);
+        saveRules(id, body);
+        return withRules(List.of(db.loadRec("check_list_template", id, true, CheckTemplateRow.class))).get(0);
     }
 
     /**
-     * Удалить шаблон чек-листа вместе с пунктами и нормативами.
+     * Удалить шаблон чек-листа вместе с правилами, пунктами и нормативами.
      *
      * @throws ApiException 409 - по шаблону есть заполненные чек-листы
      */
@@ -167,6 +172,7 @@ public class CheckAdminService {
             db.execSql(CheckAdminSql.deleteTemplateNormValues(), params);
             db.execSql(CheckAdminSql.deleteTemplateNorms(), params);
             db.deleteRec("check_list_template_item", Map.of("check_list_template", id));
+            db.deleteRec("check_list_template_norm", Map.of("check_list_template", id));
             db.deleteRec("check_list_template", id);
         } catch (Exception e) {
             throw DbErrors.translate(e);
@@ -336,13 +342,71 @@ public class CheckAdminService {
         }
     }
 
-    private static Map<String, Object> templateColumns(CheckTemplateBody body) {
+    /**
+     * Колонки шаблона без правил (они в check_list_template_norm).
+     *
+     * @throws ApiException 400 - объект проверки не выбран, пометка длиннее 50 знаков, неисправность не найдена
+     */
+    private Map<String, Object> templateColumns(CheckTemplateBody body) throws Exception {
         if (!CheckRights.CHECK_BY_OBJECT.containsKey(body.checkObject())) {
             throw ApiException.badRequest("Выберите объект проверки");
         }
+        if (body.faultType() != null && db.loadRec("fault_type", body.faultType()) == null) {
+            throw ApiException.badRequest("Неисправность не найдена");
+        }
+        String code = AdminTexts.trim(body.code());
+        if (code != null && code.length() > 50) {
+            throw ApiException.badRequest("Пометка шаблона - не больше 50 знаков");
+        }
         Map<String, Object> columns = Columns.of(body);
+        columns.remove("fault_type");
+        columns.remove("compare_previous");
+        columns.put("code", code);
         AdminTexts.normalize(columns);
         return columns;
+    }
+
+    /**
+     * Правила шаблона (check_list_template_norm): нет правил - записи нет.
+     */
+    private void saveRules(long template, CheckTemplateBody body) throws Exception {
+        DbRec old = db.loadRec("check_list_template_norm", Map.of("check_list_template", template));
+        if (body.faultType() == null && !body.comparePrevious()) {
+            if (old != null) {
+                db.deleteRec("check_list_template_norm", old.getLong("id"));
+            }
+            return;
+        }
+        Map<String, Object> rec = new HashMap<>();
+        rec.put("fault_type", body.faultType());
+        rec.put("compare_previous", body.comparePrevious());
+        if (old == null) {
+            rec.put("check_list_template", template);
+            db.insertRec("check_list_template_norm", rec);
+        } else {
+            rec.put("id", old.getLong("id"));
+            db.updateRec("check_list_template_norm", rec);
+        }
+    }
+
+    /**
+     * Шаблоны с правилами (check_list_template_norm).
+     */
+    List<CheckTemplateRow> withRules(List<CheckTemplateRow> templates) throws Exception {
+        if (templates.isEmpty()) {
+            return templates;
+        }
+        Map<Long, DbRec> rules = new HashMap<>();
+        for (DbRec r : db.loadList("check_list_template_norm",
+                Map.of("check_list_template", templates.stream().map(CheckTemplateRow::getId).toList()))) {
+            rules.put(r.getLong("check_list_template"), r);
+        }
+        for (CheckTemplateRow t : templates) {
+            DbRec r = rules.get(t.getId());
+            t.setFaultType(r == null ? null : r.getLong("fault_type"));
+            t.setComparePrevious(r != null && r.getBoolean("compare_previous"));
+        }
+        return templates;
     }
 
     /**
@@ -359,6 +423,7 @@ public class CheckAdminService {
             throw ApiException.badRequest("Неизвестный вид значения");
         }
         Long dict = kind != null && kind == CheckValueKind.DICT_VALUE ? body.checkDict() : null;
+        String unit = kind != null && kind == CheckValueKind.NUMBER ? AdminTexts.trim(body.unit()) : null;
         if (kind != null && kind == CheckValueKind.DICT_VALUE
             && (dict == null || db.loadRec("check_dict", dict) == null)) {
             throw ApiException.badRequest("Выберите шаблон ответов");
@@ -380,6 +445,7 @@ public class CheckAdminService {
         Map<String, Object> columns = Columns.of(body);
         AdminTexts.normalize(columns);
         columns.put("check_dict", dict);
+        columns.put("unit", unit);
         return columns;
     }
 
@@ -416,6 +482,7 @@ public class CheckAdminService {
         if (body.numMin() != null && body.numMax() != null && body.numMin().compareTo(body.numMax()) > 0) {
             throw ApiException.badRequest("Нижняя граница больше верхней");
         }
+        checkComputed(item, body);
         List<Long> values = body.checkDictValues() == null ? List.of() : body.checkDictValues();
         if (!values.isEmpty()) {
             Long dict = item.getLong("check_dict");
@@ -430,9 +497,45 @@ public class CheckAdminService {
         }
     }
 
+    /**
+     * Границы числа считаются по вагону (база расчёта задана) или заданы вручную; оба способа сразу не бывают.
+     *
+     * @throws ApiException 400 - расчёт у пункта не с числом, нет количества или способа сравнения, неверная база,
+     *                      вместе с расчётом заданы границы, без расчёта заданы его поля
+     */
+    private static void checkComputed(DbRec item, CheckNormBody body) {
+        BigDecimal extra = body.headTailExtra();
+        if (body.basis() == null) {
+            if (body.quantityPerBasis() != null || body.quantityKind() != null
+                || (extra != null && extra.signum() != 0)) {
+                throw ApiException.badRequest("Количество, способ сравнения и добавка - только при базе расчёта");
+            }
+            return;
+        }
+        if (item.get("value_kind") == null || item.getInt("value_kind") != CheckValueKind.NUMBER) {
+            throw ApiException.badRequest("Расчёт по вагону - только у пункта с числом");
+        }
+        if (body.basis() < EquipBasis.WAGON || body.basis() > EquipBasis.WINDOW) {
+            throw ApiException.badRequest("Выберите базу расчёта");
+        }
+        if (body.quantityKind() == null || (body.quantityKind() != EquipQuantityKind.EXACT
+                                            && body.quantityKind() != EquipQuantityKind.AT_LEAST)) {
+            throw ApiException.badRequest("Выберите способ сравнения");
+        }
+        if (body.quantityPerBasis() == null || body.quantityPerBasis().signum() < 0
+            || (extra != null && extra.signum() < 0)) {
+            throw ApiException.badRequest("Укажите количество на единицу базы, не меньше нуля");
+        }
+        if (body.numMin() != null || body.numMax() != null) {
+            throw ApiException.badRequest("При расчёте по вагону границы числа не задаются");
+        }
+    }
+
     private static Map<String, Object> normColumns(CheckNormBody body) {
         Map<String, Object> columns = Columns.of(body);
         columns.remove("check_dict_values");
+        columns.put("head_tail_extra", body.headTailExtra() == null ? BigDecimal.ZERO : body.headTailExtra());
+        columns.put("norm_text", AdminTexts.trim(body.normText()));
         return columns;
     }
 

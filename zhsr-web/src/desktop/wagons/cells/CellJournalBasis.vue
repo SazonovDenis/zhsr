@@ -1,11 +1,6 @@
 <template>
   <div>
-    <button
-      v-if="row.checkList || row.equipList"
-      type="button"
-      class="cell-journal-basis__link q-pa-none"
-      @click="openDocument"
-    >
+    <button v-if="row.checkList" type="button" class="cell-journal-basis__link q-pa-none" @click="openDocument">
       {{ basisText(row) }}
     </button>
     <button v-else-if="row.basisTrip" type="button" class="cell-journal-basis__link q-pa-none" @click="openTrip">
@@ -32,11 +27,10 @@ const props = defineProps<CellProps<JournalRow>>()
 
 const router = useRouter()
 
-/** Проверка или опись: список с выбранной карточкой. */
+/** Чек-лист или опись: список с выбранной карточкой. */
 function openDocument() {
   const r = props.row
   if (r.checkList) void router.push({ name: 'checks', query: { id: String(r.checkList) } })
-  else if (r.equipList) void router.push({ name: 'equip', query: { id: String(r.equipList) } })
 }
 
 function openTrip() {

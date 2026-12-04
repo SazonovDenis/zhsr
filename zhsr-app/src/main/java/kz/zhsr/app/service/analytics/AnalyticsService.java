@@ -6,6 +6,7 @@ import kz.kis.kiscore.utils.UtDb;
 import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.DbRecMapper;
 import kz.kis.kisdbtools.repository.Db;
+import kz.zhsr.app.constants.CheckTemplateCode;
 import kz.zhsr.app.constants.CrewDuty;
 import kz.zhsr.app.constants.RequestStatus;
 import kz.zhsr.app.constants.ServiceType;
@@ -114,7 +115,7 @@ public class AnalyticsService {
     public List<UncheckedWagonRow> uncheckedWagons(OffsetDateTime at) throws Exception {
         OffsetDateTime time = at == null ? OffsetDateTime.now() : at;
         List<UncheckedWagonRow> rows = DbRecMapper.toList(
-                db.loadSql(AnalyticsSql.lastChecks(), Map.of("fact", TrainWagonKind.FACT,
+                db.loadSql(AnalyticsSql.lastChecks(), Map.of("fact", TrainWagonKind.FACT, "equip", CheckTemplateCode.EQUIPMENT,
                         "at", time, "day", time.atZoneSameInstant(ZoneId.systemDefault()).toLocalDate())), UncheckedWagonRow.class);
         refResolver.resolve(rows);
         return rows;

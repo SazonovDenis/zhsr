@@ -2,7 +2,11 @@
   <DesktopFrame :back="back">
     <template #header>
       <h1 class="desktop-frame__title">
-        {{ editId !== null ? t('Изменение чек-листа') : t('Новая проверка') }}
+        {{
+          editId !== null
+            ? t(isEquip ? 'Изменение описи' : 'Изменение чек-листа')
+            : t(isEquip ? 'Новая опись' : 'Новая проверка')
+        }}
       </h1>
     </template>
 
@@ -13,16 +17,21 @@
       <div v-if="editId !== null" class="check-fill__fixed">
         <span>{{ fill.template.value ? textOf(fill.template.value) : '' }}</span>
         <span v-if="fill.wagon.value" class="zs-mono">{{ fill.wagon.value.number }}</span>
-        <span v-else-if="fill.editing.value?.checkedUsr"><UserName :user="fill.editing.value.checkedUsr" /></span>
+        <span v-else-if="fill.editing.value?.usr"><UserName :user="fill.editing.value.usr" /></span>
       </div>
       <div v-else class="check-fill__subject">
-        <FormField label="Чек-лист" class="check-fill__field">
-          <CbList v-model="templateChoice" single placeholder="Выберите чек-лист" :values="templateChoices" />
+        <FormField :label="isEquip ? 'Шаблон описи' : 'Чек-лист'" class="check-fill__field">
+          <CbList
+            v-model="templateChoice"
+            single
+            :placeholder="isEquip ? 'Выберите шаблон описи' : 'Выберите чек-лист'"
+            :values="templateChoices"
+          />
         </FormField>
 
         <template v-if="fill.checkObject.value === CheckObject.WAGON">
           <FormField label="Вагон" class="check-fill__wagon">
-            <RequestWagonField v-model="wagonId" @pick="onWagon" />
+            <RequestWagonField v-model="wagonId" :initial="initialWagon" @pick="onWagon" />
           </FormField>
         </template>
 
@@ -58,7 +67,62 @@
 
       <LoadSpinner v-if="busy.active.value" />
 
-      <div v-if="fill.form.value" class="check-fill__items q-mt-md">
+      <!-- количества (опись): позиция, норма, требуется, было, фактически -->
+      <div v-if="fill.form.value && fill.quantityMode.value" class="check-fill__items q-mt-md">
+        <div class="check-fill__qline check-fill__qhead q-py-xs">
+          <span>{{ t('Позиция') }}</span>
+          <span>{{ t('Норма') }}</span>
+          <span>{{ t('Требуется') }}</span>
+          <span>{{ t('Было') }}</span>
+          <span>{{ t('Фактически') }}</span>
+        </div>
+        <template v-for="{ item, depth } in fill.rows.value" :key="item.id">
+          <div
+            v-if="item.valueKind === null"
+            class="check-fill__section q-pt-md q-pb-xs"
+            :style="{ paddingLeft: `${depth * 1.2}rem` }"
+          >
+            {{ textOf(item) }}
+          </div>
+          <div v-else class="check-fill__item q-py-xs" :style="{ paddingLeft: `${depth * 1.2}rem` }">
+            <div class="check-fill__qline" :class="{ 'check-fill__qline--bad': fill.violation(item) }">
+              <span>
+                {{ textOf(item) }}<template v-if="item.unit">, {{ item.unit }}</template>
+                <span v-if="item.critical" class="check-fill__critical q-ml-sm">{{ t('критичный') }}</span>
+                <!-- описание и фото — у нарушения сразу, у остальных позиций — по ссылке -->
+                <SoftLink
+                  v-if="!detailsShown(item) && detailsAllowed(item)"
+                  :text="detailsLink(item)"
+                  class="q-ml-sm"
+                  @click="opened.add(item.id)"
+                />
+              </span>
+              <span class="zs-sub">{{ item.normText ?? '' }}</span>
+              <span>{{ numText(item.numMin) || '—' }}</span>
+              <span>{{ numText(item.numPrevious) || '—' }}</span>
+              <span :class="{ 'check-fill__decreased': fill.decreased(item) }">
+                <TextInput v-model="value(item).valueNumber" inputmode="decimal" width="6rem" />
+              </span>
+            </div>
+            <div v-if="detailsShown(item)" class="check-fill__details q-mt-sm">
+              <NoteInput
+                v-if="item.allowedComment"
+                v-model="value(item).comment"
+                :rows="2"
+                :placeholder="isEquip ? 'Примечание' : 'Описание нарушения'"
+              />
+              <PhotoPicker
+                v-if="item.allowedPhoto"
+                v-model="value(item).photos"
+                :stored="storedPhotos(item)"
+                @remove-stored="(id) => removeStored(item, id)"
+              />
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <div v-else-if="fill.form.value" class="check-fill__items q-mt-md">
         <template v-for="{ item, depth } in fill.rows.value" :key="item.id">
           <div
             v-if="item.valueKind === null"
@@ -96,12 +160,22 @@
                 />
                 <TextInput v-else v-model="value(item).valueString" />
               </div>
-              <SoftLink v-if="!detailsShown(item)" text="Описание и фото" @click="opened.add(item.id)" />
+              <SoftLink
+                v-if="!detailsShown(item) && detailsAllowed(item)"
+                :text="detailsLink(item)"
+                @click="opened.add(item.id)"
+              />
             </div>
             <!-- описание и фото — в одну строку: фото справа от описания, в ряд -->
             <div v-if="detailsShown(item)" class="check-fill__details q-mt-sm">
-              <NoteInput v-model="value(item).comment" :rows="2" placeholder="Описание нарушения" />
+              <NoteInput
+                v-if="item.allowedComment"
+                v-model="value(item).comment"
+                :rows="2"
+                placeholder="Описание нарушения"
+              />
               <PhotoPicker
+                v-if="item.allowedPhoto"
                 v-model="value(item).photos"
                 :stored="storedPhotos(item)"
                 @remove-stored="(id) => removeStored(item, id)"
@@ -120,7 +194,7 @@
           unelevated
           no-caps
           color="primary"
-          :label="t('Проверка окончена')"
+          :label="t(isEquip ? 'Опись окончена' : 'Проверка окончена')"
           :loading="fill.sending.value"
           @click="finish"
         />
@@ -136,7 +210,7 @@ import { useRoute, useRouter } from 'vue-router'
 import UserOption from '@/shared/components/UserOption.vue'
 import UserName from '@/shared/components/UserName.vue'
 import type { CheckFormItem } from '@/api/checks'
-import { checkPhotoUrl, CheckObject, CheckValueKind, fetchCheckList } from '@/api/checks'
+import { checkPhotoUrl, CheckObject, CheckTemplateCode, CheckValueKind, fetchCheckList } from '@/api/checks'
 import type { RequestPhoto } from '@/api/requests'
 import type { RequestWagon } from '@/api/wagons'
 import { t } from '@/boot/i18n'
@@ -171,8 +245,17 @@ import RequestWagonField from '../requests/RequestWagonField.vue'
  */
 
 const router = useRouter()
+const route = useRoute()
 const busy = provideBusy()
-const fill = useCheckFill(busy)
+/** пометка шаблонов (?code=): переход «Провести» из готовности вагона открывает только шаблоны с этой пометкой */
+const codeQuery = typeof route.query.code === 'string' ? route.query.code : null
+const fill = useCheckFill(busy, codeQuery)
+/** вагон из перехода «Провести» (?wagon=id&number=номер&wagonType=id); нет — null */
+const initialWagon = route.query.wagon
+  ? { id: Number(route.query.wagon), number: String(route.query.number), wagonType: Number(route.query.wagonType) }
+  : null
+/** шаблон — опись экипировки: заголовок и кнопки называют её описью */
+const isEquip = computed(() => (fill.template.value?.code ?? codeQuery) === CheckTemplateCode.EQUIPMENT)
 // пункты, у которых раскрыты описание и фото
 const opened = reactive(new Set<number>())
 // id выбранного вагона: очистка в поле вагона снимает вагон проверки
@@ -183,7 +266,6 @@ const wagonId = computed({
   },
 })
 
-const route = useRoute()
 /** исправляемый чек-лист (?edit); null — новый чек-лист */
 const editId = route.query.edit ? Number(route.query.edit) : null
 const back = () => void router.push({ name: 'checks', query: editId !== null ? { id: String(editId) } : {} })
@@ -206,8 +288,8 @@ const crewChoices = computed<ChoiceItem[]>(() =>
   })),
 )
 const usrChoice = computed({
-  get: () => fill.checkedUsr.value,
-  set: (v: ChoiceModel) => (fill.checkedUsr.value = typeof v === 'number' ? v : null),
+  get: () => fill.usr.value,
+  set: (v: ChoiceModel) => (fill.usr.value = typeof v === 'number' ? v : null),
 })
 
 function value(item: CheckFormItem): CheckFillValue {
@@ -226,8 +308,20 @@ function hint(item: CheckFormItem): string {
   return ''
 }
 
-/** Описание и фото показаны: пункт нарушен, уже заполнены или раскрыты. */
+/** У пункта можно написать комментарий или приложить фото. */
+function detailsAllowed(item: CheckFormItem): boolean {
+  return item.allowedComment || item.allowedPhoto
+}
+
+/** Ссылка на описание и фото: у описи — примечание. */
+function detailsLink(item: CheckFormItem): string {
+  if (item.allowedComment && item.allowedPhoto) return isEquip.value ? 'Примечание и фото' : 'Описание и фото'
+  return item.allowedPhoto ? 'Фото' : isEquip.value ? 'Примечание' : 'Описание'
+}
+
+/** Описание и фото показаны: пункт нарушен, уже заполнены или раскрыты; у пункта без того и другого — нет. */
 function detailsShown(item: CheckFormItem): boolean {
+  if (!detailsAllowed(item)) return false
   const v = value(item)
   return fill.violation(item) || opened.has(item.id) || v.comment !== '' || v.photos.length > 0 || v.stored.length > 0
 }
@@ -265,7 +359,10 @@ async function init() {
     return
   }
   await fill.loadTemplates()
-  if (editId === null) return
+  if (editId === null) {
+    if (initialWagon) fill.wagon.value = initialWagon
+    return
+  }
   try {
     fill.startEdit(await busy.run(fetchCheckList(editId)))
   } catch (e) {
@@ -366,6 +463,37 @@ void init()
   :deep(.note-input__field) {
     height: 4.5rem;
   }
+}
+
+// количества: позиция, норма, требуется, было, фактически
+.check-fill__qline {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 6rem 6rem 7rem;
+  gap: 0.8rem;
+  align-items: center;
+  color: $zs-text;
+  font-size: 0.9rem;
+
+  > :nth-child(3),
+  > :nth-child(4) {
+    text-align: right;
+  }
+
+  // нарушение — красным шрифтом названия позиции, без фона
+  &--bad > :first-child {
+    color: $zs-error-fg;
+  }
+}
+
+.check-fill__qhead {
+  border-bottom: 0.0625rem solid $zs-border-row;
+  color: $zs-text-muted;
+  font-size: 0.8rem;
+}
+
+.check-fill__decreased :deep(input) {
+  color: $zs-error-fg;
+  font-weight: 600;
 }
 
 .check-fill__footer {

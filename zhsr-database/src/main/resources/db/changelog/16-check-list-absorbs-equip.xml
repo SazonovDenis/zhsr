@@ -1,0 +1,272 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- Описи экипировки включены в чек-листы: опись - чек-лист по вагону, у которого пункты - числа с единицей измерения,
+         а норматив считается по модели вагона. Таблицы equip_list* удаляются, их данные переносятся в check_list*.
+
+         Что добавлено к чек-листу:
+         - check_list_template.code - строка для пометки шаблона (у перенесённых шаблонов описей -
+           'trip-check:equipment');
+         - check_list_template_norm - правила шаблона в целом: fault_type - неисправность одной заявки на весь чек-лист,
+           compare_previous - количество по умолчанию и сравнение берутся из прошлого чек-листа того же вагона по тому же
+           шаблону; не больше одной записи на шаблон, нет записи - правил нет;
+         - check_list_template_item.unit - единица измерения числового пункта;
+         - check_list_template_item.allowed_photo, allowed_comment - к значению пункта можно приложить фото и написать
+           комментарий;
+         - check_list_item_norm.basis, quantity_per_basis, quantity_kind, head_tail_extra, norm_text - границы числа,
+           которые считаются по модели вагона (вместо num_min и num_max);
+         - check_list.repair_request - заявка на весь чек-лист;
+         - check_list_value.num_min, num_max - границы, по которым проверено число. -->
+
+    <!-- ===== Новые колонки ===== -->
+
+    <changeSet id="16-check-list-absorbs-equip-columns" author="zhsr">
+        <addColumn tableName="check_list_template">
+            <column name="code" type="varchar(50)"/>
+            <column name="equip_id" type="bigint"/>
+        </addColumn>
+        <addColumn tableName="check_list_template_item">
+            <column name="unit" type="varchar(20)"/>
+            <column name="allowed_photo" type="boolean" defaultValueBoolean="true">
+                <constraints nullable="false"/>
+            </column>
+            <column name="allowed_comment" type="boolean" defaultValueBoolean="true">
+                <constraints nullable="false"/>
+            </column>
+            <column name="equip_id" type="bigint"/>
+        </addColumn>
+        <addColumn tableName="check_list_item_norm">
+            <column name="basis" type="integer"/>
+            <column name="quantity_per_basis" type="numeric(12,3)"/>
+            <column name="quantity_kind" type="integer"/>
+            <column name="head_tail_extra" type="numeric(12,3)" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="norm_text" type="varchar(200)"/>
+            <column name="equip_id" type="bigint"/>
+        </addColumn>
+        <addColumn tableName="check_list">
+            <column name="repair_request" type="bigint"/>
+            <column name="equip_id" type="bigint"/>
+        </addColumn>
+        <addColumn tableName="check_list_value">
+            <column name="num_min" type="numeric(12,3)"/>
+            <column name="num_max" type="numeric(12,3)"/>
+            <column name="equip_id" type="bigint"/>
+        </addColumn>
+    </changeSet>
+
+    <!-- правила шаблона в целом; fault_type - неисправность заявки, автоматически создаваемой на весь чек-лист при
+         нарушениях: пусто - заявки создаются по нарушениям пунктов (check_list_item_norm.fault_type);
+         compare_previous - значения по умолчанию и сравнение берутся из прошлого чек-листа того же вагона по тому же шаблону -->
+    <changeSet id="16-check-list-absorbs-equip-check_list_template_norm" author="zhsr">
+        <createTable tableName="check_list_template_norm">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="check_list_template" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="fault_type" type="bigint"/>
+            <column name="compare_previous" type="boolean" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <!-- ===== Перенос данных ===== -->
+
+    <!-- границы в значениях прежних чек-листов - границы их норматива -->
+    <changeSet id="16-check-list-absorbs-equip-value-bounds" author="zhsr">
+        <sql>
+            update check_list_value
+            set num_min = check_list_item_norm.num_min, num_max = check_list_item_norm.num_max
+            from check_list_item_norm
+            where check_list_item_norm.id = check_list_value.check_list_item_norm
+              and check_list_value.value_number is not null
+        </sql>
+    </changeSet>
+
+    <!-- шаблоны описей: объект проверки - вагон (1); правила - одна заявка на опись, количество сравнивается с прошлой описью -->
+    <changeSet id="16-check-list-absorbs-equip-data-template" author="zhsr">
+        <sql>
+            insert into check_list_template (text_ru, text_kk, text_en, check_object, sort_order, disabled, code, equip_id)
+            select text_ru, text_kk, text_en, 1, sort_order, disabled, 'trip-check:equipment', id
+            from equip_list_template
+        </sql>
+        <sql>
+            insert into check_list_template_norm (check_list_template, fault_type, compare_previous)
+            select check_list_template.id, equip_list_template.fault_type, true
+            from equip_list_template
+            join check_list_template on check_list_template.equip_id = equip_list_template.id
+        </sql>
+    </changeSet>
+
+    <!-- пункты: позиция - число (2) с единицей измерения, раздел - без вида значения -->
+    <changeSet id="16-check-list-absorbs-equip-data-item" author="zhsr">
+        <sql>
+            insert into check_list_template_item (check_list_template, text_ru, text_kk, text_en, value_kind, unit, sort_order, disabled, equip_id)
+            select check_list_template.id, equip_list_template_item.text_ru, equip_list_template_item.text_kk, equip_list_template_item.text_en,
+                   case when equip_list_template_item.unit is null then null else 2 end,
+                   equip_list_template_item.unit, equip_list_template_item.sort_order, equip_list_template_item.disabled, equip_list_template_item.id
+            from equip_list_template_item
+            join check_list_template on check_list_template.equip_id = equip_list_template_item.equip_list_template
+        </sql>
+        <sql>
+            update check_list_template_item
+            set parent_item = parent.id
+            from equip_list_template_item
+            join check_list_template_item parent on parent.equip_id = equip_list_template_item.parent_item
+            where check_list_template_item.equip_id = equip_list_template_item.id
+        </sql>
+    </changeSet>
+
+    <changeSet id="16-check-list-absorbs-equip-data-norm" author="zhsr">
+        <sql>
+            insert into check_list_item_norm (check_list_template_item, wagon_type, required, critical, dbeg, dend,
+                                              basis, quantity_per_basis, quantity_kind, head_tail_extra, norm_text, equip_id)
+            select check_list_template_item.id, equip_list_item_norm.wagon_type, false, equip_list_item_norm.critical,
+                   equip_list_item_norm.dbeg, equip_list_item_norm.dend,
+                   equip_list_item_norm.basis, equip_list_item_norm.quantity_per_basis, equip_list_item_norm.quantity_kind,
+                   equip_list_item_norm.head_tail_extra, equip_list_item_norm.norm_text, equip_list_item_norm.id
+            from equip_list_item_norm
+            join check_list_template_item on check_list_template_item.equip_id = equip_list_item_norm.equip_list_template_item
+        </sql>
+    </changeSet>
+
+    <changeSet id="16-check-list-absorbs-equip-data-list" author="zhsr">
+        <sql>
+            insert into check_list (check_list_template, wagon, trip, created_by_usr, created_dt, completed_dt, repair_request, equip_id)
+            select check_list_template.id, equip_list.wagon, equip_list.trip, equip_list.created_by_usr,
+                   equip_list.created_dt, equip_list.completed_dt, equip_list.repair_request, equip_list.id
+            from equip_list
+            join check_list_template on check_list_template.equip_id = equip_list.equip_list_template
+        </sql>
+    </changeSet>
+
+    <!-- значение: фактическое количество - число; границы - требуемое количество: "ровно" (1) - обе границы, "не менее" (2) - нижняя -->
+    <changeSet id="16-check-list-absorbs-equip-data-value" author="zhsr">
+        <sql>
+            insert into check_list_value (check_list, check_list_template_item, value_number, num_min, num_max, comment,
+                                          check_list_item_norm, violation, equip_id)
+            select check_list.id, check_list_template_item.id, equip_list_value.quantity_actual,
+                   equip_list_value.quantity_required,
+                   case when check_list_item_norm.quantity_kind = 1 then equip_list_value.quantity_required end,
+                   equip_list_value.comment, check_list_item_norm.id, equip_list_value.violation, equip_list_value.id
+            from equip_list_value
+            join check_list on check_list.equip_id = equip_list_value.equip_list
+            join check_list_template_item on check_list_template_item.equip_id = equip_list_value.equip_list_template_item
+            left join check_list_item_norm on check_list_item_norm.equip_id = equip_list_value.equip_list_item_norm
+        </sql>
+    </changeSet>
+
+    <changeSet id="16-check-list-absorbs-equip-data-photo" author="zhsr">
+        <sql>
+            insert into check_list_value_photo (check_list_value, storage_key, size_bytes, created_by_usr, created_dt, received_dt)
+            select check_list_value.id, equip_list_value_photo.storage_key, equip_list_value_photo.size_bytes,
+                   equip_list_value_photo.created_by_usr, equip_list_value_photo.created_dt, equip_list_value_photo.received_dt
+            from equip_list_value_photo
+            join check_list_value on check_list_value.equip_id = equip_list_value_photo.equip_list_value
+        </sql>
+    </changeSet>
+
+    <!-- ===== Удаление описей ===== -->
+
+    <changeSet id="16-check-list-absorbs-equip-drop" author="zhsr">
+        <dropTable tableName="equip_list_value_photo"/>
+        <dropTable tableName="equip_list_value"/>
+        <dropTable tableName="equip_list"/>
+        <dropTable tableName="equip_list_item_norm"/>
+        <dropTable tableName="equip_list_template_item"/>
+        <dropTable tableName="equip_list_template"/>
+        <dropColumn tableName="check_list_template" columnName="equip_id"/>
+        <dropColumn tableName="check_list_template_item" columnName="equip_id"/>
+        <dropColumn tableName="check_list_item_norm" columnName="equip_id"/>
+        <dropColumn tableName="check_list" columnName="equip_id"/>
+        <dropColumn tableName="check_list_value" columnName="equip_id"/>
+    </changeSet>
+
+    <!-- ===== Связи, проверки, индексы ===== -->
+
+    <changeSet id="16-check-list-absorbs-equip-fk_check_list_template_norm_check_list_template" author="zhsr">
+        <addForeignKeyConstraint baseTableName="check_list_template_norm" baseColumnNames="check_list_template" constraintName="fk_check_list_template_norm_check_list_template"
+                                 referencedTableName="check_list_template" referencedColumnNames="id"/>
+    </changeSet>
+    <changeSet id="16-check-list-absorbs-equip-fk_check_list_template_norm_fault_type" author="zhsr">
+        <addForeignKeyConstraint baseTableName="check_list_template_norm" baseColumnNames="fault_type" constraintName="fk_check_list_template_norm_fault_type"
+                                 referencedTableName="fault_type" referencedColumnNames="id"/>
+    </changeSet>
+    <!-- правила шаблона - одна запись на шаблон -->
+    <changeSet id="16-check-list-absorbs-equip-uq_check_list_template_norm_check_list_template" author="zhsr">
+        <addUniqueConstraint tableName="check_list_template_norm" columnNames="check_list_template" constraintName="uq_check_list_template_norm_check_list_template"/>
+    </changeSet>
+    <changeSet id="16-check-list-absorbs-equip-fk_check_list_repair_request" author="zhsr">
+        <addForeignKeyConstraint baseTableName="check_list" baseColumnNames="repair_request" constraintName="fk_check_list_repair_request"
+                                 referencedTableName="repair_request" referencedColumnNames="id"/>
+    </changeSet>
+    <changeSet id="16-check-list-absorbs-equip-ix_check_list_template_code" author="zhsr">
+        <createIndex tableName="check_list_template" indexName="ix_check_list_template_code">
+            <column name="code"/>
+        </createIndex>
+    </changeSet>
+    <!-- прошлый чек-лист вагона по шаблону -->
+    <changeSet id="16-check-list-absorbs-equip-ix_check_list_wagon_template_completed" author="zhsr">
+        <createIndex tableName="check_list" indexName="ix_check_list_wagon_template_completed">
+            <column name="wagon"/>
+            <column name="check_list_template"/>
+            <column name="completed_dt"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- единица измерения - только у числового пункта (2) -->
+    <changeSet id="16-check-list-absorbs-equip-ck_check_list_template_item_unit" author="zhsr">
+        <sql>alter table check_list_template_item add constraint ck_check_list_template_item_unit check (unit is null or value_kind = 2)</sql>
+    </changeSet>
+
+    <!-- границы числа задаются вручную (num_min, num_max) или считаются по вагону (basis, quantity_per_basis, quantity_kind,
+         head_tail_extra): оба способа сразу не бывают; константы EquipBasis: 1 - вагон, 2 - место, 3 - купе, 4 - окно;
+         EquipQuantityKind: 1 - ровно (обе границы равны требуемому), 2 - не менее (только нижняя) -->
+    <changeSet id="16-check-list-absorbs-equip-ck_check_list_item_norm_basis" author="zhsr">
+        <sql>alter table check_list_item_norm add constraint ck_check_list_item_norm_basis check (basis is null or basis in (1, 2, 3, 4))</sql>
+    </changeSet>
+    <changeSet id="16-check-list-absorbs-equip-ck_check_list_item_norm_quantity_kind" author="zhsr">
+        <sql>alter table check_list_item_norm add constraint ck_check_list_item_norm_quantity_kind check (quantity_kind is null or quantity_kind in (1, 2))</sql>
+    </changeSet>
+    <changeSet id="16-check-list-absorbs-equip-ck_check_list_item_norm_computed" author="zhsr">
+        <sql>
+            alter table check_list_item_norm add constraint ck_check_list_item_norm_computed check (
+                (basis is null) = (quantity_per_basis is null) and (basis is null) = (quantity_kind is null)
+                and (basis is not null or head_tail_extra = 0)
+                and (basis is null or (num_min is null and num_max is null))
+                and (quantity_per_basis is null or quantity_per_basis &gt;= 0) and head_tail_extra &gt;= 0)
+        </sql>
+    </changeSet>
+
+    <!-- границы значения заданы только при нормативе -->
+    <changeSet id="16-check-list-absorbs-equip-ck_check_list_value_bounds" author="zhsr">
+        <sql>
+            alter table check_list_value add constraint ck_check_list_value_bounds check (
+                (num_min is null or num_max is null or num_min &lt;= num_max)
+                and ((num_min is null and num_max is null) or check_list_item_norm is not null))
+        </sql>
+    </changeSet>
+
+    <!-- проверяемый сотрудник: check_list.checked_usr переименован в usr -->
+    <changeSet id="16-check-list-absorbs-equip-rename-checked_usr" author="zhsr">
+        <renameColumn tableName="check_list" oldColumnName="checked_usr" newColumnName="usr" columnDataType="bigint"/>
+        <sql>alter table check_list rename constraint fk_check_list_checked_usr to fk_check_list_usr</sql>
+        <sql>alter index ix_check_list_checked_usr rename to ix_check_list_usr</sql>
+    </changeSet>
+
+    <!-- вариант ответа в значении: check_list_value.check_dict_value переименован в value_check_dict_value (рядом с value_string и value_number) -->
+    <changeSet id="16-check-list-absorbs-equip-rename-value_check_dict_value" author="zhsr">
+        <renameColumn tableName="check_list_value" oldColumnName="check_dict_value" newColumnName="value_check_dict_value" columnDataType="bigint"/>
+        <sql>alter table check_list_value rename constraint fk_check_list_value_check_dict_value to fk_check_list_value_value_check_dict_value</sql>
+    </changeSet>
+
+</databaseChangeLog>

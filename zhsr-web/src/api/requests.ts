@@ -1,6 +1,5 @@
 import type { TableSort } from '@/shared/components/table/types'
 import type { CheckTemplateRef } from './checks'
-import type { EquipTemplateRef } from './equip'
 import { http } from './http'
 import type { TripRef } from './wagons'
 
@@ -123,12 +122,9 @@ export interface RequestDetail extends RepairRequest {
   executors: RequestExecutorRecord[]
   notes: RequestNote[]
   photos: StoredPhoto[]
-  /** чек-лист, по нарушению в котором создана заявка; null — заявка не из чек-листа */
+  /** чек-лист или опись, по нарушению или недостаче в которых создана заявка; null — заявка не из чек-листа */
   checkList: number | null
   checkListTemplate: CheckTemplateRef | null
-  /** опись, по недостаче в которой создана заявка; null — заявка не из описи */
-  equipList: number | null
-  equipListTemplate: EquipTemplateRef | null
 }
 
 /**

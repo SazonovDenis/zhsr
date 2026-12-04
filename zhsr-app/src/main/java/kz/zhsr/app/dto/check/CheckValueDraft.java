@@ -13,7 +13,7 @@ public record CheckValueDraft(
         long checkListTemplateItem,
         String valueString,
         BigDecimal valueNumber,
-        Long checkDictValue,
+        Long valueCheckDictValue,
         String comment,
         List<Long> photos
 ) {

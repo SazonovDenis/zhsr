@@ -36,6 +36,28 @@
           ✕
         </button>
       </span>
+      <span v-if="filter.trip" class="list-wagon q-py-xs q-pl-sm q-pr-xs">
+        {{ t('Проверки рейса') }}
+        <button
+          type="button"
+          class="list-wagon__clear q-pa-none"
+          :title="t('Снять фильтр')"
+          @click="filter.trip = null"
+        >
+          ✕
+        </button>
+      </span>
+      <span v-if="filter.code" class="list-wagon q-py-xs q-pl-sm q-pr-xs">
+        {{ t(CODE_FILTER_LABELS[filter.code] ?? 'Только этот вид') }}
+        <button
+          type="button"
+          class="list-wagon__clear q-pa-none"
+          :title="t('Снять фильтр')"
+          @click="filter.code = null"
+        >
+          ✕
+        </button>
+      </span>
       <span v-if="filter.wagons?.length" class="list-wagon q-py-xs q-pl-sm q-pr-xs">
         {{ t('Группа: вагонов {n}', { n: filter.wagons?.length }) }}
         <button
@@ -87,6 +109,7 @@ import type { CheckListFilter, CheckListRow, CheckTemplate } from '@/api/checks'
 import { fetchCheckLists, fetchCheckTemplates } from '@/api/checks'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
+import { CODE_FILTER_LABELS } from '@/shared/checks/labels'
 import { anyCheckReason } from '@/shared/checks/rights'
 import { textOf } from '@/shared/checks/texts'
 import CbList from '@/shared/components/choice/CbList.vue'
@@ -110,7 +133,7 @@ import { checksColumns } from './checksColumns'
 import { useKeptSelection } from '../frame/keptSelection'
 
 /**
- * Список проверок по чек-листу (Ф-ЧЕК-04): поиск по номеру вагона, чек-лист, период начала (по умолчанию — месяц).
+ * Список чек-листов и описей (Ф-ЧЕК-04): поиск по номеру вагона, шаблон, период начала (по умолчанию — месяц).
  * Пользователь видит свои проверки; администратор, руководитель, инструктор, мастер депо и приёмщик — все. Справа —
  * карточка проверки. «Новая проверка» — проведение проверки (Ф-ЧЕК-03).
  */
@@ -124,6 +147,7 @@ const busy = provideBusy()
 const filter = reactive<CheckListFilter>({
   template: null,
   wagon: null,
+  trip: null,
   wagons: [],
   query: '',
   ...wagonRequestsPeriod(),
@@ -177,8 +201,10 @@ applyRouteQuery()
 
 /** Переход из диаграммы: номер вагона в поиске (?query=номер) или группа вагонов (?wagons=id,id), период (&from=дата&to=дата). */
 function applySearchQuery() {
-  const { query, from, to, wagons } = route.query
+  const { query, from, to, wagons, code } = route.query
   if (typeof from !== 'string' || typeof to !== 'string') return
+  // пометка шаблонов (?code=): диаграмма «Опись экипировки» открывает только описи
+  filter.code = typeof code === 'string' ? code : null
   if (typeof wagons === 'string') {
     // переход из диаграммы по группе вагонов: ?wagons=id,id&from=дата&to=дата
     Object.assign(filter, { query: '', wagons: wagons.split(',').map(Number), from, to })
@@ -188,6 +214,23 @@ function applySearchQuery() {
   void router.replace({ name: 'checks' })
 }
 applySearchQuery()
+
+/** Переход из панели рейса: проверки вида по рейсу (?trip=id&code=пометка), без периода. */
+function applyTripQuery() {
+  const { trip, code } = route.query
+  if (typeof trip !== 'string') return
+  Object.assign(filter, {
+    trip: Number(trip),
+    code: typeof code === 'string' ? code : null,
+    query: '',
+    wagons: [],
+    from: null,
+    to: null,
+  })
+  void router.replace({ name: 'checks' })
+}
+applyTripQuery()
+watch(() => route.query.trip, applyTripQuery)
 watch(() => route.query.query, applySearchQuery)
 watch(() => route.query.wagons, applySearchQuery)
 watch(() => route.query.wagon, applyRouteQuery)

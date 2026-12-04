@@ -7,7 +7,10 @@ import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
 import kz.zhsr.app.constants.CheckObject;
+import kz.zhsr.app.constants.CheckTemplateCode;
 import kz.zhsr.app.constants.CheckValueKind;
+import kz.zhsr.app.constants.EquipBasis;
+import kz.zhsr.app.constants.EquipQuantityKind;
 import kz.zhsr.app.constants.LocationType;
 import kz.zhsr.app.constants.RoleType;
 import kz.zhsr.app.dto.check.CheckDictValueRow;
@@ -18,6 +21,7 @@ import kz.zhsr.app.dto.check.CheckListDetail;
 import kz.zhsr.app.dto.check.CheckListDraft;
 import kz.zhsr.app.dto.check.CheckListFilter;
 import kz.zhsr.app.dto.check.CheckListRow;
+import kz.zhsr.app.dto.check.CheckListShortage;
 import kz.zhsr.app.dto.check.CheckListValueRow;
 import kz.zhsr.app.dto.check.CheckNormRow;
 import kz.zhsr.app.dto.check.CheckTemplateRow;
@@ -47,14 +51,20 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Проверки по чек-листу: чек-лист для заполнения, проведение проверки (Ф-ЧЕК-03), список и карточка (Ф-ЧЕК-04).
+ * Чек-листы и описи: чек-лист для заполнения, проведение проверки (Ф-ЧЕК-03), список и карточка (Ф-ЧЕК-04).
  * <p>
  * Чек-лист приходит на сервер завершённым; автор исправляет чек-лист в течение {@link #EDIT_PERIOD} после последнего
- * сохранения. Для пункта Система подбирает текущий (незакрытый) норматив: для
- * вагона - норматив типа вагона, иначе общий (тип вагона пуст); для сотрудника и рейса - общий. Пункт показывается,
- * если у пункта нет нормативов или для объекта проверки нашёлся норматив; раздел - если в нём есть показанные пункты.
- * У значения сохраняются норматив и признак нарушения. Заявки по нарушениям (Ф-ЗАЯ-10) создаются только при проверке
- * вагона; фото пункта становятся фото заявки ссылкой на тот же файл.
+ * сохранения. Для пункта Система подбирает текущий (незакрытый) норматив: для вагона - норматив типа вагона, иначе
+ * общий (тип вагона пуст); для сотрудника и рейса - общий. Пункт показывается, если у пункта нет нормативов или для
+ * объекта проверки нашёлся норматив; раздел - если в нём есть показанные пункты. Границы числа норматив задаёт сам или
+ * считает по вагону: количество на единицу базы × база; число мест, купе и окон - у модели вагона (добавка для головного
+ * и хвостового вагона не учитывается - техдолг). У значения сохраняются норматив, границы и признак нарушения.
+ * Пункт с единицей измерения - количество: его указывают всегда, не меньше нуля. Если у шаблона включено сравнение с
+ * прошлым чек-листом, форма показывает число из прошлого чек-листа вагона по этому шаблону.
+ * <p>
+ * Заявки (Ф-ЗАЯ-10) создаются только при проверке вагона: по каждому нарушению пункта (неисправность норматива) или,
+ * если у шаблона задана неисправность, одна на весь чек-лист - по числам ниже нижней границы и прочим нарушениям. Фото
+ * пункта становятся фото заявки ссылкой на тот же файл.
  */
 @Service
 public class CheckService {
@@ -94,22 +104,24 @@ public class CheckService {
      */
     public List<CheckTemplateRow> templates() throws Exception {
         currentUserService.get();
-        return CheckAdminService.sortedTemplates(
-                db.loadList("check_list_template", Map.of("disabled", false), CheckTemplateRow.class));
+        return checkAdminService.withRules(CheckAdminService.sortedTemplates(
+                db.loadList("check_list_template", Map.of("disabled", false), CheckTemplateRow.class)));
     }
 
     /**
      * Чек-лист для заполнения: пункты и нормативы для объекта проверки.
      *
-     * @param wagon вагон - при проверке вагона
+     * @param wagon   вагон - при проверке вагона
+     * @param exclude исправляемый чек-лист: прошлый чек-лист вагона - до него; null - новый чек-лист
      */
-    public CheckForm form(long template, Long wagon) throws Exception {
+    public CheckForm form(long template, Long wagon, Long exclude) throws Exception {
         CurrentUser user = currentUserService.get();
         CheckTemplateRow tpl = template(template);
-        CheckRights.checkCheck(user, tpl.getCheckObject());
+        CheckRights.checkCheck(user, tpl.getCode(), tpl.getCheckObject());
+        DbRec wagonRec = wagonRec(tpl, wagon);
         CheckForm res = new CheckForm();
         res.setTemplate(tpl);
-        res.setItems(formItems(template, wagonType(tpl, wagon)));
+        res.setItems(formItems(tpl, wagonRec, exclude == null ? 0 : exclude));
         res.setDictValues(dictValues(res.getItems(), false));
         return res;
     }
@@ -123,6 +135,34 @@ public class CheckService {
         List<CheckListRow> res = db.loadSql(q.sql(), q.params(), CheckListRow.class);
         refResolver.resolve(res);
         return res;
+    }
+
+    /**
+     * Последние описи экипировки вагонов по шаблонам с числом чисел ниже нижней границы - готовность вагонов к рейсу.
+     * Вагона без описей в ответе нет.
+     *
+     * @param at чек-листы, завершённые не позже этого момента; null - все
+     */
+    public List<CheckListShortage> shortages(List<Long> wagons, OffsetDateTime at) throws Exception {
+        currentUserService.get();
+        Map<String, Object> params = new HashMap<>();
+        params.put("wagons", wagons);
+        params.put("at", at);
+        params.put("code", CheckTemplateCode.EQUIPMENT);
+        List<CheckListShortage> res = db.loadSql(CheckSql.shortages(), params, CheckListShortage.class);
+        refResolver.resolve(res);
+        return res;
+    }
+
+    /**
+     * Последний чек-лист вагона с шаблонами с пометкой code - например, список имущества вагона в карточке вагона.
+     *
+     * @return null - таких чек-листов у вагона нет
+     */
+    public CheckListDetail lastOfWagon(long wagon, String code) throws Exception {
+        currentUserService.get();
+        DbRec last = db.loadSqlRec(CheckSql.lastOfWagon(), Map.of("wagon", wagon, "code", code));
+        return last == null ? null : detail(last.getLong("id"));
     }
 
     /**
@@ -175,18 +215,18 @@ public class CheckService {
     // --- проведение проверки
 
     /**
-     * Сохранить завершённый чек-лист (Ф-ЧЕК-03): проверить значения по нормативам, сохранить фото, создать заявки по
-     * нарушениям.
+     * Сохранить завершённый чек-лист (Ф-ЧЕК-03): проверить значения по нормативам, сохранить фото, создать заявки.
      *
      * @param files части запроса; фото пункта - части {@link #PHOTO_PART}id пункта шаблона
      * @throws ApiException 400 - объект проверки не выбран, пункт не из чек-листа, значение не того вида, обязательный
-     *                      пункт пуст, файл не изображение; 403 - сотрудник не проводит такую проверку
+     *                      пункт или количество пусто, фото или комментарий там, где их нельзя, файл не изображение;
+     *                      403 - сотрудник не проводит такую проверку
      */
     @Transactional
     public CheckListDetail create(CheckListDraft draft, MultiValueMap<String, MultipartFile> files) throws Exception {
         CurrentUser user = currentUserService.get();
         CheckTemplateRow tpl = template(draft.checkListTemplate());
-        CheckRights.checkCheck(user, tpl.getCheckObject());
+        CheckRights.checkCheck(user, tpl.getCode(), tpl.getCheckObject());
         OffsetDateTime now = OffsetDateTime.now();
         OffsetDateTime started = draft.createdDt() == null || draft.createdDt().isAfter(now) ? now : draft.createdDt();
 
@@ -195,47 +235,24 @@ public class CheckService {
         list.put("created_by_usr", user.id());
         list.put("created_dt", started);
         list.put("completed_dt", now);
-        Long wagonType = subject(tpl, draft, list);
-
-        Map<Long, CheckFormItem> items = new LinkedHashMap<>();
-        for (CheckFormItem item : formItems(tpl.getId(), wagonType)) {
-            if (item.getValueKind() != null) {
-                items.put(item.getId(), item);
-            }
-        }
-        Map<Long, CheckValueDraft> values = new HashMap<>();
-        for (CheckValueDraft v : draft.values() == null ? List.<CheckValueDraft>of() : draft.values()) {
-            if (!items.containsKey(v.checkListTemplateItem()) || values.put(v.checkListTemplateItem(), v) != null) {
-                throw ApiException.badRequest("Пункт не из этого чек-листа или указан дважды");
-            }
-        }
-        Map<Long, List<MultipartFile>> photos = photos(files, items.keySet());
-        Map<Long, Set<Long>> dictOf = dictMembership(items.values());
-
+        DbRec wagon = subject(tpl, draft, list);
         long checkList = db.insertRec("check_list", list);
-        for (CheckFormItem item : items.values()) {
-            CheckValueDraft v = values.get(item.getId());
-            Map<String, Object> rec = valueColumns(item, v, dictOf);
-            rec.put("check_list", checkList);
-            long valueId = db.insertRec("check_list_value", rec);
-            List<RequestService.StoredPhoto> stored = savePhotos(checkList, valueId,
-                    photos.getOrDefault(item.getId(), List.of()), user.id(), started, now);
-            if (Boolean.TRUE.equals(rec.get("violation")) && item.getFaultType() != null
-                && tpl.getCheckObject() == CheckObject.WAGON) {
-                long request = requestService.createSystem((Long) list.get("wagon"), (Long) list.get("trip"),
-                        item.getFaultType(), requestText(tpl, item, v), user.id(), now, stored);
-                db.updateRec("check_list_value", Map.of("id", valueId, "repair_request", request));
-            }
+
+        Saved saved = saveValues(checkList, tpl, wagon, 0, draft, files, user.id(), user.id(), started, now);
+        if (tpl.getFaultType() != null && wagon != null && !saved.lines().isEmpty()) {
+            long request = requestService.createSystem(wagon.getLong("id"), (Long) list.get("trip"), tpl.getFaultType(),
+                    documentText(tpl, saved.lines()), user.id(), now, saved.photos());
+            db.updateRec("check_list", Map.of("id", checkList, "repair_request", request));
         }
         return detail(checkList);
     }
 
     /**
      * Исправить чек-лист (Ф-ЧЕК-03): автор и администратор в течение {@link #EDIT_PERIOD} после последнего сохранения.
-     * Значения, описания и фото заменяются; нарушения пересчитываются. Заявка по пункту: есть и нарушение осталось -
-     * описание и фото заявки обновляются; нарушения больше нет - заявка отменяется от имени автора чек-листа; заявки не
-     * было, а нарушение появилось - заявка создаётся (только при проверке вагона). Шаблон и объект проверки - из
-     * сохранённого чек-листа.
+     * Значения, описания и фото заменяются; нарушения пересчитываются. Заявка по пункту (или на весь чек-лист): есть и
+     * нарушение осталось - описание и фото заявки обновляются; нарушения больше нет - заявка отменяется от имени автора
+     * чек-листа; заявки не было, а нарушение появилось - заявка создаётся (только при проверке вагона). Шаблон и объект
+     * проверки - из сохранённого чек-листа.
      *
      * @throws ApiException 404 - чек-листа нет; 403 - исправляет не автор или срок вышел; 400 - как при сохранении
      */
@@ -255,14 +272,56 @@ public class CheckService {
         if (own.getDateTimeTZ("completed_dt").plus(EDIT_PERIOD).isBefore(now)) {
             throw ApiException.forbidden("Исправить чек-лист можно в течение 10 минут после сохранения");
         }
-        CheckTemplateRow tpl = db.loadRec("check_list_template", own.getLong("check_list_template"),
-                CheckTemplateRow.class);
-        Long wagon = own.getLong("wagon");
-        Long wagonType = wagon == null ? null : db.loadRec("wagon", wagon, true).getLong("wagon_type");
+        CheckTemplateRow tpl = checkAdminService.withRules(List.of(db.loadRec("check_list_template",
+                own.getLong("check_list_template"), CheckTemplateRow.class))).get(0);
+        Long wagonId = own.getLong("wagon");
+        DbRec wagon = wagonId == null ? null : db.loadRec("wagon", wagonId, true);
         db.updateRec("check_list", Map.of("id", id, "completed_dt", now));
 
+        Saved saved = saveValues(id, tpl, wagon, id, draft, files, user.id(), author, now, now);
+        Long request = own.getLong("repair_request");
+        if (request != null) {
+            if (!saved.lines().isEmpty()) {
+                requestService.updateSystem(request, documentText(tpl, saved.lines()), saved.photos(), author);
+            } else if (requestService.cancelSystem(request, "Нарушение по чек-листу исправили", author)) {
+                Map<String, Object> clear = new HashMap<>();
+                clear.put("id", id);
+                clear.put("repair_request", null);
+                db.updateRec("check_list", clear);
+            }
+        } else if (tpl.getFaultType() != null && wagon != null && !saved.lines().isEmpty()) {
+            long created = requestService.createSystem(wagonId, own.getLong("trip"), tpl.getFaultType(),
+                    documentText(tpl, saved.lines()), author, now, saved.photos());
+            db.updateRec("check_list", Map.of("id", id, "repair_request", created));
+        }
+        return detail(id);
+    }
+
+    // --- внутреннее
+
+    /**
+     * Нарушения для заявки на весь чек-лист: строки описания и фото пунктов с нарушением.
+     */
+    private record Saved(List<String> lines, List<RequestService.StoredPhoto> photos) {
+    }
+
+    /**
+     * Сохранить значения чек-листа: новые вставить, сохранённые (исправление) заменить; фото; заявки по нарушениям
+     * пунктов, если у шаблона нет неисправности на весь чек-лист.
+     *
+     * @param wagon   вагон проверки; null - проверяют не вагон
+     * @param exclude исправляемый чек-лист (для прошлого чек-листа); 0 - новый
+     * @param author  автор чек-листа - автор заявок
+     * @param photoAt время создания новых фото
+     * @return нарушения для заявки на весь чек-лист
+     * @throws ApiException 400 - пункт не из чек-листа или указан дважды, значение не того вида, пункт или количество
+     *                      пусто, фото или комментарий там, где их нельзя
+     */
+    private Saved saveValues(long checkList, CheckTemplateRow tpl, DbRec wagon, long exclude, CheckListDraft draft,
+                             MultiValueMap<String, MultipartFile> files, long usr, long author,
+                             OffsetDateTime photoAt, OffsetDateTime now) throws Exception {
         Map<Long, CheckFormItem> items = new LinkedHashMap<>();
-        for (CheckFormItem item : formItems(tpl.getId(), wagonType)) {
+        for (CheckFormItem item : formItems(tpl, wagon, exclude)) {
             if (item.getValueKind() != null) {
                 items.put(item.getId(), item);
             }
@@ -273,20 +332,23 @@ public class CheckService {
                 throw ApiException.badRequest("Пункт не из этого чек-листа или указан дважды");
             }
         }
-        Map<Long, List<MultipartFile>> photos = photos(files, items.keySet());
+        Map<Long, List<MultipartFile>> photos = photos(files, items);
         Map<Long, Set<Long>> dictOf = dictMembership(items.values());
         Map<Long, DbRec> saved = new HashMap<>();
-        for (DbRec v : db.loadList("check_list_value", Map.of("check_list", id))) {
+        for (DbRec v : db.loadList("check_list_value", Map.of("check_list", checkList))) {
             saved.put(v.getLong("check_list_template_item"), v);
         }
+        boolean requestPerItem = tpl.getFaultType() == null && tpl.getCheckObject() == CheckObject.WAGON;
 
+        List<String> lines = new ArrayList<>();
+        List<RequestService.StoredPhoto> linePhotos = new ArrayList<>();
         for (CheckFormItem item : items.values()) {
             CheckValueDraft v = values.get(item.getId());
             Map<String, Object> rec = valueColumns(item, v, dictOf);
             DbRec old = saved.get(item.getId());
             long valueId;
             if (old == null) {
-                rec.put("check_list", id);
+                rec.put("check_list", checkList);
                 valueId = db.insertRec("check_list_value", rec);
             } else {
                 valueId = old.getLong("id");
@@ -294,8 +356,16 @@ public class CheckService {
                 db.updateRec("check_list_value", rec);
             }
             List<RequestService.StoredPhoto> stored = keepPhotos(valueId, v == null ? null : v.photos());
-            stored.addAll(savePhotos(id, valueId, photos.getOrDefault(item.getId(), List.of()), user.id(), now, now));
+            stored.addAll(savePhotos(checkList, valueId, photos.getOrDefault(item.getId(), List.of()), usr, photoAt,
+                    now));
             boolean violation = Boolean.TRUE.equals(rec.get("violation"));
+            if (violation && isShortage(item, rec)) {
+                lines.add(shortageLine(item, rec));
+                linePhotos.addAll(stored);
+            }
+            if (!requestPerItem) {
+                continue;
+            }
             Long request = old == null ? null : old.getLong("repair_request");
             if (request != null) {
                 if (violation) {
@@ -306,16 +376,57 @@ public class CheckService {
                     clear.put("repair_request", null);
                     db.updateRec("check_list_value", clear);
                 }
-            } else if (violation && item.getFaultType() != null && tpl.getCheckObject() == CheckObject.WAGON) {
-                long created = requestService.createSystem(wagon, own.getLong("trip"), item.getFaultType(),
+            } else if (violation && item.getFaultType() != null) {
+                long created = requestService.createSystem(wagon.getLong("id"), tripOf(checkList), item.getFaultType(),
                         requestText(tpl, item, v), author, now, stored);
                 db.updateRec("check_list_value", Map.of("id", valueId, "repair_request", created));
             }
         }
-        return detail(id);
+        return new Saved(lines, linePhotos);
     }
 
-    // --- внутреннее
+    /**
+     * Нарушение попадает в заявку на весь чек-лист: число ниже нижней границы (недостача) или нарушение значения не
+     * числом. Лишнее количество при способе «ровно» в заявку не попадает.
+     */
+    private static boolean isShortage(CheckFormItem item, Map<String, Object> rec) {
+        BigDecimal number = (BigDecimal) rec.get("value_number");
+        return number == null ? item.getValueKind() != CheckValueKind.NUMBER
+                              : item.getNumMin() != null && number.compareTo(item.getNumMin()) < 0;
+    }
+
+    private static String shortageLine(CheckFormItem item, Map<String, Object> rec) {
+        BigDecimal number = (BigDecimal) rec.get("value_number");
+        String comment = (String) rec.get("comment");
+        StringBuilder res = new StringBuilder(item.getTextRu());
+        if (number != null) {
+            res.append(": требуется ").append(plain(item.getNumMin())).append(", фактически ").append(plain(number));
+            if (item.getUnit() != null) {
+                res.append(' ').append(item.getUnit());
+            }
+        }
+        if (comment != null) {
+            res.append(". ").append(comment);
+        }
+        return res.toString();
+    }
+
+    /**
+     * Описание заявки на весь чек-лист: опись экипировки - «Опись «...», недостача:», остальные - «Чек-лист «...»,
+     * нарушения:»; ниже - строки нарушений.
+     */
+    private static String documentText(CheckTemplateRow tpl, List<String> lines) {
+        boolean equip = CheckTemplateCode.EQUIPMENT.equals(tpl.getCode());
+        return (equip ? "Опись «" : "Чек-лист «") + tpl.getTextRu() + (equip ? "», недостача:\n- " : "», нарушения:\n- ")
+               + String.join("\n- ", lines);
+    }
+
+    /**
+     * Рейс чек-листа.
+     */
+    private Long tripOf(long checkList) throws Exception {
+        return db.loadRec("check_list", checkList, true).getLong("trip");
+    }
 
     /**
      * Оставить у значения сохранённые фото keep, остальные удалить вместе с файлами и фото заявок на этот файл.
@@ -339,7 +450,7 @@ public class CheckService {
     }
 
     /**
-     * Включённый шаблон чек-листа.
+     * Включённый шаблон чек-листа с правилами.
      *
      * @throws ApiException 400 - шаблона нет или он отключён
      */
@@ -348,15 +459,16 @@ public class CheckService {
         if (tpl == null || tpl.isDisabled()) {
             throw ApiException.badRequest("Шаблон чек-листа не найден или отключён");
         }
-        return tpl;
+        return checkAdminService.withRules(List.of(tpl)).get(0);
     }
 
     /**
-     * Тип вагона для подбора нормативов: у проверки вагона - тип выбранного вагона, иначе null.
+     * Вагон проверки вагона.
      *
-     * @throws ApiException 400 - у проверки вагона не выбран вагон
+     * @return вагон; null - проверяют не вагон
+     * @throws ApiException 400 - у проверки вагона не выбран вагон или его нет
      */
-    private Long wagonType(CheckTemplateRow tpl, Long wagon) throws Exception {
+    private DbRec wagonRec(CheckTemplateRow tpl, Long wagon) throws Exception {
         if (tpl.getCheckObject() != CheckObject.WAGON) {
             return null;
         }
@@ -364,31 +476,31 @@ public class CheckService {
         if (rec == null) {
             throw ApiException.badRequest("Выберите вагон");
         }
-        return rec.getLong("wagon_type");
+        return rec;
     }
 
     /**
      * Объект проверки в колонках чек-листа: вагон и его текущий рейс, рейс и член его бригады или рейс.
      *
-     * @return тип вагона для подбора нормативов; null - проверяют не вагон
+     * @return вагон для подбора нормативов; null - проверяют не вагон
      * @throws ApiException 400 - объект проверки не выбран или сотрудник не из бригады рейса
      */
-    private Long subject(CheckTemplateRow tpl, CheckListDraft draft, Map<String, Object> list) throws Exception {
+    private DbRec subject(CheckTemplateRow tpl, CheckListDraft draft, Map<String, Object> list) throws Exception {
         switch (tpl.getCheckObject()) {
             case CheckObject.WAGON -> {
-                Long type = wagonType(tpl, draft.wagon());
+                DbRec wagon = wagonRec(tpl, draft.wagon());
                 list.put("wagon", draft.wagon());
                 list.put("trip", wagonTrip(draft.wagon()));
-                return type;
+                return wagon;
             }
             case CheckObject.USR -> {
                 requireTrip(draft.trip());
-                if (draft.checkedUsr() == null
-                    || db.loadList("trip_crew", Map.of("trip", draft.trip(), "usr", draft.checkedUsr())).isEmpty()) {
+                if (draft.usr() == null
+                    || db.loadList("trip_crew", Map.of("trip", draft.trip(), "usr", draft.usr())).isEmpty()) {
                     throw ApiException.badRequest("Выберите сотрудника из бригады рейса");
                 }
                 list.put("trip", draft.trip());
-                list.put("checked_usr", draft.checkedUsr());
+                list.put("usr", draft.usr());
                 return null;
             }
             default -> {
@@ -415,13 +527,15 @@ public class CheckService {
 
     /**
      * Показанные пункты шаблона в порядке показа: включённые пункты, у которых нет нормативов или нашёлся норматив для
-     * типа вагона; разделы, в которых есть показанные пункты. У пункта - подсказки подобранного норматива.
+     * типа вагона; разделы, в которых есть показанные пункты. У пункта - подсказки подобранного норматива, границы
+     * числа (заданные или посчитанные по вагону) и число из прошлого чек-листа.
      *
-     * @param wagonType тип вагона; null - только общие нормативы
+     * @param wagon   вагон проверки; null - только общие нормативы
+     * @param exclude исправляемый чек-лист; 0 - новый
      */
-    private List<CheckFormItem> formItems(long template, Long wagonType) throws Exception {
+    private List<CheckFormItem> formItems(CheckTemplateRow tpl, DbRec wagon, long exclude) throws Exception {
         List<CheckFormItem> all = CheckAdminService.sortedItems(db.loadList("check_list_template_item",
-                Map.of("check_list_template", template, "disabled", false), CheckFormItem.class));
+                Map.of("check_list_template", tpl.getId(), "disabled", false), CheckFormItem.class));
         if (all.isEmpty()) {
             return all;
         }
@@ -433,6 +547,11 @@ public class CheckService {
                 CheckNormRow.class))) {
             norms.computeIfAbsent(n.getCheckListTemplateItem(), k -> new ArrayList<>()).add(n);
         }
+        Long wagonType = wagon == null ? null : wagon.getLong("wagon_type");
+        Long modelType = wagon == null ? null : wagon.getLong("model_type");
+        DbRec model = modelType == null ? null : db.loadRec("model_type", modelType);
+        Map<Long, BigDecimal> previous = tpl.isComparePrevious() && wagon != null
+                ? previous(wagon.getLong("id"), tpl.getId(), exclude) : Map.of();
         List<CheckFormItem> shown = new ArrayList<>();
         for (CheckFormItem item : all) {
             List<CheckNormRow> itemNorms = norms.getOrDefault(item.getId(), List.of());
@@ -445,13 +564,57 @@ public class CheckService {
                 item.setRequired(norm.isRequired());
                 item.setNumMin(norm.getNumMin());
                 item.setNumMax(norm.getNumMax());
+                item.setNormText(norm.getNormText());
                 item.setCritical(norm.isCritical());
                 item.setCheckDictValues(norm.getCheckDictValues());
                 item.setFaultType(norm.getFaultType());
+                if (norm.getBasis() != null) {
+                    item.setQuantityKind(norm.getQuantityKind());
+                    BigDecimal base = base(model, norm.getBasis());
+                    if (base != null) {
+                        BigDecimal required = norm.getQuantityPerBasis().multiply(base);
+                        item.setNumMin(required);
+                        item.setNumMax(norm.getQuantityKind() == EquipQuantityKind.EXACT ? required : null);
+                    }
+                }
             }
+            item.setNumPrevious(previous.get(item.getId()));
             shown.add(item);
         }
         return withoutEmptySections(shown);
+    }
+
+    /**
+     * Число единиц базы расчёта у вагона: вагон - 1; место, купе, окно - из модели вагона; null - не задано.
+     */
+    private static BigDecimal base(DbRec model, int basis) {
+        if (basis == EquipBasis.WAGON) {
+            return BigDecimal.ONE;
+        }
+        String column = switch (basis) {
+            case EquipBasis.SEAT -> "seats";
+            case EquipBasis.COMPARTMENT -> "compartments";
+            default -> "windows";
+        };
+        Object value = model == null ? null : model.get(column);
+        return value == null ? null : BigDecimal.valueOf(((Number) value).longValue());
+    }
+
+    /**
+     * Числа в последнем чек-листе вагона по шаблону, кроме чек-листа exclude: пункт - число; чек-листов не было - пусто.
+     */
+    private Map<Long, BigDecimal> previous(long wagon, long template, long exclude) throws Exception {
+        DbRec last = db.loadSqlRec(CheckSql.last(), Map.of("wagon", wagon, "template", template, "exclude", exclude));
+        Map<Long, BigDecimal> res = new HashMap<>();
+        if (last != null) {
+            for (DbRec v : db.loadList("check_list_value", Map.of("check_list", last.getLong("id")))) {
+                BigDecimal number = (BigDecimal) v.get("value_number");
+                if (number != null) {
+                    res.put(v.getLong("check_list_template_item"), number);
+                }
+            }
+        }
+        return res;
     }
 
     /**
@@ -521,16 +684,18 @@ public class CheckService {
     }
 
     /**
-     * Колонки значения пункта: значение по виду значения пункта, описание нарушения, норматив и признак нарушения.
+     * Колонки значения пункта: значение по виду значения пункта, комментарий, норматив, границы и признак нарушения.
      *
      * @param v значение из чек-листа; null - пункт не заполнен
-     * @throws ApiException 400 - значение не того вида, вариант ответа не из шаблона ответов, обязательный пункт пуст
+     * @throws ApiException 400 - значение не того вида, вариант ответа не из шаблона ответов, обязательный пункт или
+     *                      количество пусто, комментарий у пункта без комментария
      */
     private static Map<String, Object> valueColumns(CheckFormItem item, CheckValueDraft v,
                                                     Map<Long, Set<Long>> dictOf) {
         String string = v == null ? null : trim(v.valueString());
         BigDecimal number = v == null ? null : v.valueNumber();
-        Long dictValue = v == null ? null : v.checkDictValue();
+        Long dictValue = v == null ? null : v.valueCheckDictValue();
+        String comment = v == null ? null : trim(v.comment());
         int kind = item.getValueKind();
         if ((kind != CheckValueKind.STRING && string != null) || (kind != CheckValueKind.NUMBER && number != null)
             || (kind != CheckValueKind.DICT_VALUE && dictValue != null)) {
@@ -542,6 +707,12 @@ public class CheckService {
         if (item.isRequired() && string == null && number == null && dictValue == null) {
             throw ApiException.badRequest("Заполните пункт: " + item.getTextRu());
         }
+        if (item.getUnit() != null && (number == null || number.signum() < 0)) {
+            throw ApiException.badRequest("Укажите количество, не меньше нуля: " + item.getTextRu());
+        }
+        if (comment != null && !item.isAllowedComment()) {
+            throw ApiException.badRequest("К пункту нельзя написать комментарий: " + item.getTextRu());
+        }
         boolean violation = item.getCheckListItemNorm() != null && switch (kind) {
             case CheckValueKind.NUMBER -> number != null
                                           && ((item.getNumMin() != null && number.compareTo(item.getNumMin()) < 0)
@@ -550,12 +721,15 @@ public class CheckService {
                                               && !item.getCheckDictValues().contains(dictValue);
             default -> false;
         };
+        boolean bounds = item.getCheckListItemNorm() != null && kind == CheckValueKind.NUMBER;
         Map<String, Object> rec = new HashMap<>();
         rec.put("check_list_template_item", item.getId());
         rec.put("value_string", string);
         rec.put("value_number", number);
-        rec.put("check_dict_value", dictValue);
-        rec.put("comment", v == null ? null : trim(v.comment()));
+        rec.put("value_check_dict_value", dictValue);
+        rec.put("num_min", bounds ? item.getNumMin() : null);
+        rec.put("num_max", bounds ? item.getNumMax() : null);
+        rec.put("comment", comment);
         rec.put("check_list_item_norm", item.getCheckListItemNorm());
         rec.put("violation", violation);
         return rec;
@@ -564,9 +738,10 @@ public class CheckService {
     /**
      * Фото пунктов из частей запроса.
      *
-     * @throws ApiException 400 - часть с фото не того пункта или файл не изображение
+     * @throws ApiException 400 - часть с фото не того пункта, у пункта нельзя приложить фото или файл не изображение
      */
-    private static Map<Long, List<MultipartFile>> photos(MultiValueMap<String, MultipartFile> files, Set<Long> items) {
+    private static Map<Long, List<MultipartFile>> photos(MultiValueMap<String, MultipartFile> files,
+                                                         Map<Long, CheckFormItem> items) {
         Map<Long, List<MultipartFile>> res = new HashMap<>();
         if (files == null) {
             return res;
@@ -581,8 +756,12 @@ public class CheckService {
             } catch (NumberFormatException ex) {
                 throw ApiException.badRequest("Неверная часть запроса с фото");
             }
-            if (!items.contains(item)) {
+            CheckFormItem formItem = items.get(item);
+            if (formItem == null) {
                 throw ApiException.badRequest("Фото к пункту не из этого чек-листа");
+            }
+            if (!formItem.isAllowedPhoto() && !e.getValue().isEmpty()) {
+                throw ApiException.badRequest("К пункту нельзя приложить фото: " + formItem.getTextRu());
             }
             for (MultipartFile f : e.getValue()) {
                 if (f.getContentType() == null || !f.getContentType().startsWith("image/")) {
@@ -597,7 +776,9 @@ public class CheckService {
     /**
      * Фото пункта - в хранилище файлов, ключи - в check_list_value_photo.
      *
-     * @return сохранённые фото: заявка по нарушению ссылается на те же файлы
+     * @param at       когда фото приложено
+     * @param received когда фото поступило на сервер
+     * @return сохранённые фото: заявка ссылается на те же файлы
      */
     private List<RequestService.StoredPhoto> savePhotos(long checkList, long value, List<MultipartFile> files,
                                                         long usr, OffsetDateTime at, OffsetDateTime received)
@@ -622,19 +803,23 @@ public class CheckService {
     }
 
     /**
-     * Описание заявки по нарушению: шаблон, текст пункта, значение и описание нарушения.
+     * Описание заявки по нарушению пункта: шаблон, текст пункта, значение и комментарий.
      */
     private static String requestText(CheckTemplateRow tpl, CheckFormItem item, CheckValueDraft v) {
         StringBuilder res = new StringBuilder("Чек-лист «").append(tpl.getTextRu()).append("»: ")
                 .append(item.getTextRu());
         if (v != null && v.valueNumber() != null) {
-            res.append(" - ").append(v.valueNumber().stripTrailingZeros().toPlainString());
+            res.append(" - ").append(plain(v.valueNumber()));
         }
         String comment = v == null ? null : trim(v.comment());
         if (comment != null) {
             res.append(". ").append(comment);
         }
         return res.toString();
+    }
+
+    private static String plain(BigDecimal value) {
+        return value.stripTrailingZeros().toPlainString();
     }
 
     private static String trim(String s) {

@@ -9,11 +9,11 @@ import { userName } from '@/shared/user'
 /** Объект проверки строкой: «вагон 49385», сотрудник или рейс. */
 export function checkSubjectText(row: CheckListRow): string {
   if (row.wagon) return t('вагон {n}', { n: row.wagon.number })
-  if (row.checkedUsr) return userName(row.checkedUsr)
+  if (row.usr) return userName(row.usr)
   return row.trip ? tripRefText(row.trip) : ''
 }
 
-/** Колонки списка проверок (Ф-ЧЕК-04). */
+/** Колонки списка чек-листов и описей (Ф-ЧЕК-04). */
 export const checksColumns = defineColumns<CheckListRow>([
   {
     field: 'createdDt',

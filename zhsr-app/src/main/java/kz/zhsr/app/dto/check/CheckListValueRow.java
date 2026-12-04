@@ -18,7 +18,10 @@ public class CheckListValueRow {
     private long checkListTemplateItem;
     private String valueString;
     private BigDecimal valueNumber;
-    private Long checkDictValue;
+    private Long valueCheckDictValue;
+    /** границы числа, по которым оно проверено; null - без границы */
+    private BigDecimal numMin;
+    private BigDecimal numMax;
     private String comment;
     private Long checkListItemNorm;
     private boolean violation;

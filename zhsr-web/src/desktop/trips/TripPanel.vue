@@ -37,6 +37,15 @@
         </template>
       </div>
 
+      <!-- проверки бригады: медосмотр и инструктаж, ссылка в список проверок рейса -->
+      <TripCrewChecks
+        v-if="crew && trip"
+        :trip-id="trip.id"
+        :crew-not-checked="crew.crewNotChecked"
+        :crew-checked-dt="crew.crewCheckedDt"
+        class="trip-panel__section q-mt-md"
+      />
+
       <!-- ответственные за вагоны: на рейс или после рейса; «Изменить» — диалог ответственных -->
       <div class="trip-panel__section q-mt-md">
         <GroupTitle>
@@ -94,6 +103,7 @@ import { currentUser, hasRole, loadCurrentUser } from '@/shared/user'
 import SidePanel from '../frame/SidePanel.vue'
 import CrewPickDialog from './CrewPickDialog.vue'
 import { useTripActions } from './tripActions'
+import TripCrewChecks from '../trains/TripCrewChecks.vue'
 import TripFields from './TripFields.vue'
 import TripResponsiblesDialog from './TripResponsiblesDialog.vue'
 

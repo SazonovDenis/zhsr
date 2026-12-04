@@ -4,8 +4,9 @@ import type { UserRef, WagonRef } from './requests'
 import type { TripRef } from './wagons'
 
 /**
- * API чек-листов (Ф-ЧЕК-01 … Ф-ЧЕК-04): сервер zhsr-app, CheckController. Завершённый чек-лист — multipart: часть draft
- * (JSON) и фото пунктов частями photo_<id пункта шаблона>. Поля — как колонки БД в camelCase.
+ * API чек-листов и описей (Ф-ЧЕК-01 … Ф-ЧЕК-04): сервер zhsr-app, CheckController. Опись экипировки — чек-лист с
+ * шаблоном с пометкой CheckTemplateCode.EQUIPMENT. Завершённый чек-лист — multipart: часть draft (JSON) и фото пунктов
+ * частями photo_<id пункта шаблона>. Поля — как колонки БД в camelCase.
  */
 
 /** Название на трёх языках: на русском обязательно, на казахском и английском — null, если не задано. */
@@ -27,6 +28,30 @@ export const CheckValueKind = {
   STRING: 1,
   NUMBER: 2,
   DICT_VALUE: 3,
+} as const
+
+/** Пометки шаблонов — check_list_template.code (константы CheckTemplateCode). */
+export const CheckTemplateCode = {
+  /** опись экипировки вагона */
+  EQUIPMENT: 'trip-check:equipment',
+  /** медосмотр члена бригады */
+  MEDICAL: 'trip-check:medical',
+  /** инструктаж члена бригады */
+  BRIEFING: 'trip-check:briefing',
+} as const
+
+/** База расчёта границ числа по вагону — check_list_item_norm.basis (константы EquipBasis). */
+export const EquipBasis = {
+  WAGON: 1,
+  SEAT: 2,
+  COMPARTMENT: 3,
+  WINDOW: 4,
+} as const
+
+/** Способ сравнения расчётной нормы — check_list_item_norm.quantity_kind (константы EquipQuantityKind). */
+export const EquipQuantityKind = {
+  EXACT: 1,
+  AT_LEAST: 2,
 } as const
 
 /** Шаблон ответов (check_dict). */
@@ -51,10 +76,16 @@ export type CheckDictValueBody = Omit<CheckDictValue, 'id' | 'checkDict'>
 /** Шаблон чек-листа (check_list_template). */
 export interface CheckTemplate extends Texts {
   id: number
+  /** пометка шаблона — CheckTemplateCode или своя строка; null — без пометки */
+  code: string | null
   /** что проверяют — CheckObject */
   checkObject: number
   sortOrder: number
   disabled: boolean
+  /** правила шаблона: неисправность заявки на весь чек-лист — id справочника FaultType; null — заявки по пунктам */
+  faultType: number | null
+  /** правила шаблона: сравнивать с прошлым чек-листом вагона */
+  comparePrevious: boolean
 }
 
 export type CheckTemplateBody = Omit<CheckTemplate, 'id'>
@@ -69,6 +100,12 @@ export interface CheckItem extends Texts {
   valueKind: number | null
   /** шаблон ответов — у пункта с вариантом ответа */
   checkDict: number | null
+  /** единица измерения — у пункта с числом; null — без единицы (пункт с единицей — количество) */
+  unit: string | null
+  /** к значению можно приложить фото */
+  allowedPhoto: boolean
+  /** к значению можно написать комментарий */
+  allowedComment: boolean
   sortOrder: number
   disabled: boolean
 }
@@ -84,6 +121,14 @@ export interface CheckNorm {
   required: boolean
   numMin: number | null
   numMax: number | null
+  /** база расчёта границ по вагону — EquipBasis; null — границы заданы вручную */
+  basis: number | null
+  quantityPerBasis: number | null
+  /** способ сравнения — EquipQuantityKind; задан вместе с базой расчёта */
+  quantityKind: number | null
+  headTailExtra: number
+  /** норма текстом, как в приказе */
+  normText: string | null
   critical: boolean
   /** неисправность заявки — id справочника FaultType; null — нарушение без заявки */
   faultType: number | null
@@ -102,6 +147,12 @@ export interface CheckFormItem extends CheckItem {
   required: boolean
   numMin: number | null
   numMax: number | null
+  /** способ сравнения расчётной нормы — EquipQuantityKind; null — границы заданы вручную или нормы нет */
+  quantityKind: number | null
+  /** норма текстом, как в приказе */
+  normText: string | null
+  /** число в прошлом чек-листе вагона по этому шаблону (если у шаблона включено сравнение); null — его нет */
+  numPrevious: number | null
   critical: boolean
   checkDictValues: number[]
   /** неисправность заявки по нарушению; null — без заявки */
@@ -120,7 +171,7 @@ export interface CheckValueDraft {
   checkListTemplateItem: number
   valueString: string | null
   valueNumber: number | null
-  checkDictValue: number | null
+  valueCheckDictValue: number | null
   comment: string | null
   /** сохранённые фото, которые остаются при исправлении чек-листа */
   photos: number[]
@@ -131,7 +182,7 @@ export interface CheckListDraft {
   checkListTemplate: number
   wagon: number | null
   trip: number | null
-  checkedUsr: number | null
+  usr: number | null
   /** когда проверка начата, ISO */
   createdDt: string
   values: CheckValueDraft[]
@@ -141,6 +192,8 @@ export interface CheckListDraft {
 /** Шаблон чек-листа в данных. */
 export interface CheckTemplateRef extends Texts {
   id: number
+  /** пометка шаблона; null — без пометки */
+  code: string | null
 }
 
 /** Заявка в данных. */
@@ -155,10 +208,12 @@ export interface CheckListRow {
   checkListTemplate: CheckTemplateRef
   wagon: WagonRef | null
   trip: TripRef | null
-  checkedUsr: UserRef | null
+  usr: UserRef | null
   createdByUsr: UserRef
   createdDt: string
   completedDt: string
+  /** заявка на весь чек-лист; null — заявки на весь чек-лист нет */
+  repairRequest: RequestRef | null
   violationCount: number
   requestCount: number
 }
@@ -169,7 +224,10 @@ export interface CheckListValue {
   checkListTemplateItem: number
   valueString: string | null
   valueNumber: number | null
-  checkDictValue: number | null
+  valueCheckDictValue: number | null
+  /** границы числа, по которым оно проверено; null — без границы */
+  numMin: number | null
+  numMax: number | null
   comment: string | null
   checkListItemNorm: number | null
   violation: boolean
@@ -188,8 +246,12 @@ export interface CheckListDetail extends CheckListRow {
 /** Фильтр списка проверок (Ф-ЧЕК-04): даты — 'YYYY-MM-DD'. */
 export interface CheckListFilter {
   template: number | null
+  /** пометка шаблона; null — любая */
+  code?: string | null
   /** вагон — id вагона; null — все вагоны */
   wagon: number | null
+  /** рейс — id рейса; не задан — все рейсы */
+  trip?: number | null
   /** набор вагонов — id вагонов; пусто — все вагоны */
   wagons?: number[]
   query: string
@@ -203,9 +265,35 @@ export async function fetchCheckTemplates(): Promise<CheckTemplate[]> {
   return (await http.get<CheckTemplate[]>('/check-templates')).data
 }
 
-/** Чек-лист для заполнения; wagon — при проверке вагона. */
-export async function fetchCheckForm(template: number, wagon: number | null): Promise<CheckForm> {
-  return (await http.get<CheckForm>('/check-lists/form', { params: { template, wagon } })).data
+/** Чек-лист для заполнения; wagon — при проверке вагона; exclude — исправляемый чек-лист: «было» — из чек-листа до него. */
+export async function fetchCheckForm(
+  template: number,
+  wagon: number | null,
+  exclude: number | null = null,
+): Promise<CheckForm> {
+  return (await http.get<CheckForm>('/check-lists/form', { params: { template, wagon, exclude } })).data
+}
+
+/** Последний чек-лист вагона с шаблонами с пометкой code — например, список имущества вагона; таких нет — null. */
+export async function fetchLastCheckList(wagon: number, code: string): Promise<CheckListDetail | null> {
+  return (await http.get<CheckListDetail | ''>('/check-lists/last', { params: { wagon, code } })).data || null
+}
+
+/** Последний чек-лист вагона по шаблону с пометкой и недостача в нём — готовность вагона к рейсу. */
+export interface CheckListShortage {
+  id: number
+  checkListTemplate: CheckTemplateRef
+  wagon: WagonRef
+  createdDt: string
+  /** сколько чисел ниже нижней границы; 0 — недостачи нет */
+  shortageCount: number
+}
+
+/** Последние описи вагонов по шаблонам с недостачей; вагона без описей в ответе нет. */
+export async function fetchCheckShortages(wagons: number[], at: string | null = null): Promise<CheckListShortage[]> {
+  // at — только чек-листы, завершённые не позже этого момента
+  const params = { wagons: wagons.join(','), at }
+  return (await http.get<CheckListShortage[]>('/check-lists/shortages', { params })).data
 }
 
 /** Проверки по фильтру. sort — поле и направление сортировки; null — сначала новые. */

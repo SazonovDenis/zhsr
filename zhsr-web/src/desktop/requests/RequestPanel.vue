@@ -215,7 +215,7 @@ const router = useRouter()
 /** Перейти к чек-листу или описи, по которым создана заявка: список с выбранной записью. */
 function openSource() {
   const s = source.value
-  if (s) void router.push({ name: s.kind === 'check' ? 'checks' : 'equip', query: { id: String(s.id) } })
+  if (s) void router.push({ name: 'checks', query: { id: String(s.id) } })
 }
 
 // исполнитель — во всплывающем окне, из сотрудников службы заявки

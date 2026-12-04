@@ -1,5 +1,4 @@
-import { CheckObject, CheckValueKind } from '@/api/checks'
-import { EquipBasis, EquipQuantityKind } from '@/api/equip'
+import { CheckObject, CheckTemplateCode, CheckValueKind, EquipBasis, EquipQuantityKind } from '@/api/checks'
 import { t } from '@/boot/i18n'
 import type { ChoiceItem } from '@/shared/components/choice/choice'
 
@@ -13,6 +12,13 @@ export const CHECK_OBJECTS: ChoiceItem[] = [
   { id: CheckObject.USR, text: 'Сотрудник' },
   { id: CheckObject.TRIP, text: 'Рейс' },
 ]
+
+/** Вид чек-листа по пометке шаблона (CheckTemplateCode) - подпись фильтра списка проверок. */
+export const CODE_FILTER_LABELS: Record<string, string> = {
+  [CheckTemplateCode.EQUIPMENT]: 'Только описи',
+  [CheckTemplateCode.MEDICAL]: 'Только медосмотры',
+  [CheckTemplateCode.BRIEFING]: 'Только инструктажи',
+}
 
 export const VALUE_KINDS: ChoiceItem[] = [
   { id: CheckValueKind.STRING, text: 'Строка' },

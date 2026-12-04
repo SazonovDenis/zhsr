@@ -1,7 +1,6 @@
 package kz.zhsr.app.dto.request;
 
 import kz.zhsr.app.dto.ref.CheckTemplateRef;
-import kz.zhsr.app.dto.ref.EquipTemplateRef;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -18,10 +17,7 @@ public class RequestDetail extends RequestRow {
     private List<RequestExecutorRecord> executors = List.of();
     private List<RequestNote> notes = List.of();
     private List<RequestPhoto> photos = List.of();
-    /** чек-лист, по нарушению в котором создана заявка; null - заявка не из чек-листа */
+    /** чек-лист или опись, по нарушению в которых создана заявка; null - заявка не из чек-листа */
     private Long checkList;
     private CheckTemplateRef checkListTemplate;
-    /** опись, по недостаче в которой создана заявка; null - заявка не из описи */
-    private Long equipList;
-    private EquipTemplateRef equipListTemplate;
 }

@@ -10,6 +10,7 @@ import lombok.Setter;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Рейс, вагоны поезда рейса по порядку, бригада и прицепки и отцепки рейса.
@@ -24,6 +25,11 @@ public class TripCrew {
      * «выполнен» и «отменён» пусто */
     private List<WagonProblem> problems = List.of();
     private List<Member> crew = List.of();
+    /** проверки бригады по пометкам шаблонов (как TripReadiness.crewNotChecked); у рейса не в статусе «план» и
+     * «выполняется» пусто */
+    private Map<String, List<String>> crewNotChecked = Map.of();
+    /** время начала последнего чек-листа проверки бригады по пометке шаблона (как TripReadiness.crewCheckedDt) */
+    private Map<String, OffsetDateTime> crewCheckedDt = Map.of();
     /** прицепки и отцепки рейса: факты и ожидающие планы, по времени */
     private List<TrainChange> changes = List.of();
     /** ожидающие планы, которые надо отметить или отменить до отправления: на станции отправления рейса и вне рейса

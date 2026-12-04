@@ -886,6 +886,8 @@ public class TripService {
             TripReadiness readiness = new TripReadiness(id);
             refResolver.resolve(List.of(readiness));
             res.setProblems(readiness.getProblems());
+            res.setCrewNotChecked(readiness.getCrewNotChecked());
+            res.setCrewCheckedDt(readiness.getCrewCheckedDt());
         }
         res.setCrew(new ArrayList<>(members.values()));
         res.setChanges(changes);

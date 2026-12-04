@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Вариант 2 «Карта» — телефон</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="light.css">
+<style>
+  @media (max-width: 47.9rem) { html, body { height: 100%; } body .device { height: 100dvh; } }
+  .device { background: var(--m-bg); }
+  .map-layer { position: absolute; inset: 0; }
+  .topbar { position: absolute; left: 0.8rem; right: 0.8rem; top: 0.8rem; z-index: 3; display: flex; gap: 0.5rem; }
+  .topbar .search { flex: 1; height: 3rem; border-radius: 1.5rem; box-shadow: var(--ctl-shadow); border: 0; }
+  .topbar .pill { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.5rem; background: #fff; border-radius: 1.5rem; height: 3rem; padding: 0 0.4rem 0 0.6rem; box-shadow: var(--ctl-shadow); }
+  .topbar .pill b { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.95rem; }
+  .topbar .pill button { border: 0; background: var(--soft); width: 2.2rem; height: 2.2rem; border-radius: 50%; display: grid; place-items: center; cursor: pointer; flex: none; }
+  .topbar [hidden] { display: none; }
+  .device > .map-ctl { right: 0.8rem; top: 4.4rem; z-index: 2; }
+
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; background: var(--page); border-radius: 1.4rem 1.4rem 0 0; box-shadow: 0 -0.3rem 1.6rem rgba(16, 24, 40, 0.16); transition: height 0.25s; display: flex; flex-direction: column; }
+  .sheet.drag { transition: none; }
+  .grip { padding: 0.6rem 0 0.5rem; cursor: grab; touch-action: none; flex: none; }
+  .grip i { display: block; width: 2.6rem; height: 0.3rem; border-radius: 0.2rem; background: #d0d5dd; margin: 0 auto; }
+  .body { flex: 1; overflow-y: auto; padding: 0 0.8rem 1rem; scrollbar-width: none; min-height: 0; }
+  .body > * + * { margin-top: 0.7rem; }
+  .foot { padding: 0.6rem 0.8rem 0.8rem; background: var(--page); flex: none; }
+  .foot[hidden] { display: none; }
+  .intro h1 { font-size: 1.5rem; letter-spacing: -0.02em; margin: 0.2rem 0.2rem 0.2rem; }
+  .intro p { color: var(--muted); margin: 0 0.2rem; font-size: 0.9rem; }
+  .res { background: #fff; border-radius: 0.9rem; padding: 0 0.6rem; }
+  .res:empty { display: none; }
+  .sr { grid-template-columns: auto minmax(0, 1fr); }
+  .sr .chip { grid-column: 2; justify-self: start; }
+  .ctl { display: flex; gap: 0.5rem; align-items: center; }
+  .ctl .mode button { padding: 0.4rem 0.6rem; font-size: 0.85rem; }
+  .ctl .mystop { flex: 1; min-width: 0; }
+  .card { background: #fff; border: 0.1rem solid var(--line); border-radius: 1.2rem; padding: 0.2rem 1rem 0.6rem; }
+  .card .sec { margin-top: 0.8rem; }
+  .hero .h-main { padding: 1rem 1.1rem 1.1rem; }
+  .narrow .chg { padding: 0.8rem 1.1rem; }
+</style>
+</head>
+<body class="phone">
+<div class="device narrow">
+  <div class="map-layer"><svg class="map" id="map"></svg></div>
+  <div class="topbar">
+    <label class="search" id="sbox"><span class="ic"></span><input id="q" placeholder="Номер поезда или станция"></label>
+    <div class="pill" id="pill" hidden><span class="nb num" id="pnum"></span><b id="pname"></b><button id="px" title="Другой поезд"></button></div>
+  </div>
+  <div class="map-ctl"><button id="zin"></button><button id="zout"></button></div>
+
+  <div class="sheet" id="sheet">
+    <div class="grip" id="grip"><i></i></div>
+    <div class="body" id="body"></div>
+    <div class="foot" id="foot" hidden><button class="tg-btn" id="tg"></button></div>
+  </div>
+</div>
+<script src="../geo.js"></script>
+<script src="common.js"></script>
+<script src="ui.js"></script>
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s);
+const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize);
+document.querySelector('.ic').innerHTML = TT.I.search;
+$('#zin').innerHTML = TT.I.plus; $('#zout').innerHTML = TT.I.minus; $('#px').innerHTML = TT.I.close;
+let cur = null, si = 0, mode = 'wait';
+
+// шторка: свёрнута (видно время и изменения) и развёрнута
+const sheet = $('#sheet');
+const SNAP = { low: 0.53, full: 0.9 };
+let snap = 'low';
+const H = () => $('.device').clientHeight;
+function setSnap(s) { snap = s; sheet.style.height = (SNAP[s] * H()) + 'px'; }
+(function () {
+  let y0 = null, h0 = 0;
+  const g = $('#grip');
+  g.addEventListener('pointerdown', (e) => { y0 = e.clientY; h0 = sheet.offsetHeight; sheet.classList.add('drag'); g.setPointerCapture(e.pointerId); });
+  g.addEventListener('pointermove', (e) => { if (y0 != null) sheet.style.height = Math.max(120, Math.min(H() * 0.95, h0 + y0 - e.clientY)) + 'px'; });
+  const end = (e) => {
+    if (y0 == null) return;
+    sheet.classList.remove('drag');
+    const moved = Math.abs(e.clientY - y0); y0 = null;
+    if (moved < 5) return setSnap(snap === 'low' ? 'full' : 'low');
+    setSnap(sheet.offsetHeight / H() > (SNAP.low + SNAP.full) / 2 ? 'full' : 'low');
+  };
+  g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
+})();
+
+const map = new TT.MapView($('#map'), { only: true, pad: () => ({ t: 4 * rem(), b: SNAP.low * H() }), onSelect: (tr) => { if (!cur) open(tr, U.defaultStop(tr)); } });
+$('#zin').onclick = () => map.zoomBy(1 / 1.5); $('#zout').onclick = () => map.zoomBy(1.5);
+
+function startView() {
+  cur = null;
+  $('#sbox').hidden = false; $('#pill').hidden = true; $('#foot').hidden = true;
+  map.select(null); map.setMine(null);
+  map.setTrains(TT.active(TT.now()));
+  $('#body').innerHTML = '<div class="intro"><h1>Когда будет ваш поезд?</h1><p>Найдите поезд по номеру или станции, или нажмите на поезд на карте.</p></div>' + U.examplesHtml() + '<div class="res" id="res"></div>';
+  document.querySelectorAll('[data-ex]').forEach((b) => b.onclick = () => { $('#q').value = b.dataset.ex; $('#q').oninput(); });
+  setSnap('low');
+  map.fitAll();
+}
+$('#q').oninput = () => {
+  $('#res').innerHTML = U.searchHtml(U.search($('#q').value, TT.now()), TT.now());
+  U.bindSearch($('#res'), open);
+  if ($('#q').value) setSnap('full');
+};
+$('#px').onclick = () => { $('#q').value = ''; startView(); };
+$('#tg').onclick = () => TT.telegramSheet(cur, cur.stops[si].name, '');
+
+function open(tr, s) {
+  cur = tr; si = s; mode = 'wait';
+  $('#q').blur();
+  $('#sbox').hidden = true; $('#pill').hidden = false; $('#foot').hidden = false;
+  $('#body').innerHTML =
+    '<div id="hero"></div>' +
+    '<div class="ctl"><div class="mode" id="mode"><button data-m="wait" class="on">Жду</button><button data-m="ride">Я в поезде</button></div><span id="stSel" style="flex:1;min-width:0;display:flex"></span></div>' +
+    '<div id="where"></div>' +
+    '<div class="card"><div class="sec">Что изменилось</div><div id="ev"></div></div>' +
+    '<div class="card"><div class="sec">Остановки</div><div id="stops"></div></div>';
+  document.querySelectorAll('#mode button').forEach((b) => b.onclick = () => {
+    mode = b.dataset.m;
+    document.querySelectorAll('#mode button').forEach((x) => x.classList.toggle('on', x === b));
+    if (mode === 'ride') si = cur.stops.length - 1;
+    render(true);
+  });
+  setSnap('low');
+  $('#body').scrollTop = 0;
+  render(true);
+}
+function render(fit) {
+  if (!cur) { map.setTrains(TT.active(TT.now())); return; }
+  const t = TT.now(), a = U.answer(cur, si, t), ev = U.events(cur, t);
+  $('#pnum').textContent = TT.numAt(cur.route, si, si === 0 ? 'dep' : 'arr');
+  $('#pname').textContent = U.route(cur) + ', ' + TT.fmtDay(cur.planned);
+  $('#stSel').innerHTML = U.stopSelect(cur, si);
+  $('.mystop').onchange = (e) => { si = +e.target.value; render(true); };
+  $('#hero').innerHTML = U.heroHtml(a, t, mode, ev);
+  $('#where').innerHTML = U.stripHtml(a, t);
+  $('#ev').innerHTML = U.eventsHtml(ev, t);
+  $('#stops').innerHTML = U.stopsHtml(a, t);
+  $('#stops').querySelectorAll('.tl-s[data-si]').forEach((e) => e.onclick = () => { si = +e.dataset.si; render(true); });
+  $('#tg').innerHTML = TT.I.tg + '<span>Получать уведомления в Telegram<small class="tg-sub">о задержке и подходе к станции ' + cur.stops[si].name + '</small></span>';
+  map.setMine(cur.stops[si].sid);
+  map.select(cur, t);
+  if (fit) {
+    const st = a.st;
+    if (a.state === 'cancel' || a.state === 'passed' || st.phase === 'wait' || st.phase === 'board') map.fitTrip(cur);
+    else map.fitKm(cur, st.km, cur.stops[si].km, 0.45);
+  }
+}
+setInterval(() => render(false), 30000);
+startView();
+const u = U.fromUrl(TT.now());
+if (u) open(u.trip, u.si);
+const qs = new URLSearchParams(location.search);
+if (qs.get('mode') === 'ride') setTimeout(() => document.querySelector('[data-m=ride]').click(), 30);
+if (qs.get('q')) { $('#q').value = qs.get('q'); $('#q').oninput(); }
+if (qs.get('snap')) setTimeout(() => setSnap(qs.get('snap')), 100);
+</script>
+</body>
+</html>

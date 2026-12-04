@@ -74,7 +74,9 @@
       <span>{{ isoDate(wagon.dbeg) }}</span>
       <span>{{ t('Принадлежность') }}</span>
       <span>
-        <template v-if="wagon.section">{{ t('Участок') }}: {{ dictManager.getValue('Section', wagon.section) }}</template>
+        <template v-if="wagon.section"
+          >{{ t('Участок') }}: {{ dictManager.getValue('Section', wagon.section) }}</template
+        >
         <template v-else>{{ dictManager.getValue('Depot', wagon.depot) }}</template>
       </span>
       <template v-if="wagon.dend">
@@ -97,14 +99,9 @@
         :to="{ name: 'requests', query: { wagon: String(wagon.id), number: wagon.number } }"
       />
       <SoftRouteLink
-        :text="checkCount === null ? 'Проверки вагона' : 'Проверки вагона ({n})'"
+        :text="checkCount === null ? 'Чек-листы вагона' : 'Чек-листы вагона ({n})'"
         :params="{ n: checkCount }"
         :to="{ name: 'checks', query: { wagon: String(wagon.id), number: wagon.number } }"
-      />
-      <SoftRouteLink
-        :text="equipCount === null ? 'Описи вагона' : 'Описи вагона ({n})'"
-        :params="{ n: equipCount }"
-        :to="{ name: 'equip', query: { wagon: String(wagon.id), number: wagon.number } }"
       />
       <!-- последняя опись вагона — в окне, без перехода -->
       <SoftLink text="Посмотреть список имущества" @click="openEquip" />
@@ -117,7 +114,6 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { fetchCheckLists } from '@/api/checks'
-import { fetchEquipLists } from '@/api/equip'
 import { fetchRequestCounts } from '@/api/requests'
 import type { WagonPendingTransfer, WagonRow } from '@/api/wagons'
 import { changeWagonResponsible } from '@/api/wagons'
@@ -205,24 +201,20 @@ watch(
   { immediate: true },
 )
 
-// числа у ссылок «Проверки вагона» и «Описи вагона» — за месяц, как в списках по переходу; null — ещё не посчитано
-// или не удалось
+// число у ссылки «Чек-листы и описи вагона» — за месяц, как в списке по переходу; null — ещё не посчитано или не удалось
 const checkCount = ref<number | null>(null)
-const equipCount = ref<number | null>(null)
 watch(
   () => props.wagon?.id,
   async (id) => {
     checkCount.value = null
-    equipCount.value = null
     if (!id) return
     const filter = { template: null, wagon: id, query: '', ...wagonRequestsPeriod() }
     try {
-      const [checks, lists] = await Promise.all([fetchCheckLists(filter), fetchEquipLists(filter)])
+      const checks = await fetchCheckLists(filter)
       if (props.wagon?.id !== id) return
       checkCount.value = checks.length
-      equipCount.value = lists.length
     } catch {
-      // счётчики: ошибку осознанно не показываем — ссылки остаются без чисел
+      // счётчик: ошибку осознанно не показываем — ссылка остаётся без числа
     }
   },
   { immediate: true },

@@ -69,7 +69,8 @@ import { useKeptSelection } from '@/desktop/frame/keptSelection'
 import { useAdminEdit } from '../shared/adminEdit'
 
 /**
- * Шаблоны чек-листов (Ф-ЧЕК-02): название, объект проверки, порядок. «Пункты» и двойной клик открывают пункты и
+ * Шаблоны чек-листов и описей (Ф-ЧЕК-02): название, пометка (code), объект проверки, правила шаблона (заявка на весь
+ * чек-лист, сравнение с прошлым чек-листом вагона), порядок. «Пункты» и двойной клик открывают пункты и
  * нормативы шаблона; «+ Шаблон» заводит шаблон. Отключённый шаблон зачёркнут.
  */
 
@@ -124,14 +125,29 @@ function openItems(tpl: CheckTemplate) {
 async function edit(tpl: CheckTemplate | null) {
   if (editReason.value) return
   const result = await openSpecDialog<CheckTemplate>({
-    title: tpl ? 'Шаблон чек-листа' : 'Новый шаблон чек-листа',
+    title: tpl ? 'Шаблон чек-листа' : 'Новый шаблон чек-листа или описи',
     okText: tpl ? 'Сохранить' : 'Создать',
     fields: [
       ...TEXT_FIELDS,
+      { name: 'code', label: 'Пометка шаблона', kind: 'text', wide: true },
       { name: 'checkObject', label: 'Объект проверки', kind: 'single', required: true, choices: CHECK_OBJECTS },
+      {
+        name: 'faultType',
+        label: 'Неисправность заявки на весь чек-лист',
+        kind: 'fault',
+        wide: true,
+        placeholder: 'Заявки по нарушениям пунктов',
+      },
+      { name: 'comparePrevious', label: 'Сравнивать с прошлым чек-листом вагона', kind: 'bool' },
       ...ORDER_FIELDS,
     ],
-    initial: { ...textValues(tpl, nextOrder(rows.value)), checkObject: tpl?.checkObject ?? null },
+    initial: {
+      ...textValues(tpl, nextOrder(rows.value)),
+      code: tpl?.code ?? '',
+      checkObject: tpl?.checkObject ?? null,
+      faultType: tpl?.faultType ?? null,
+      comparePrevious: tpl?.comparePrevious ?? false,
+    },
     save: (v) => saveCheckTemplate(tpl?.id ?? null, v as never),
     remove: tpl ? () => deleteCheckTemplate(tpl.id) : null,
   })
@@ -142,7 +158,12 @@ async function edit(tpl: CheckTemplate | null) {
 
 async function remove(row: CheckTemplate) {
   if (editReason.value) return
-  if (!(await confirmDelete('Удаление записи', 'Удалить запись «{name}»?', { name: row.textRu }, () => deleteCheckTemplate(row.id)))) return
+  if (
+    !(await confirmDelete('Удаление записи', 'Удалить запись «{name}»?', { name: row.textRu }, () =>
+      deleteCheckTemplate(row.id),
+    ))
+  )
+    return
   await load()
   selectedId.value = null
 }

@@ -94,6 +94,7 @@ interface ItemRow {
   section: boolean
   text: string
   kind: string
+  unit: string
   dict: string
   sortOrder: number
   item: CheckItem
@@ -124,6 +125,7 @@ const rows = computed<ItemRow[]>(() =>
     section: item.valueKind === null,
     text: item.textRu,
     kind: item.valueKind === null ? t('Раздел') : valueKindText(item.valueKind),
+    unit: item.unit ?? '',
     dict: dicts.value.find((d) => d.id === item.checkDict)?.textRu ?? '',
     item,
   })),
@@ -134,6 +136,7 @@ const columns: Column<ItemRow>[] = [
   sortOrderColumn<ItemRow>('sortOrder'),
   { field: 'text', title: 'Текст', width: 'minmax(20rem, 3fr)', cell: CellTreeText },
   { field: 'kind', title: 'Вид значения', width: '10rem' },
+  { field: 'unit', title: 'Единица', width: '7rem' },
   { field: 'dict', title: 'Шаблон ответов', width: 'minmax(10rem, 1fr)' },
 ]
 
@@ -175,7 +178,12 @@ void init()
 const rowMenu: RowMenuItem<ItemRow>[] = [
   { label: 'Изменить', disabled: () => editReason.value, run: (row) => void edit(row.item, row.section) },
   { label: 'Удалить', disabled: () => editReason.value, run: (row) => void remove(row) },
-  { label: 'Добавить пункт в раздел', disabled: () => editReason.value, visible: (row) => row.section, run: (row) => void edit(null, false, row.id) },
+  {
+    label: 'Добавить пункт в раздел',
+    disabled: () => editReason.value,
+    visible: (row) => row.section,
+    run: (row) => void edit(null, false, row.id),
+  },
   { label: 'Добавить раздел', disabled: () => editReason.value, separator: true, run: () => void edit(null, true) },
   { label: 'Добавить пункт', disabled: () => editReason.value, run: () => void edit(null, false) },
 ]
@@ -226,6 +234,14 @@ async function edit(item: CheckItem | null, section: boolean, parent: number | n
         : [
             { name: 'valueKind', label: 'Вид значения', kind: 'single' as const, required: true, choices: VALUE_KINDS },
             {
+              name: 'unit',
+              label: 'Единица измерения (число — количество)',
+              kind: 'text' as const,
+              visible: (v: Record<string, unknown>) => v.valueKind === CheckValueKind.NUMBER,
+            },
+            { name: 'allowedPhoto', label: 'Можно приложить фото', kind: 'bool' as const },
+            { name: 'allowedComment', label: 'Можно написать комментарий', kind: 'bool' as const },
+            {
               name: 'checkDict',
               label: 'Шаблон ответов',
               kind: 'single' as const,
@@ -241,12 +257,18 @@ async function edit(item: CheckItem | null, section: boolean, parent: number | n
       parentItem: item?.parentItem ?? parent,
       valueKind: item?.valueKind ?? (section ? null : CheckValueKind.DICT_VALUE),
       checkDict: item?.checkDict ?? null,
+      unit: item?.unit ?? '',
+      allowedPhoto: item?.allowedPhoto ?? true,
+      allowedComment: item?.allowedComment ?? true,
     },
     save: (v) =>
       saveCheckItem(templateId.value, item?.id ?? null, {
         ...v,
         valueKind: section ? null : (v.valueKind as number),
         checkDict: !section && v.valueKind === CheckValueKind.DICT_VALUE ? (v.checkDict as number) : null,
+        unit: !section && v.valueKind === CheckValueKind.NUMBER ? (v.unit as string | null)?.trim() || null : null,
+        allowedPhoto: section ? true : (v.allowedPhoto as boolean),
+        allowedComment: section ? true : (v.allowedComment as boolean),
       } as CheckItemBody),
     remove: item ? () => deleteCheckItem(item.id) : null,
   })
@@ -261,7 +283,12 @@ async function edit(item: CheckItem | null, section: boolean, parent: number | n
 
 async function remove(row: ItemRow) {
   if (editReason.value) return
-  if (!(await confirmDelete('Удаление записи', 'Удалить запись «{name}»?', { name: row.item.textRu }, () => deleteCheckItem(row.id)))) return
+  if (
+    !(await confirmDelete('Удаление записи', 'Удалить запись «{name}»?', { name: row.item.textRu }, () =>
+      deleteCheckItem(row.id),
+    ))
+  )
+    return
   try {
     await loadItems()
   } catch (e) {

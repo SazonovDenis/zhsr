@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вариант А «Табло» — десктоп</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  :root {
+    --bg: #0a0c0f; --panel: #12161b; --line: #1f252d; --fg: #fff; --fg2: #c9d0d8; --muted: #7d8794; --dim: #4a535e;
+    --accent: #ff8c1a; --accent-fg: #120800; --red: #ff4b3e; --green: #3ccf8e;
+    --m-bg: #0d1116; --m-net: #222a33; --m-route: #34404c; --m-sel: #ff8c1a; --m-sel-all: #7a5226; --m-sel-t: #120800;
+    --m-city: #56616d; --m-city-t: #8a95a1; --m-stop-t: #fff; --m-train: #fff; --m-late: #ff8c1a; --m-lab-bg: #20262e; --m-lab-t: #fff;
+    --ctl-bg: #1b2128; --ctl-fg: #fff;
+    --wg-bg: #1e252d; --wg-fg: #e6ebf0; --wg-loco: #3a444f; --wg-first: #ffd166; --wg-k: #ff8c1a; --wg-p: #6aa9ff; --wg-s: #3ccf8e; --wg-r: #c77dff; --wg-staff: #7d8794;
+    --tg-bg: #151a20; --tg-fg: #fff; --tg-muted: #8a95a1; --tg-line: #262d36;
+  }
+  body { background: var(--bg); color: var(--fg); display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow: hidden; }
+
+  header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: end; gap: 2.4rem; padding: 1.6rem 2.4rem 1.2rem; border-bottom: 0.1rem solid var(--line); }
+  .title h1 { margin: 0; font-size: 4.2rem; line-height: 0.95; font-weight: 800; letter-spacing: -0.04em; }
+  .l2 { color: var(--muted); font-weight: 500; transition: opacity 0.4s; }
+  .l2.fade { opacity: 0; }
+  .title .l2 { display: block; font-size: 1.4rem; margin-top: 0.4rem; }
+  .kind { display: flex; gap: 0.4rem; align-self: center; }
+  .kind button { background: none; border: 0.15rem solid var(--line); border-radius: 2rem; padding: 0.5rem 1.2rem; color: var(--muted); cursor: pointer; font-weight: 600; }
+  .kind button.on { border-color: var(--fg); color: var(--fg); }
+  .station { display: flex; flex-direction: column; gap: 0.2rem; }
+  .station span { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+  .station select { background: transparent; border: 0; font-size: 2rem; font-weight: 700; padding: 0; cursor: pointer; appearance: none; border-bottom: 0.15rem dashed var(--dim); }
+  .station select option { background: #12161b; font-size: 1rem; }
+  .clock { text-align: right; }
+  .clock b { display: block; font-size: 3.2rem; font-weight: 300; line-height: 1; letter-spacing: -0.02em; }
+  .clock span { color: var(--muted); font-size: 0.9rem; }
+
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 40rem; min-height: 0; }
+  .board { display: flex; flex-direction: column; min-height: 0; }
+  .cols, .row { display: grid; grid-template-columns: 8rem 7rem minmax(0, 1fr) 15.5rem; gap: 1.6rem; align-items: center; }
+  .cols { padding: 0.8rem 2.4rem 0.6rem 7.4rem; font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; border-bottom: 0.1rem solid var(--line); }
+  .cols .l2 { text-transform: none; letter-spacing: 0; margin-left: 0.4rem; color: var(--dim); }
+  #rows { overflow-y: auto; flex: 1; scrollbar-width: thin; scrollbar-color: var(--dim) transparent; }
+  .grp { display: grid; grid-template-columns: 7rem minmax(0, 1fr); border-bottom: 0.1rem solid var(--line); }
+  .grp .hour { font-size: 3.6rem; font-weight: 200; color: var(--dim); padding: 0.6rem 0 0 2.4rem; line-height: 1; letter-spacing: -0.04em; }
+  .day { padding: 1rem 2.4rem 0.4rem; font-size: 1rem; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: 0.1em; border-bottom: 0.1rem solid var(--line); }
+  .row { padding: 0.9rem 2.4rem 0.9rem 0.4rem; cursor: pointer; border-top: 0.1rem solid var(--line); transition: background 0.15s; }
+  .grp .row:first-child { border-top: 0; }
+  .row:hover { background: #10151b; }
+  .row.sel { background: #171d24; box-shadow: inset 0.3rem 0 0 var(--accent); }
+  .time b { font-size: 2.2rem; font-weight: 600; letter-spacing: -0.02em; }
+  .time .was { display: block; font-size: 1rem; color: var(--muted); text-decoration: line-through; margin-top: 0.1rem; }
+  .row.late .time b { color: var(--accent); }
+  .train b { font-size: 1.5rem; font-weight: 700; color: var(--fg2); }
+  .train small, .city small { display: block; color: var(--muted); font-size: 0.9rem; margin-top: 0.2rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .city b { display: block; font-size: 2.2rem; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tag { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.9rem 0.45rem 0.7rem; border-radius: 0.4rem; font-weight: 700; font-size: 1.05rem; color: var(--fg2); border: 0.12rem solid var(--dim); }
+  .tag.hot { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  .tag.cancel { background: var(--red); border-color: var(--red); color: #fff; }
+  .tag.past { color: var(--muted); border-color: transparent; padding-left: 0; }
+  .status small { display: block; margin-top: 0.3rem; font-size: 0.95rem; color: var(--accent); font-weight: 600; }
+  .row.past { opacity: 0.45; }
+  .row.cancel .city b, .row.cancel .time b { text-decoration: line-through; text-decoration-thickness: 0.15rem; color: var(--muted); }
+  .empty { padding: 3rem 2.4rem; color: var(--muted); font-size: 1.2rem; }
+
+  aside { border-left: 0.1rem solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--m-bg); }
+  .mapbox { position: relative; flex: 1; min-height: 16rem; }
+  .mapbox .map-ctl { right: 1rem; bottom: 1rem; }
+  .counters { position: absolute; left: 1.2rem; top: 1rem; display: flex; gap: 1.4rem; pointer-events: none; }
+  .counters div b { display: block; font-size: 1.8rem; font-weight: 300; }
+  .counters div span { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+  .counters .late b { color: var(--accent); }
+  aside.has-sel .counters, aside.has-sel .maplegend { display: none; }
+  .maplegend { position: absolute; left: 1.2rem; bottom: 1rem; font-size: 0.8rem; color: var(--muted); display: flex; gap: 1rem; pointer-events: none; }
+  .maplegend i { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 50%; margin-right: 0.4rem; vertical-align: -0.05rem; }
+
+  .card { background: var(--panel); border-top: 0.1rem solid var(--line); padding: 1.4rem 1.6rem 1.6rem; max-height: 58%; overflow-y: auto; scrollbar-width: thin; }
+  .card[hidden] { display: none; }
+  .c-head { display: flex; align-items: flex-start; gap: 1rem; }
+  .c-num { font-size: 2.6rem; font-weight: 800; line-height: 1; letter-spacing: -0.03em; }
+  .c-name { flex: 1; }
+  .c-name b { display: block; font-size: 1.2rem; }
+  .c-name small { color: var(--muted); }
+  .c-close { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0.2rem; }
+  .c-state { margin: 1.2rem 0 0.2rem; font-size: 1.5rem; font-weight: 700; }
+  .c-state.late { color: var(--accent); }
+  .c-state.cancel { color: var(--red); }
+  .c-sub { color: var(--fg2); }
+  .c-next { margin-top: 0.8rem; padding: 0.8rem 1rem; border-radius: 0.6rem; background: #0d1116; display: flex; justify-content: space-between; align-items: center; }
+  .c-next span { color: var(--muted); font-size: 0.85rem; display: block; }
+  .c-next b { font-size: 1.1rem; }
+  .c-next .t { text-align: right; }
+  .c-next .t b { font-size: 1.6rem; }
+  .c-next .t s { color: var(--muted); margin-right: 0.4rem; }
+  .c-sect { margin: 1.4rem 0 0.6rem; font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; }
+
+  .hline { position: relative; display: flex; justify-content: space-between; padding-top: 1.1rem; overflow-x: auto; }
+  .hline .rail { position: absolute; left: 0.6rem; right: 0.6rem; top: 1.45rem; height: 0.2rem; background: var(--dim); }
+  .hline .rail i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); }
+  .hline .rail em { position: absolute; top: -0.55rem; width: 1.3rem; height: 1.3rem; margin-left: -0.65rem; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 0.35rem rgba(255, 140, 26, 0.25); }
+  .hs { position: relative; width: 0; display: flex; flex-direction: column; align-items: center; }
+  .rail + .hs { align-items: flex-start; }
+  .hs:last-child { align-items: flex-end; }
+  .hs .p { width: 0.9rem; height: 0.9rem; border-radius: 50%; background: var(--m-bg); border: 0.2rem solid var(--dim); position: relative; z-index: 1; margin-left: 0.15rem; margin-right: 0.15rem; }
+  .hs.passed .p { background: var(--accent); border-color: var(--accent); }
+  .hs .nm { margin-top: 0.6rem; font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
+  .hs .tm { font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
+  .hs .tm.late { color: var(--accent); }
+  .hs:nth-child(even) .nm { margin-top: 2.4rem; }
+  .stops-wrap { padding: 0 0.6rem 0.4rem; }
+
+  footer { display: flex; justify-content: space-between; gap: 2rem; padding: 0.7rem 2.4rem; border-top: 0.1rem solid var(--line); color: var(--muted); font-size: 0.85rem; }
+  footer b { color: var(--fg2); font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <div class="title"><h1 id="ttl">Отправление</h1><span class="l2" id="ttl2" data-kz="Жөнелу" data-en="Departures">Жөнелу</span></div>
+  <nav class="kind"><button data-k="dep" class="on">Отправление</button><button data-k="arr">Прибытие</button></nav>
+  <label class="station"><span>Вокзал</span><select id="st"></select></label>
+  <div class="clock"><b id="clock" class="num">--:--:--</b><span id="date"></span></div>
+</header>
+<main>
+  <section class="board">
+    <div class="cols">
+      <div>Время<span class="l2" data-kz="Уақыт" data-en="Time">Уақыт</span></div>
+      <div>Поезд<span class="l2" data-kz="Пойыз" data-en="Train">Пойыз</span></div>
+      <div id="dirLabel">Куда<span class="l2" data-kz="Қайда" data-en="To">Қайда</span></div>
+      <div>Статус<span class="l2" data-kz="Күйі" data-en="Status">Күйі</span></div>
+    </div>
+    <div id="rows"></div>
+  </section>
+  <aside>
+    <div class="mapbox">
+      <svg class="map" id="map"></svg>
+      <div class="counters" id="counters"></div>
+      <div class="maplegend"><span><i style="background:#fff"></i>в пути</span><span><i style="background:var(--accent)"></i>с опозданием</span><span><i style="border:0.15rem solid #fff"></i>на станции</span></div>
+      <div class="map-ctl"><button id="zin" title="Приблизить"></button><button id="zout" title="Отдалить"></button><button id="zfit" title="Вся сеть"></button></div>
+    </div>
+    <div class="card" id="card" hidden></div>
+  </aside>
+</main>
+<footer>
+  <span>Время местное, UTC+5. Положение поездов — по GPS, прогноз прибытия — по скорости и отставанию от графика.</span>
+  <span>Обновлено <b id="upd">только что</b></span>
+</footer>
+<script src="../geo.js"></script>
+<script src="common.js"></script>
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s);
+let kind = 'dep', sid = TT.stationByName('Астана-1').sid, sel = null;
+const map = new TT.MapView($('#map'), { onSelect: (tr) => select(tr, true), onEmpty: () => select(null) });
+$('#zin').innerHTML = TT.I.plus; $('#zout').innerHTML = TT.I.minus; $('#zfit').innerHTML = TT.I.fit;
+$('#zin').onclick = () => map.zoomBy(1 / 1.5);
+$('#zout').onclick = () => map.zoomBy(1.5);
+$('#zfit').onclick = () => map.fitAll();
+
+$('#st').innerHTML = TT.boardStations.map((s) => '<option value="' + s.sid + '"' + (s.sid === sid ? ' selected' : '') + '>' + s.name + '</option>').join('');
+$('#st').onchange = (e) => { sid = +e.target.value; renderBoard(); };
+document.querySelectorAll('.kind button').forEach((b) => b.onclick = () => {
+  kind = b.dataset.k;
+  document.querySelectorAll('.kind button').forEach((x) => x.classList.toggle('on', x === b));
+  $('#ttl').textContent = kind === 'dep' ? 'Отправление' : 'Прибытие';
+  $('#ttl2').dataset.kz = kind === 'dep' ? 'Жөнелу' : 'Келу';
+  $('#ttl2').dataset.en = kind === 'dep' ? 'Departures' : 'Arrivals';
+  $('#ttl2').textContent = $('#ttl2').dataset[lang];
+  const dl = $('#dirLabel');
+  dl.firstChild.textContent = kind === 'dep' ? 'Куда' : 'Откуда';
+  dl.querySelector('.l2').dataset.kz = kind === 'dep' ? 'Қайда' : 'Қайдан';
+  dl.querySelector('.l2').dataset.en = kind === 'dep' ? 'To' : 'From';
+  dl.querySelector('.l2').textContent = dl.querySelector('.l2').dataset[lang];
+  renderBoard();
+});
+
+// второй язык сменяется, русский остаётся
+let lang = 'kz';
+setInterval(() => {
+  lang = lang === 'kz' ? 'en' : 'kz';
+  document.querySelectorAll('.l2').forEach((e) => e.classList.add('fade'));
+  setTimeout(() => document.querySelectorAll('.l2').forEach((e) => { e.textContent = e.dataset[lang]; e.classList.remove('fade'); }), 400);
+}, 7000);
+
+function tagHtml(r) {
+  const hot = r.code === 'board' || r.code === 'late_dep' || r.code === 'late_arr' || r.code === 'arriving';
+  const cls = 'tag' + (hot ? ' hot' : '') + (r.code === 'cancel' ? ' cancel' : '') + (r.past ? ' past' : '');
+  let small = '';
+  if ((r.code === 'late_dep' || r.code === 'late_arr') && r.delay > 0) small = '<small>' + TT.fmtDelay(r.delay) + '</small>';
+  return '<span class="' + cls + '">' + TT.I[r.code] + r.text + '</span>' + small;
+}
+
+function renderBoard() {
+  const t = TT.now();
+  const rows = TT.board(sid, kind, t);
+  if (!rows.length) { $('#rows').innerHTML = '<div class="empty">Поездов в ближайшие сутки нет</div>'; return; }
+  const today = TT.dayStart(t);
+  let html = '', curH = null, curD = today, open = false;
+  rows.forEach((r) => {
+    const d = TT.dayStart(r.sched), h = TT.hourOf(r.sched);
+    if (d !== curD) { if (open) html += '</div></div>'; open = false; html += '<div class="day">' + TT.fmtDate(r.sched) + '</div>'; curD = d; curH = null; }
+    if (h !== curH) { if (open) html += '</div></div>'; html += '<div class="grp"><div class="hour num">' + String(h).padStart(2, '0') + '</div><div>'; open = true; curH = h; }
+    const late = r.delay >= 5 && !r.past && r.code !== 'cancel';
+    const time = late ? '<b class="num">' + TT.fmtT(r.fact) + '</b><span class="was num">' + TT.fmtT(r.sched) + '</span>' : '<b class="num">' + TT.fmtT(r.sched) + '</b>';
+    const via = r.via.length ? 'через ' + r.via.join(', ') : 'без остановок';
+    html += '<div class="row' + (late ? ' late' : '') + (r.past ? ' past' : '') + (r.code === 'cancel' ? ' cancel' : '') + (sel === r.trip ? ' sel' : '') + '" data-id="' + r.trip.id + '">' +
+      '<div class="time">' + time + '</div>' +
+      '<div class="train"><b class="num">' + r.num + '</b><small>' + r.trip.train.name + '</small></div>' +
+      '<div class="city"><b>' + r.city + '</b><small>' + via + '</small></div>' +
+      '<div class="status">' + tagHtml(r) + '</div></div>';
+  });
+  if (open) html += '</div></div>';
+  $('#rows').innerHTML = html;
+  $('#rows').querySelectorAll('.row').forEach((e) => e.onclick = () => {
+    const tr = TT.trips.find((x) => x.id === +e.dataset.id);
+    select(sel === tr ? null : tr, false);
+  });
+}
+
+function renderMap() {
+  const t = TT.now();
+  map.setTrains(TT.active(t));
+  const c = TT.counters(t);
+  $('#counters').innerHTML = '<div><b class="num">' + c.run + '</b><span>в пути</span></div><div class="late"><b class="num">' + c.late + '</b><span>опаздывают</span></div><div><b class="num">' + c.wait + '</b><span>ожидают</span></div>';
+}
+
+function renderCard() {
+  const card = $('#card');
+  if (!sel) { card.hidden = true; return; }
+  const t = TT.now(), d = TT.describe(sel, t);
+  card.hidden = false;
+  let next = '';
+  if (d.next) {
+    const late = d.next.arrA - d.next.arr >= 5 * TT.MIN;
+    next = '<div class="c-next"><div><span>Следующая остановка</span><b>' + d.next.name + '</b></div><div class="t"><span>прибытие</span>' + (late ? '<s class="num">' + TT.fmtT(d.next.arr) + '</s>' : '') + '<b class="num">' + TT.fmtT(d.next.arrA) + '</b></div></div>';
+  }
+  const pos = d.phase === 'cancel' ? 0 : posOnLine(d);
+  const stops = d.stops.map((s) => {
+    const tm = s.dep == null ? s.arrA : s.depA;
+    const sch = s.dep == null ? s.arr : s.dep;
+    const late = tm - sch >= 5 * TT.MIN;
+    return '<div class="hs' + (s.passed ? ' passed' : '') + '"><span class="p"></span><span class="nm">' + s.name + '</span><span class="tm num' + (late ? ' late' : '') + '">' + TT.fmtT(tm) + '</span></div>';
+  }).join('');
+  card.innerHTML =
+    '<div class="c-head"><div class="c-num num">' + sel.num + '</div><div class="c-name"><b>' + sel.name + '</b><small>' + sel.train.name + ' • отправление ' + TT.fmtDay(sel.planned) + ' в ' + TT.fmtT(sel.planned) + '</small></div><button class="c-close" title="Закрыть">' + TT.I.close + '</button></div>' +
+    '<div class="c-state' + (d.late ? ' late' : '') + (d.phase === 'cancel' ? ' cancel' : '') + '">' + d.head + '</div><div class="c-sub">' + d.sub + '</div>' + next +
+    '<div class="c-sect">Остановки</div><div class="stops-wrap"><div class="hline"><div class="rail"><i style="width:' + (pos * 100) + '%"></i>' + (d.phase === 'run' || d.phase === 'stand' ? '<em style="left:' + (pos * 100) + '%"></em>' : '') + '</div>' + stops + '</div></div>' +
+    '<div class="c-sect">Состав • ' + sel.train.wagons.length + ' вагонов</div>' + TT.wagonsHtml(sel);
+  card.querySelector('.c-close').onclick = () => select(null);
+}
+// положение на линии остановок: равные промежутки между остановками
+function posOnLine(d) {
+  const s = d.stops, km = d.st.km, n = s.length - 1;
+  if (km <= 0) return 0;
+  for (let i = 1; i < s.length; i++) {
+    if (km <= s[i].km) return (i - 1 + (km - s[i - 1].km) / ((s[i].km - s[i - 1].km) || 1)) / n;
+  }
+  return 1;
+}
+
+function select(tr, fromMap) {
+  sel = tr;
+  document.querySelector('aside').classList.toggle('has-sel', !!tr);
+  renderCard();
+  map.select(tr, TT.now());
+  if (tr && !fromMap) requestAnimationFrame(() => map.fitTrip(tr));
+  document.querySelectorAll('.row').forEach((e) => e.classList.toggle('sel', !!tr && +e.dataset.id === tr.id));
+}
+
+function tick() {
+  const t = TT.now();
+  $('#clock').textContent = TT.fmtTS(t);
+  $('#date').textContent = TT.fmtDate(t);
+}
+let age = 0;
+setInterval(tick, 1000);
+setInterval(() => { age += 5; $('#upd').textContent = age < 5 ? 'только что' : age + ' с назад'; if (age >= 30) { age = 0; renderBoard(); renderMap(); renderCard(); if (sel) map.select(sel, TT.now()); $('#upd').textContent = 'только что'; } }, 5000);
+tick(); renderBoard(); renderMap();
+const qTrain = new URLSearchParams(location.search).get('train');
+if (qTrain) setTimeout(() => select(TT.byNum(qTrain, TT.now()), false), 50);
+</script>
+</body>
+</html>

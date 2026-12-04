@@ -61,7 +61,7 @@ export async function loadOffline(id: number): Promise<{ data: RequestDetail; st
     const row = await findCachedRow<RepairRequest>(isRequestList, id)
     if (!row) throw e
     // без связи источник заявки (чек-лист, опись) неизвестен: в строке списка его нет
-    const empty = { checkList: null, checkListTemplate: null, equipList: null, equipListTemplate: null }
+    const empty = { checkList: null, checkListTemplate: null }
     return { data: { ...row, statuses: [], executors: [], notes: [], photos: [], ...empty }, stale: true }
   }
 }

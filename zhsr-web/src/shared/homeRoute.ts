@@ -14,7 +14,7 @@ const HOME_BY_ROLE: [number, string][] = [
   [RoleType.LNP, 'trips'],
   [RoleType.RECEIVER, 'acts'],
   [RoleType.MASTER, 'requests'],
-  [RoleType.EQUIPPER, 'equip'],
+  [RoleType.EQUIPPER, 'checks'],
   [RoleType.INSTRUCTOR, 'checks'],
   [RoleType.MEDIC, 'checks'],
   [RoleType.MANAGER, 'analytics'],

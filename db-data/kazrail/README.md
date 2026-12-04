@@ -11,9 +11,9 @@ tsv собраны 2026-11-24 из трёх файлов папки `Данны�
 | `00-section.tsv`, `00-station-section.sql`, `01-depot.tsv`, `02-yard.tsv`, `05-usr_relation.tsv`, `09-wagon_relation.tsv` | нет, придуманы, см. «Участки и принадлежность» | 4, -, 4, 3, 100, 27 |
 | `14-wagon_status.tsv`            | нет, см. «Вагоны»                     | 27    |
 | `15-wagon_info.tsv`              | нет, см. «Вагоны»                     | 27    |
-| `29-equip_list_template.tsv`     | `Таблица для Жолсерик`                | 1     |
-| `30-equip_list_template_item.tsv`| `Таблица для Жолсерик`                | 35    |
-| `31-equip_list_item_norm.tsv`    | `Таблица для Жолсерик`                | 39    |
+| `25-check_list_template.tsv`, `25-check_list_template_norm.tsv` | `Таблица для Жолсерик` (шаблон описи, код `trip-check:equipment`) | 1, 1 |
+| `26-check_list_template_item.tsv`| `Таблица для Жолсерик`                | 35    |
+| `27-check_list_item_norm.tsv`    | `Таблица для Жолсерик`                | 39    |
 
 ## Сотрудники
 

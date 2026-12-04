@@ -1,7 +1,11 @@
 <template>
   <div v-if="readiness" class="cell-wagon-readiness">
-    <ReadinessChip v-for="(e, i) in readiness.entries" :key="i" :level="e.level">{{ e.title }}</ReadinessChip>
-    <ReadinessChip v-for="text in readiness.ready" :key="text" :level="ReadinessLevel.OK">{{ text }}</ReadinessChip>
+    <ReadinessChip v-for="(e, i) in readiness.entries" :key="i" :level="e.level" :icon="e.icon" :svg="e.svg">{{
+      e.title
+    }}</ReadinessChip>
+    <ReadinessChip v-for="r in readiness.ready" :key="r.text" :level="ReadinessLevel.OK" :icon="r.icon" :svg="r.svg">{{
+      r.text
+    }}</ReadinessChip>
   </div>
 </template>
 

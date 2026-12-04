@@ -46,9 +46,9 @@
                 <a
                   v-for="sector in line.sectors"
                   :key="sector.key"
-                  :href="linked ? router.resolve(listLocation(sector, line.route)).href : undefined"
+                  :href="linked ? router.resolve(listLocation(sector, line.route, line.code)).href : undefined"
                   :class="'unchecked--b' + sector.band"
-                  @click="open($event, sector, line.route)"
+                  @click="open($event, sector, line.route, line.code)"
                 >
                   <title>{{ sectorTitle(sector) }}</title>
                   <path
@@ -99,6 +99,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import type { UncheckedWagonRow } from '@/api/analytics'
 import { fetchUncheckedWagons } from '@/api/analytics'
+import { CheckTemplateCode } from '@/api/checks'
 import { t } from '@/boot/i18n'
 import CbSegment from '@/shared/components/choice/CbSegment.vue'
 import DatePicker from '@/shared/components/period/DatePicker.vue'
@@ -138,8 +139,8 @@ const LEGEND = [...BANDS].reverse()
 const RIDES_TEXT = 'вагон был в рейсе за последние 14 суток'
 const STANDS_TEXT = 'рейсов за 14 суток не было'
 const KINDS = [
-  { title: 'Чек-лист вагона', field: 'lastCheckDt', route: 'checks' },
-  { title: 'Опись экипировки', field: 'lastEquipDt', route: 'equip' },
+  { title: 'Чек-лист вагона', field: 'lastCheckDt', route: 'checks', code: null },
+  { title: 'Опись экипировки', field: 'lastEquipDt', route: 'checks', code: CheckTemplateCode.EQUIPMENT },
 ] as const
 /** Проверка свежая, если она не старше стольких суток. */
 const FRESH_DAYS = 30
@@ -208,12 +209,12 @@ const linked = computed(() => !isMobile.value)
  * Клик по сектору открывает список группы. В миниатюре он не доходит до ячейки дашборда, которая открыла бы раскрытую
  * диаграмму; клик с Ctrl, Shift или средней кнопкой оставлен браузеру (новая вкладка).
  */
-function open(event: MouseEvent, sector: Sector, name: string) {
+function open(event: MouseEvent, sector: Sector, name: string, code: string | null) {
   if (!linked.value) return
   event.stopPropagation()
   if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return
   event.preventDefault()
-  void router.push(listLocation(sector, name))
+  void router.push(listLocation(sector, name, code))
 }
 
 const route = useRoute()
@@ -264,10 +265,11 @@ function setDay(day: string | null) {
 }
 
 /** Переход в список чек-листов или описей: вагоны сектора и год до показанной даты. */
-function listLocation(sector: Sector, name: string) {
+function listLocation(sector: Sector, name: string, code: string | null) {
   return {
     name,
     query: {
+      ...(code ? { code } : {}),
       wagons: sector.ids.join(','),
       from: date.formatDate(date.subtractFromDate(at.value, { years: 1 }), 'YYYY-MM-DD'),
       to: date.formatDate(at.value, 'YYYY-MM-DD'),
@@ -298,6 +300,7 @@ function toLines(rows: UncheckedWagonRow[]) {
   return KINDS.map((kind) => ({
     title: kind.title,
     route: kind.route,
+    code: kind.code,
     cells: rows
       .map((r) => toCell(r, r[kind.field]))
       .filter(ridesMatch)

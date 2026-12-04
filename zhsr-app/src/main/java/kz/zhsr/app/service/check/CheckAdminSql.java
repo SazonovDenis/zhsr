@@ -1,8 +1,8 @@
 package kz.zhsr.app.service.check;
 
 /**
- * SQL администрирования чек-листов и описей ({@link CheckAdminService}, {@link kz.zhsr.app.service.equip.EquipAdminService}):
- * запросы, которые не покрываются методами Db. Логики здесь нет.
+ * SQL администрирования чек-листов ({@link CheckAdminService}): запросы, которые не покрываются методами Db. Логики
+ * здесь нет.
  */
 public final class CheckAdminSql {
 
@@ -15,15 +15,6 @@ public final class CheckAdminSql {
     static String checkNormUsed() {
         return """
                 select exists(select 1 from check_list_value where check_list_value.check_list_item_norm = :id) as used
-                """;
-    }
-
-    /**
-     * По нормативу описи посчитаны значения. Параметр: id - equip_list_item_norm.id. Колонка used.
-     */
-    public static String equipNormUsed() {
-        return """
-                select exists(select 1 from equip_list_value where equip_list_value.equip_list_item_norm = :id) as used
                 """;
     }
 
@@ -64,19 +55,6 @@ public final class CheckAdminSql {
                     select check_list_item_norm.id
                     from check_list_item_norm
                     where check_list_item_norm.check_list_template_item = :item)
-                """;
-    }
-
-    /**
-     * Удалить нормативы пунктов шаблона описи. Параметр: template.
-     */
-    public static String deleteEquipTemplateNorms() {
-        return """
-                delete from equip_list_item_norm
-                where equip_list_item_norm.equip_list_template_item in (
-                    select equip_list_template_item.id
-                    from equip_list_template_item
-                    where equip_list_template_item.equip_list_template = :template)
                 """;
     }
 

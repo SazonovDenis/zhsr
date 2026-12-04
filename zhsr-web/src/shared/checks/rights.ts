@@ -1,11 +1,11 @@
-import { CheckObject } from '@/api/checks'
+import { CheckObject, CheckTemplateCode } from '@/api/checks'
 import { RoleType } from '@/shared/constants/systemDicts'
 import { roleReason } from '@/shared/roleReason'
 import { currentUser, hasRole } from '@/shared/user'
 
 /**
- * Права на чек-листы и описи экипировки (tz.actors.md) — та же матрица, что на сервере (CheckRights): кто проводит
- * проверку по объекту проверки, кто составляет опись. Администратор может всё. Функции отдают причину, почему нельзя
+ * Права на чек-листы (tz.actors.md) — та же матрица, что на сервере (CheckRights): кто проводит проверку по объекту
+ * проверки, кто составляет опись экипировки (шаблон с пометкой CheckTemplateCode.EQUIPMENT). Администратор может всё. Функции отдают причину, почему нельзя
  * (переведённую); пусто — можно. Реактивно: зависит от currentUser.
  */
 
@@ -34,7 +34,7 @@ export const EQUIP_ROLES = [
 ]
 
 /** Почему нельзя провести проверку такого объекта; пусто — можно. */
-export function checkReason(checkObject: number): string {
+function objectReason(checkObject: number): string {
   const text =
     checkObject === CheckObject.USR
       ? 'Проверку сотрудника проводят медик и инструктор'
@@ -44,17 +44,28 @@ export function checkReason(checkObject: number): string {
   return roleReason(CHECK_BY_OBJECT[checkObject] ?? [], text)
 }
 
-/** Почему нельзя провести ни одной проверки; пусто — хотя бы одну можно. */
-export function anyCheckReason(): string {
-  const all = [...new Set(Object.values(CHECK_BY_OBJECT).flat())]
-  return roleReason(all, 'Проверки проводят проводник, ЛНП, ПЭМ, мастер депо, приёмщик, инструктор, медик')
-}
-
 /** Почему нельзя составить опись экипировки; пусто — можно. */
 export function equipReason(): string {
   return roleReason(
     EQUIP_ROLES,
     'Опись составляют мастер экипировки, проводник, ЛНП, мастер депо, приёмщик, инструктор',
+  )
+}
+
+/**
+ * Почему нельзя провести проверку по шаблону с пометкой code (опись экипировки — роли описи, остальные — роли объекта
+ * проверки); пусто — можно.
+ */
+export function checkReason(checkObject: number, code: string | null): string {
+  return code === CheckTemplateCode.EQUIPMENT ? equipReason() : objectReason(checkObject)
+}
+
+/** Почему нельзя провести ни одной проверки и составить ни одной описи; пусто — хотя бы одну можно. */
+export function anyCheckReason(): string {
+  const all = [...new Set([...Object.values(CHECK_BY_OBJECT).flat(), ...EQUIP_ROLES])]
+  return roleReason(
+    all,
+    'Проверки проводят проводник, ЛНП, ПЭМ, мастер депо, приёмщик, инструктор, медик, мастер экипировки',
   )
 }
 

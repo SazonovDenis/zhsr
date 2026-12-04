@@ -310,28 +310,16 @@ final class RequestSql {
     }
 
     /**
-     * Чек-лист, по нарушению в котором создана заявка. Параметр: id. Колонки id, check_list_template; строк нет - заявка
-     * не из чек-листа.
+     * Чек-лист или опись, по нарушению в которых создана заявка (по пункту или на весь чек-лист). Параметр: id. Колонки
+     * id, check_list_template; строк нет - заявка не из чек-листа.
      */
     static String checkSource() {
         return """
                 select check_list.id, check_list.check_list_template
                 from check_list
-                where check_list.id in (select check_list_value.check_list from check_list_value
+                where check_list.repair_request = :id
+                   or check_list.id in (select check_list_value.check_list from check_list_value
                                         where check_list_value.repair_request = :id)
-                limit 1
-                """;
-    }
-
-    /**
-     * Опись, по недостаче в которой создана заявка. Параметр: id. Колонки id, equip_list_template; строк нет - заявка
-     * не из описи.
-     */
-    static String equipSource() {
-        return """
-                select equip_list.id, equip_list.equip_list_template
-                from equip_list
-                where equip_list.repair_request = :id
                 limit 1
                 """;
     }

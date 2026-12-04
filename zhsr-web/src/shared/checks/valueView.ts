@@ -11,5 +11,5 @@ export function valueTone(violation: boolean, norm: number | null, answered = tr
 
 /** Пункт чек-листа отвечен: выбран вариант, введено число или текст. */
 export function answered(v: CheckListValue): boolean {
-  return v.checkDictValue !== null || v.valueNumber !== null || !!v.valueString
+  return v.valueCheckDictValue !== null || v.valueNumber !== null || !!v.valueString
 }

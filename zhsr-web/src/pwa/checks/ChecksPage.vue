@@ -15,20 +15,18 @@
     <LoadSpinner v-if="busy.active.value && shown.length === 0" />
     <ErrorBox v-else-if="error" :error="error" :retry="load" class="checks__error q-py-sm q-px-md" />
     <div v-else-if="shown.length === 0 && !busy.active.value" class="checks__empty">
-      {{ t('Чек-листов и описей нет') }}
+      {{ t('Чек-листов нет') }}
     </div>
 
     <div v-if="shown.length > 0" class="checks__list">
       <router-link v-for="r in shown" :key="r.key" :to="r.to" class="checks__row q-px-md">
-        <!-- название и справа — вид: чек-лист или опись -->
         <div class="checks__title-row">
           <span class="checks__title">{{ r.title }}</span>
-          <span class="checks__kind">{{ t(r.kind) }}</span>
         </div>
         <div class="checks__meta">
           <!-- дата • вагон (жирным, как в списке заявок) • ФИО -->
           {{ formatDateTime(r.at) }} •
-          <template v-if="r.checkedUsr"> <UserName :user="r.checkedUsr" /> • </template>
+          <template v-if="r.usr"> <UserName :user="r.usr" /> • </template>
           <template v-else-if="r.subject">
             <span :class="{ checks__wagon: r.isWagon }">{{ r.subject }}</span> •
           </template>
@@ -42,7 +40,7 @@
 
     <!-- новый чек-лист или опись — одна кнопка, как новая заявка: вид и шаблон выбираются в мастере -->
     <template v-if="canAdd" #fab>
-      <router-link :to="{ name: 'pwa-check-start' }" class="checks__fab" :title="t('Чек-лист или опись')">
+      <router-link :to="{ name: 'pwa-check-start' }" class="checks__fab" :title="t('Чек-лист')">
         <q-icon name="add" size="1.8rem" />
       </router-link>
     </template>
@@ -56,12 +54,10 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import UserName from '@/shared/components/UserName.vue'
 import type { CheckListRow } from '@/api/checks'
 import { fetchCheckLists } from '@/api/checks'
-import type { EquipListRow } from '@/api/equip'
 import type { UserRef } from '@/api/requests'
-import { fetchEquipLists } from '@/api/equip'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
-import { anyCheckReason, equipReason } from '@/shared/checks/rights'
+import { anyCheckReason } from '@/shared/checks/rights'
 import { textOf } from '@/shared/checks/texts'
 import CbSegment from '@/shared/components/choice/CbSegment.vue'
 import type { ChoiceItem } from '@/shared/components/choice/choice'
@@ -79,10 +75,9 @@ import { currentUser, loadCurrentUser, userName } from '@/shared/user'
 import PwaPage from '../components/PwaPage.vue'
 
 /**
- * Вкладка «Описи» на телефоне: кнопка «+» (мастер CheckStartPage: чек-лист Ф-ЧЕК-03 или опись Ф-ЭКП-02) — тем, кто их
- * проводит; у пользователя с рейсом — переключатель «Мои» (проведённые им) / «Мой рейс» (по его рейсу); над списком —
+ * Вкладка «Чек-листы и описи» на телефоне: кнопка «+» (мастер CheckStartPage, Ф-ЧЕК-03) — тем, кто их проводит; у пользователя с рейсом — переключатель «Мои» (проведённые им) / «Мой рейс» (по его рейсу); над списком —
  * подпись, что именно показано; период (по умолчанию месяц). Список проведённых чек-листов и описей, новые первыми
- * (Ф-ЧЕК-04, Ф-ЭКП-03; видны всем). Нажатие на строку открывает просмотр.
+ * (Ф-ЧЕК-04; видны всем). Нажатие на строку открывает просмотр.
  */
 
 /** Рейс пользователя: есть — переключатель «Мои» / «Мой рейс». */
@@ -105,11 +100,9 @@ const today = new Date()
 const from = ref<string | null>(date.formatDate(date.addToDate(today, { months: -1 }), 'YYYY-MM-DD'))
 const to = ref<string | null>(date.formatDate(today, 'YYYY-MM-DD'))
 
-/** Строка списка: проверка или опись. */
+/** Строка списка: чек-лист или опись. */
 interface Row {
   key: string
-  /** «Чек-лист» или «Опись» — на русском, переводится при показе */
-  kind: string
   /** просмотр */
   to: { name: string; params: { id: string } }
   title: string
@@ -120,7 +113,7 @@ interface Row {
   /** когда окончена, ISO */
   at: string
   /** проверенный сотрудник — у чек-листа сотрудника; иначе null, объект — subject */
-  checkedUsr: UserRef | null
+  usr: UserRef | null
   author: UserRef
   /** рейс проверки или описи; null — вне рейса */
   trip: number | null
@@ -129,47 +122,32 @@ interface Row {
 
 const busy = provideBusy()
 const checks = shallowRef<CheckListRow[]>([])
-const equips = shallowRef<EquipListRow[]>([])
 const error = ref<ShownError | null>(null)
 
 // кнопка «+» — тем, кто проводит чек-листы или описи
-const canAdd = computed(() => anyCheckReason() === '' || equipReason() === '')
+const canAdd = computed(() => anyCheckReason() === '')
 
 function checkSubject(r: CheckListRow): string {
   if (r.wagon) return wagonShortText(r.wagon)
-  if (r.checkedUsr) return userName(r.checkedUsr)
+  if (r.usr) return userName(r.usr)
   return r.trip ? tripRefText(r.trip) : ''
 }
 
 const rows = computed<Row[]>(() =>
-  [
-    ...checks.value.map((r) => ({
+  checks.value
+    .map((r) => ({
       key: `check-${r.id}`,
-      kind: 'Чек-лист',
       to: { name: 'pwa-check-list', params: { id: String(r.id) } },
       title: textOf(r.checkListTemplate),
       subject: checkSubject(r),
       isWagon: !!r.wagon,
-      checkedUsr: r.wagon ? null : r.checkedUsr,
+      usr: r.wagon ? null : r.usr,
       at: r.completedDt,
       author: r.createdByUsr,
       trip: r.trip?.id ?? null,
       violations: r.violationCount,
-    })),
-    ...equips.value.map((r) => ({
-      key: `equip-${r.id}`,
-      kind: 'Опись',
-      to: { name: 'pwa-equip-list', params: { id: String(r.id) } },
-      title: textOf(r.equipListTemplate),
-      subject: wagonShortText(r.wagon),
-      isWagon: true,
-      checkedUsr: null,
-      at: r.completedDt,
-      author: r.createdByUsr,
-      trip: r.trip?.id ?? null,
-      violations: r.violationCount,
-    })),
-  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
+    }))
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
 )
 
 /** Показанные строки: «Мои» — проведённые пользователем, «Мой рейс» — по его рейсу; без рейса — все. */
@@ -180,7 +158,7 @@ const shown = computed<Row[]>(() => {
   return rows.value.filter((r) => r.trip === trip.id)
 })
 
-// проверки, описи и справочник типов вагонов — параллельно, в счёт ожидания страницы
+// чек-листы, описи и справочник типов вагонов — в счёт ожидания страницы
 async function load() {
   error.value = null
   try {
@@ -192,12 +170,9 @@ async function load() {
       from: from.value,
       to: to.value,
     }
-    const [c, e] = await busy.run(Promise.all([fetchCheckLists(filter), fetchEquipLists(filter)]))
-    checks.value = c
-    equips.value = e
+    checks.value = await busy.run(fetchCheckLists(filter))
   } catch (e) {
     checks.value = []
-    equips.value = []
     error.value = shownError(e)
   }
 }
@@ -292,12 +267,6 @@ watch([from, to], () => void load())
   display: flex;
   align-items: baseline;
   gap: 0.5rem;
-}
-
-.checks__kind {
-  flex: none;
-  color: $zs-text-muted;
-  font-size: 0.8rem;
 }
 
 .checks__violations {

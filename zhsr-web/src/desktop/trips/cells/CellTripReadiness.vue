@@ -1,6 +1,13 @@
 <template>
   <div class="cell-trip-readiness">
-    <ReadinessChip v-for="item in items" :key="item.key" :level="item.level" :title="item.title">
+    <ReadinessChip
+      v-for="item in items"
+      :key="item.key"
+      :level="item.level"
+      :title="item.title"
+      :icon="ICONS[item.key]?.icon"
+      :svg="ICONS[item.key]?.svg"
+    >
       {{ item.text }}
     </ReadinessChip>
   </div>
@@ -9,9 +16,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
+import { CheckTemplateCode } from '@/api/checks'
 import type { TripRow } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import ReadinessChip from '@/shared/components/ReadinessChip.vue'
+import type { IconName } from '@/shared/icons/icons'
 import type { CellProps } from '@/shared/components/table/types'
 import { ReadinessLevel } from '@/shared/constants/ReadinessLevel'
 import { TripStatus } from '@/shared/constants/systemDicts'
@@ -19,6 +28,7 @@ import { WagonProblemType } from '@/shared/constants/WagonProblemType'
 import { formatWagons } from '@/shared/format'
 import { openRequestsText } from '@/shared/requests/openRequests'
 import { wagonProblemText } from '@/shared/trains/wagonProblemText'
+import { PROBLEM_ICONS, ReadinessIcon, ReadinessSvg } from '@/shared/trips/readinessIcons'
 
 /**
  * Готовность рейса к отправлению: пункты цветными чипами трёх уровней (ReadinessLevel) — выполнен (зелёный), проблема
@@ -36,6 +46,30 @@ const PROBLEM_CHIPS = [
   [WagonProblemType.YARD, 'Нужна передача на станцию: {wagons}'],
   [WagonProblemType.BUSY, 'В другом поезде: {wagons}'],
 ] as const
+
+/** Проверки бригады по пометкам шаблонов: чек-листы проводят по члену бригады на рейс; у каждой пометки свой пункт. */
+const CREW_CHECKS = [
+  { code: CheckTemplateCode.MEDICAL, notDone: 'Медосмотр не пройден: {n}', done: 'Медосмотр пройден' },
+  { code: CheckTemplateCode.BRIEFING, notDone: 'Инструктаж не пройден: {n}', done: 'Инструктаж пройден' },
+] as const
+
+/** Значок плашки слева по ключу пункта: material-иконка (icon) или иконка приложения (svg). */
+const ICONS: Record<string, { icon?: string; svg?: IconName }> = {
+  train: { icon: ReadinessIcon.TRAIN },
+  pending: { icon: ReadinessIcon.PLAN_PENDING },
+  done: { svg: ReadinessSvg.WAGONS },
+  wagons: { svg: ReadinessSvg.WAGONS },
+  ...Object.fromEntries(Object.entries(PROBLEM_ICONS).map(([type, icon]) => [`problem${type}`, { icon }])),
+  chief: { svg: ReadinessSvg.CHIEF },
+  pem: { svg: ReadinessSvg.CHIEF },
+  lnp: { svg: ReadinessSvg.CHIEF },
+  norm: { svg: ReadinessSvg.CONDUCTORS },
+  [CheckTemplateCode.MEDICAL]: { svg: ReadinessSvg.MEDICAL },
+  [CheckTemplateCode.BRIEFING]: { icon: ReadinessIcon.BRIEFING },
+  equipNoList: { svg: ReadinessSvg.EQUIP },
+  equip: { svg: ReadinessSvg.EQUIP },
+  requests: { icon: ReadinessIcon.REQUESTS },
+}
 
 interface Item {
   key: string
@@ -63,7 +97,7 @@ const items = computed<Item[]>(() => {
     if (r.done.length) add('done', OK, t('Выполнены планы: {wagons}', { wagons: formatWagons(r.done.length) }))
   }
 
-  if (!inTrip && r.riding === 0) add('wagons', CRITICAL, t('В поезде нет вагонов'))
+  if (r.train && !inTrip && r.riding === 0) add('wagons', CRITICAL, t('В поезде нет вагонов'))
   // неготовность вагонов тремя видами: плашка с числом вагонов, подробности — в подсказке
   for (const [type, label] of PROBLEM_CHIPS) {
     const list = r.problems.filter((p) => p.wagonProblemType === type)
@@ -94,6 +128,15 @@ const items = computed<Item[]>(() => {
   else if (r.normNotOk.length)
     add('norm', PROBLEM, t('Проводники не по норме: {wagons}', { wagons: formatWagons(r.normNotOk.length) }))
   else add('norm', OK, t('Проводники по норме'))
+
+  // проверки бригады по пометкам шаблонов: пройдены у всех членов бригады — зелёная плашка; иначе жёлтая с числом
+  // членов бригады без проверки, ФИО — в подсказке; без бригады пункта нет
+  for (const c of CREW_CHECKS) {
+    const names = r.crewNotChecked[c.code]
+    if (!names) continue
+    if (names.length) add(c.code, PROBLEM, t(c.notDone, { n: names.length }), names.join('\n'))
+    else add(c.code, OK, t(c.done))
+  }
 
   // экипировка: вагоны без описей и недостача по последним описям едущих вагонов; без вагонов пункта нет
   if (r.riding > 0) {

@@ -1,7 +1,11 @@
 <template>
   <!-- ссылки «Добавить примечание» и «Добавить фото» подряд; поле и текст примечания, фото — на всю строку -->
   <div class="item-extras">
-    <div class="item-extras__note" :class="{ 'item-extras__note--wide': editing || comment !== '' }">
+    <div
+      v-if="allowedComment"
+      class="item-extras__note"
+      :class="{ 'item-extras__note--wide': editing || comment !== '' }"
+    >
       <!-- крестик в поле очищает текст и закрывает поле -->
       <NoteInput
         v-if="editing"
@@ -29,6 +33,7 @@
     </div>
     <!-- пока фото нет — ссылка «Добавить фото»: сразу камера -->
     <PhotoPicker
+      v-if="allowedPhoto"
       v-model="photos"
       :stored="stored"
       compress
@@ -49,12 +54,16 @@ import SoftLink from '@/shared/components/form/SoftLink.vue'
 import PhotoPicker from '@/shared/requests/PhotoPicker.vue'
 
 /**
- * Примечание и фото пункта чек-листа или позиции описи на телефоне. Примечание правится в поле; вне поля — текстом
+ * Примечание и фото пункта чек-листа или позиции описи на телефоне; allowedComment и allowedPhoto — признаки пункта шаблона. Примечание правится в поле; вне поля — текстом
  * (нажатие открывает поле), пустое — ссылкой «Добавить примечание». Уход из поля или крестик в поле закрывают поле;
  * примечание из одних пробелов — пустое. Фото — PhotoPicker со ссылкой «Добавить фото»; stored — сохранённые фото
  * (исправление описи), крестик на них посылает remove-stored.
  */
-withDefaults(defineProps<{ stored?: RequestPhoto[] }>(), { stored: () => [] })
+withDefaults(defineProps<{ stored?: RequestPhoto[]; allowedComment?: boolean; allowedPhoto?: boolean }>(), {
+  stored: () => [],
+  allowedComment: true,
+  allowedPhoto: true,
+})
 
 const comment = defineModel<string>('comment', { required: true })
 const photos = defineModel<Blob[]>('photos', { required: true })

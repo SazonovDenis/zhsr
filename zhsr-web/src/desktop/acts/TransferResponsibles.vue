@@ -79,7 +79,9 @@ watch(
   { immediate: true },
 )
 
-type Item = PersonItem & { where: string }
+interface Item extends PersonItem {
+  where: string
+}
 const items = computed<Item[]>(() =>
   staff.value.map((u) => {
     const now = userNow(u)

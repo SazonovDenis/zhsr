@@ -17,6 +17,12 @@ public class CheckFormItem extends CheckItemRow {
     private boolean required;
     private BigDecimal numMin;
     private BigDecimal numMax;
+    /** способ сравнения расчётного норматива: константы EquipQuantityKind; null - границы заданы вручную или нормы нет */
+    private Integer quantityKind;
+    /** норма текстом, как в приказе */
+    private String normText;
+    /** число в прошлом чек-листе вагона по этому шаблону (если у шаблона включено сравнение); null - его нет */
+    private BigDecimal numPrevious;
     private boolean critical;
     /** допустимые варианты ответа; пусто - любой вариант не нарушение */
     private List<Long> checkDictValues = List.of();

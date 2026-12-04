@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Версия 0. Электронное табло: анализ и варианты дизайна</title>
+<link rel="stylesheet" href="v0/base.css">
+<style>
+  body { background: #f6f7f9; color: #101828; line-height: 1.55; }
+  .wrap { max-width: 72rem; margin: 0 auto; padding: 2.4rem 1.6rem 4rem; }
+  h1 { font-size: 2.4rem; margin: 0 0 0.4rem; letter-spacing: -0.02em; }
+  h2 { font-size: 1.5rem; margin: 3rem 0 0.8rem; }
+  h3 { font-size: 1.1rem; margin: 1.6rem 0 0.4rem; }
+  p, li { color: #344054; }
+  .lead { font-size: 1.1rem; color: #475467; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 0.8rem; overflow: hidden; font-size: 0.9rem; }
+  th, td { text-align: left; padding: 0.6rem 0.8rem; border-bottom: 0.1rem solid #eaecf0; vertical-align: top; }
+  th { background: #f2f4f7; font-size: 0.8rem; color: #475467; }
+  td code, li code, p code { background: #f2f4f7; padding: 0.1rem 0.3rem; border-radius: 0.3rem; font-size: 0.85em; }
+  .ok { color: #067647; font-weight: 600; }
+  .calc { color: #1f4fd1; font-weight: 600; }
+  .no { color: #c01048; font-weight: 600; }
+  .var { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6rem; margin-top: 1rem; }
+  .card { background: #fff; border-radius: 1rem; padding: 1.2rem; box-shadow: 0 0.1rem 0.3rem rgba(16, 24, 40, 0.06); }
+  .card h3 { margin-top: 0; }
+  .shots { display: flex; gap: 1rem; align-items: flex-start; margin-top: 1rem; }
+  .desk { flex: 1; aspect-ratio: 16 / 9; position: relative; overflow: hidden; border-radius: 0.6rem; border: 0.1rem solid #e4e7ec; }
+  .desk iframe { position: absolute; left: 0; top: 0; width: 1600px; height: 900px; border: 0; transform-origin: 0 0; }
+  .phone { width: 11.7rem; height: 24rem; position: relative; overflow: hidden; border-radius: 1.4rem; border: 0.4rem solid #0d0f12; flex: none; }
+  .phone iframe { position: absolute; left: 0; top: 0; width: 390px; height: 800px; border: 0; transform-origin: 0 0; }
+  .links { display: flex; gap: 0.8rem; flex-wrap: wrap; margin-top: 0.8rem; }
+  .links a { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.5rem 0.9rem; border-radius: 0.6rem; background: #101828; color: #fff; text-decoration: none; font-weight: 600; font-size: 0.9rem; }
+  .links a.sec { background: #e4e7ec; color: #101828; }
+  ul { padding-left: 1.2rem; }
+  .muted { color: #667085; font-size: 0.9rem; }
+  .ver { font-size: 0.9rem; color: #667085; }
+  .ver a { color: #1f4fd1; }
+  @media (max-width: 60rem) { .var { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="ver">Версия 0 • <a href="index1.html">версия 1</a> • <a href="index2.html">версия 2</a></p>
+  <h1>Электронное табло поездов</h1>
+  <p class="lead">Анализ данных Жолсерік для табло, разбор образцов и два варианта дизайна: каждый для десктопа и для телефона. Макеты интерактивные: время идёт, поезда двигаются, строки и поезда на карте открывают карточку рейса.</p>
+
+  <h2>Варианты</h2>
+  <div class="var">
+    <div class="card">
+      <h3>А. «Табло» — тёмное, вокзальное</h3>
+      <p>Вариант повторяет приёмы информационных мониторов Шереметьева: название города — самый яркий элемент строки, статус — оранжевая плашка с пиктограммой, поезда сгруппированы по часам, при переходе через полночь появляется дата. Русский текст на экране постоянный, второй язык (казахский или английский) сменяется раз в 7 секунд.</p>
+      <ul>
+        <li><b>Десктоп:</b> табло слева, карта справа видна всегда. Строка табло открывает под картой карточку рейса: остановки, состав, прогноз прибытия.</li>
+        <li><b>Телефон:</b> табло и карта — две страницы, пользователь листает их пальцем или переключает вкладками. Экран поезда тоже листается: «Маршрут», «Карта», «Состав». Внизу экрана поезда — кнопка «Получать уведомления в Telegram».</li>
+      </ul>
+      <div class="shots">
+        <div class="desk"><iframe src="v0/a-desktop.html?train=1" loading="lazy" title="А, десктоп"></iframe></div>
+        <div class="phone"><iframe src="v0/a-mobile.html" loading="lazy" title="А, телефон"></iframe></div>
+      </div>
+      <div class="links"><a href="v0/a-desktop.html">Открыть десктоп</a><a href="v0/a-mobile.html">Открыть телефон</a><a class="sec" href="v0/a-mobile.html?train=1">Телефон: экран поезда</a></div>
+    </div>
+    <div class="card">
+      <h3>Б. «Карта» — светлое, карта на весь экран</h3>
+      <p>Карта занимает весь экран, список поездов и табло станции лежат на панели поверх карты. Вариант подходит пассажиру и встречающему: человек ищет свой поезд по номеру или станции и видит поезд на карте.</p>
+      <ul>
+        <li><b>Десктоп:</b> панель слева: «Поезда» (в пути и скоро отправятся, опаздывающие сверху) и «Табло станции». Карточка поезда: состояние, километраж, скорость, остановки с фактом и прогнозом, состав. Карта приближает маршрут выбранного поезда.</li>
+        <li><b>Телефон:</b> карта на весь экран, снизу — шторка в трёх положениях. Строка поиска лежит поверх карты. В карточке поезда кнопка «Получать уведомления в Telegram» закреплена внизу шторки.</li>
+      </ul>
+      <div class="shots">
+        <div class="desk"><iframe src="v0/b-desktop.html?train=1" loading="lazy" title="Б, десктоп"></iframe></div>
+        <div class="phone"><iframe src="v0/b-mobile.html" loading="lazy" title="Б, телефон"></iframe></div>
+      </div>
+      <div class="links"><a href="v0/b-desktop.html">Открыть десктоп</a><a href="v0/b-mobile.html">Открыть телефон</a><a class="sec" href="v0/b-mobile.html?train=1">Телефон: карточка поезда</a></div>
+    </div>
+  </div>
+  <p class="muted">Параметры адреса: <code>?t=21:30</code> фиксирует время суток, <code>?train=1</code> открывает поезд по номеру, <code>?view=station</code> (вариант Б) открывает табло станции. Мобильные макеты на широком экране показываются в рамке телефона.</p>
+
+  <h2>Что показывают образцы</h2>
+  <ul>
+    <li><b>tablo-railways.kz</b> строит страницу скриптом в браузере; текст страниц без браузера получить не удалось, поэтому состав данных взят из второго образца.</li>
+    <li><b>railways.zharaskhan.com</b> отдаёт открытый список поездов (<code>?api=trains</code>). По каждому поезду сайт передаёт: номер, маршрут, плановое отправление и прибытие, состояние (в пути, прибыл, ожидает), линию пути, остановки с прибытием, отправлением и опозданием, текущую точку, скорость, признак «положение по GPS». Сайт показывает карту, список поездов и три счётчика: в пути, прибыли, ожидают.</li>
+    <li><b>Мониторы Шереметьева</b> (Студия Лебедева): город крупнее и ярче номера рейса, статус — вторая по заметности деталь на оранжевой плашке с пиктограммой, рейсы сгруппированы по часам, русский язык постоянный, второй язык сменяется в отдельном блоке.</li>
+  </ul>
+
+  <h2>Какие данные есть в Жолсерік</h2>
+  <table>
+    <tr><th>Что нужно табло</th><th>Где лежит</th><th>Состояние</th></tr>
+    <tr><td>Номер поезда, название маршрута</td><td><code>route.train_number</code>, <code>route.name</code></td><td class="ok">есть</td></tr>
+    <tr><td>Остановки, километраж, плановое прибытие и отправление</td><td><code>route_station</code>: <code>km</code>, <code>have_stop</code>, <code>arrival_min</code>, <code>departure_min</code></td><td class="ok">есть</td></tr>
+    <tr><td>Рейс на дату, отмена</td><td><code>trip.planned_dt</code>, <code>trip.trip_status_type</code> (План, Выполняется, Выполнен, Отменён)</td><td class="ok">есть</td></tr>
+    <tr><td>Факт отправления с начальной станции и прибытия на конечную</td><td><code>trip.departed_dt</code>, <code>trip.arrived_dt</code></td><td class="ok">есть</td></tr>
+    <tr><td>Текущее положение поезда</td><td><code>train_geo_location</code> (запасной источник — <code>usr_geo_location</code> бригады и <code>wagon_geo_location</code>)</td><td class="ok">есть</td></tr>
+    <tr><td>Линия пути и точки станций для карты</td><td><code>stage</code> + <code>stage_point</code>, <code>station_point</code></td><td class="ok">есть</td></tr>
+    <tr><td>Состав: вагоны по порядку, номер в составе, тип</td><td><code>train_wagon</code> (<code>seq</code>, <code>num</code>), <code>wagon.wagon_type</code></td><td class="ok">есть</td></tr>
+    <tr><td>Километр на маршруте, скорость, опоздание сейчас</td><td>Система проецирует точку GPS на линию маршрута и сравнивает с расписанием</td><td class="calc">вычисляется</td></tr>
+    <tr><td>Факт прохождения промежуточных станций</td><td>Система находит момент, когда GPS поезда прошёл <code>station_point</code></td><td class="calc">вычисляется</td></tr>
+    <tr><td>Прогноз прибытия на следующие станции</td><td>Расписание плюс текущее опоздание</td><td class="calc">вычисляется</td></tr>
+    <tr><td>Путь и платформа на вокзале</td><td>—</td><td class="no">нет</td></tr>
+    <tr><td>Названия станций на казахском и английском</td><td><code>station.name</code> — одно название</td><td class="no">нет</td></tr>
+  </table>
+
+  <h2>Что решить до разработки</h2>
+  <ul>
+    <li><b>Источник GPS.</b> ТЗ не описывает, кто пишет <code>train_geo_location</code>. Без постоянного GPS табло показывает только расписание и отметки отправления и прибытия рейса.</li>
+    <li><b>Номер поезда на остановке.</b> Маршрут хранит пару номеров «1/2», а табло показывает один номер. Макет берёт первый номер, у обратного направления — второй, у кольцевого маршрута — первый до станции разворота и второй после неё. Правило нужно утвердить или хранить номер на остановке маршрута.</li>
+    <li><b>Путь и платформа.</b> Вокзальное табло обычно показывает путь. Если табло нужно вокзалу, в рейс по станции нужно добавить путь, а кто-то должен его вносить.</li>
+    <li><b>Языки.</b> Для второго языка на табло нужны названия станций на казахском и английском.</li>
+    <li><b>Открытый доступ.</b> Табло работает без входа. Нужен отдельный открытый REST только на чтение: рейсы, остановки, положение, состав. Бригада, ЛНП, заявки и чек-листы в открытый REST не попадают. Грузовые рейсы (<code>transport_type</code> = Грузовая) табло не показывает.</li>
+    <li><b>Уведомления в Telegram.</b> Нужны бот и новая таблица подписок: чат Telegram, рейс, станция пассажира, события. Макет предлагает четыре события: задержка больше 10 минут и её изменение, подход поезда к станции за 30 минут, отправление и прибытие на конечную, отмена рейса и изменение состава.</li>
+  </ul>
+
+  <h2>Что в макете имитировано</h2>
+  <ul>
+    <li>Станции, линии пути и остановки пяти маршрутов взяты из <code>db-data</code> (через <code>geo.js</code> из <code>doc-dashboard1</code>); ещё пять маршрутов построены кратчайшим путём по перегонам.</li>
+    <li>В демо-данных у каждого маршрута один рейс в сутки, табло на нём почти пустое. Макет добавляет обратное направление и ещё два назначения в сутки с номерами +100 и +200.</li>
+    <li>Опоздания, положение поездов, скорость, названия и составы поездов макет генерирует детерминированно: при каждом открытии данные одинаковые. Один рейс сегодня отменён.</li>
+  </ul>
+
+  <h2>Файлы</h2>
+  <ul>
+    <li><code>v0/a-desktop.html</code>, <code>v0/a-mobile.html</code> — вариант А.</li>
+    <li><code>v0/b-desktop.html</code>, <code>v0/b-mobile.html</code>, <code>v0/b.css</code>, <code>v0/b.js</code> — вариант Б.</li>
+    <li><code>v0/common.js</code> — данные рейсов, расчёт положения и статусов, карта (SVG без внешних подложек), окно подписки Telegram; <code>v0/base.css</code> — общие стили; <code>geo.js</code> — геометрия сети и маршрутов.</li>
+  </ul>
+</div>
+<script>
+  // превью: вписать iframe в рамку
+  function fit() {
+    document.querySelectorAll('.desk, .phone').forEach((b) => {
+      const f = b.querySelector('iframe');
+      f.style.transform = 'scale(' + (b.clientWidth / f.offsetWidth) + ')';
+    });
+  }
+  window.addEventListener('resize', fit);
+  fit();
+</script>
+</body>
+</html>

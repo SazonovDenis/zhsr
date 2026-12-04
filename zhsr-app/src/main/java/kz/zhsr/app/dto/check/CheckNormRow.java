@@ -20,6 +20,14 @@ public class CheckNormRow {
     private boolean required;
     private BigDecimal numMin;
     private BigDecimal numMax;
+    /** база расчёта границ по вагону: константы EquipBasis; null - границы заданы вручную */
+    private Integer basis;
+    private BigDecimal quantityPerBasis;
+    /** способ сравнения: константы EquipQuantityKind; задан вместе с базой расчёта */
+    private Integer quantityKind;
+    private BigDecimal headTailExtra;
+    /** норма текстом, как в приказе */
+    private String normText;
     private boolean critical;
     /** неисправность заявки по нарушению; null - нарушение без заявки */
     private Long faultType;

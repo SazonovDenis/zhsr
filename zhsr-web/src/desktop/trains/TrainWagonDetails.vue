@@ -4,7 +4,7 @@
       <GroupTitle>{{ details.readiness.title }}</GroupTitle>
       <!-- плашка, пояснение и ссылки — одним текстом: пояснение продолжает строку плашки -->
       <div v-for="(e, i) in details.readiness.entries" :key="i">
-        <ReadinessChip :level="e.level">{{ e.panelTitle ?? e.title }}</ReadinessChip>
+        <ReadinessChip :level="e.level" :icon="e.icon" :svg="e.svg">{{ e.panelTitle ?? e.title }}</ReadinessChip>
         <span v-if="e.lines.length" class="wagon-details__line q-ml-xs">{{ e.lines.join('. ') }}</span>
         <template v-for="(link, li) in e.links" :key="link.text">
           <span v-if="li > 0 && e.linkJoin" class="wagon-details__line">,</span>
@@ -20,8 +20,14 @@
         </template>
       </div>
       <div v-if="details.readiness.entries.length === 0">
-        <ReadinessChip v-for="text in details.readiness.ready" :key="text" :level="ReadinessLevel.OK">
-          {{ text }}
+        <ReadinessChip
+          v-for="r in details.readiness.ready"
+          :key="r.text"
+          :level="ReadinessLevel.OK"
+          :icon="r.icon"
+          :svg="r.svg"
+        >
+          {{ r.text }}
         </ReadinessChip>
       </div>
       <div v-for="link in details.readiness.links" :key="link.text">

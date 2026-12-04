@@ -2,7 +2,9 @@
   <!-- «назад» в шапке — выход из чек-листа без сохранения; «Назад» внизу — в запуск -->
   <!-- пункты: серый фон под карточками, прокручивается блок пунктов (fill) — заголовки разделов липнут к его верху -->
   <PwaPage
-    :title="editId !== null ? t('Изменение чек-листа') : t('Чек-лист')"
+    :title="
+      editId !== null ? t(isEquip ? 'Изменение описи' : 'Изменение чек-листа') : t(isEquip ? 'Опись' : 'Чек-лист')
+    "
     :subtitle="subtitle"
     :back="exit"
     :white="!itemsShown"
@@ -30,7 +32,7 @@
             :key="m.usr.id"
             type="button"
             class="pwa-check__choice q-px-md"
-            @click="fill.checkedUsr.value = m.usr.id"
+            @click="fill.usr.value = m.usr.id"
           >
             <!-- «Список ФИО»: ФИО и под ним должность -->
             <UserOption :name="m.usr.name" :me="isMe(m.usr)" :duty="dictManager.getValue('CrewDuty', m.crewDutyType)" />
@@ -60,8 +62,17 @@
               <div class="pwa-check__line">
                 <div class="pwa-check__text" :class="{ 'pwa-check__text--bad': fill.violation(item) }">
                   {{ textOf(item) }}
+                  <template v-if="item.unit">, {{ item.unit }}</template>
                   <span v-if="item.required" class="pwa-check__bad">*</span>
-                  <div v-if="item.numMin !== null || item.numMax !== null" class="pwa-check__muted pwa-check__small">
+                  <!-- количество: требуется и было -->
+                  <div v-if="fill.isQuantity(item)" class="pwa-check__muted pwa-check__small">
+                    {{ t('Требуется: {n}', { n: numText(item.numMin) || '—' }) }} •
+                    {{ t('Было: {n}', { n: numText(item.numPrevious) || '—' }) }}
+                  </div>
+                  <div
+                    v-else-if="item.numMin !== null || item.numMax !== null"
+                    class="pwa-check__muted pwa-check__small"
+                  >
                     {{
                       t('Норма: от {min} до {max}', {
                         min: numText(item.numMin) || '…',
@@ -82,7 +93,10 @@
                   v-else-if="item.valueKind === CheckValueKind.NUMBER"
                   v-model="value(item).valueNumber"
                   class="pwa-check__input pwa-check__input--number q-px-sm"
-                  :class="{ 'pwa-check__input--bad': fill.violation(item) }"
+                  :class="{
+                    'pwa-check__input--bad': fill.violation(item),
+                    'pwa-check__input--less': fill.decreased(item),
+                  }"
                   inputmode="decimal"
                 />
               </div>
@@ -107,6 +121,8 @@
                 v-model:comment="value(item).comment"
                 v-model:photos="value(item).photos"
                 :stored="storedPhotos(item)"
+                :allowed-comment="item.allowedComment"
+                :allowed-photo="item.allowedPhoto"
                 class="q-mt-sm"
                 @remove-stored="(id) => removeStored(item, id)"
               />
@@ -131,7 +147,15 @@
 
   <!-- выход из чек-листа без сохранения: введённые значения пропадут -->
   <BottomSheet v-model:show="exitOpen" :title="t('Выйти без сохранения?')">
-    <div>{{ t('Чек-лист не окончен: введённые значения не сохранятся.') }}</div>
+    <div>
+      {{
+        t(
+          isEquip
+            ? 'Опись не окончена: введённые количества не сохранятся.'
+            : 'Чек-лист не окончен: введённые значения не сохранятся.',
+        )
+      }}
+    </div>
     <template #buttons>
       <BottomBar :actions="exitActions" @action="(key) => (key === 'stay' ? (exitOpen = false) : void leave())" />
     </template>
@@ -144,7 +168,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import UserOption from '@/shared/components/UserOption.vue'
 import type { CheckFormItem } from '@/api/checks'
-import { checkPhotoUrl, CheckObject, CheckValueKind, fetchCheckList } from '@/api/checks'
+import { checkPhotoUrl, CheckObject, CheckTemplateCode, CheckValueKind, fetchCheckList } from '@/api/checks'
 import type { RequestPhoto } from '@/api/requests'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
@@ -171,7 +195,8 @@ import PwaPage from '../components/PwaPage.vue'
 import { closeSheet, exitFill, leaveFill } from './wizardHistory'
 
 /**
- * Проведение проверки по чек-листу на телефоне (Ф-ЧЕК-03). Чек-лист и вагон выбираются при запуске (CheckStartPage) и
+ * Проведение проверки по чек-листу и составление описи на телефоне (Ф-ЧЕК-03). Пункт-количество (число с единицей
+ * измерения) показывает «Требуется» и «Было»; количество по умолчанию — «было», меньше «было» подсвечено. Чек-лист и вагон выбираются при запуске (CheckStartPage) и
  * приходят в адресе; здесь — рейс и сотрудник у чек-листа рейса и сотрудника, затем пункты карточками по разделам
  * верхнего уровня; ответ из двух вариантов — циклической кнопкой справа от текста, из большего числа — кнопками под
  * текстом. У нарушенного пункта подряд — ссылки «Добавить примечание» (поле
@@ -184,6 +209,8 @@ import { closeSheet, exitFill, leaveFill } from './wizardHistory'
 const router = useRouter()
 const busy = provideBusy()
 const fill = useCheckFill(busy)
+/** шаблон — опись экипировки: заголовки называют её описью */
+const isEquip = computed(() => fill.template.value?.code === CheckTemplateCode.EQUIPMENT)
 
 /**
  * Шаблон и вагон, выбранные в мастере начала (CheckStartPage): ?template, а у чек-листа вагона — ?wagon, ?number,
@@ -230,8 +257,9 @@ function answerClass(item: CheckFormItem): string {
   return item.checkListItemNorm !== null && item.checkDictValues.length > 0 ? 'pwa-check__answer--ok' : ''
 }
 
-/** Описание и фото — у нарушенного пункта и у заполненных. */
+/** Описание и фото — у нарушенного пункта и у заполненных; у пункта без того и другого — нет. */
 function extrasShown(item: CheckFormItem): boolean {
+  if (!item.allowedComment && !item.allowedPhoto) return false
   const v = value(item)
   return fill.violation(item) || v.comment !== '' || v.photos.length > 0 || v.stored.length > 0
 }
@@ -247,7 +275,12 @@ function removeStored(item: CheckFormItem, id: string) {
 
 const barActions = computed<BottomBarAction[]>(() => [
   { key: 'back', title: 'Назад', align: 'left' },
-  { key: 'finish', title: 'Проверка окончена', kind: 'primary', loading: fill.sending.value },
+  {
+    key: 'finish',
+    title: isEquip.value ? 'Опись окончена' : 'Проверка окончена',
+    kind: 'primary',
+    loading: fill.sending.value,
+  },
 ])
 
 // «Отменить и выйти» — слева, красная; «Продолжить» заполнение — прижата вправо, основная
@@ -377,6 +410,12 @@ $zs-check-request: #c2410c;
   &--bad {
     border-color: $zs-check-bad;
     color: $zs-check-bad;
+  }
+
+  // количество меньше «было»
+  &--less {
+    color: $zs-check-bad;
+    font-weight: 600;
   }
 }
 

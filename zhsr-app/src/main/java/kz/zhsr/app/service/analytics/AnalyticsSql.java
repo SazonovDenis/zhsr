@@ -33,16 +33,20 @@ final class AnalyticsSql {
     /**
      * Вагоны в эксплуатации на момент at: wagon, depot (депо приписки, wagon_relation), last_check_dt, last_equip_dt, last_trip_dt. Рейс вагона - отправленный рейс
      * поезда, в котором вагон числился по факту между отправлением и прибытием (прибытия нет - по момент at).
-     * Параметры: fact - слой «факт» участия, at - момент; позднее него ничего не учитывается,
-     * day - дата момента at.
+     * Параметры: fact - слой «факт» участия, equip - пометка шаблонов описей (check_list_template.code), at - момент;
+     * позднее него ничего не учитывается, day - дата момента at.
      */
     static String lastChecks() {
         return """
                 select wagon_info.wagon, wagon_relation.depot,
                        (select max(check_list.completed_dt) from check_list
-                        where check_list.wagon = wagon.id and check_list.completed_dt <= :at) as last_check_dt,
-                       (select max(equip_list.completed_dt) from equip_list
-                        where equip_list.wagon = wagon.id and equip_list.completed_dt <= :at) as last_equip_dt,
+                        join check_list_template on check_list_template.id = check_list.check_list_template
+                        where check_list.wagon = wagon.id and check_list.completed_dt <= :at
+                          and check_list_template.code is distinct from :equip) as last_check_dt,
+                       (select max(check_list.completed_dt) from check_list
+                        join check_list_template on check_list_template.id = check_list.check_list_template
+                        where check_list.wagon = wagon.id and check_list.completed_dt <= :at
+                          and check_list_template.code = :equip) as last_equip_dt,
                        (select max(trip.departed_dt) from train_wagon
                         join trip on trip.train = train_wagon.train
                         where train_wagon.wagon = wagon.id and train_wagon.kind = :fact

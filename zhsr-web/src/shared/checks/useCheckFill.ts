@@ -20,6 +20,7 @@ import { formError, shownError } from '@/shared/errors'
 import { isoDateTime } from '@/shared/format'
 import { useLoad } from '@/shared/loadable'
 import { checkReason } from './rights'
+import { numText } from './texts'
 import { treeRows } from './tree'
 
 /**
@@ -43,20 +44,23 @@ export interface CheckFillWagon {
 }
 
 /**
- * Проведение проверки по чек-листу (Ф-ЧЕК-03) — общее для десктопа и мобильной части. Шаблоны — только те, которые
- * пользователь может провести по объекту проверки. Выбраны шаблон и объект проверки — загружается чек-лист для
- * заполнения; значения живут в памяти страницы и уходят на сервер один раз по «Проверка окончена». Без связи проверка
- * не работает: ошибка запроса показывается. Исправление чек-листа (startEdit): шаблон и объект проверки — из
- * чек-листа, значения, описания и фото — сохранённые.
+ * Проведение проверки по чек-листу и составление описи (Ф-ЧЕК-03) — общее для десктопа и мобильной части. Опись —
+ * чек-лист, пункты которого — количества (число с единицей измерения): по ним форма показывает требуемое количество и
+ * количество «было» из прошлого чек-листа вагона, а количество по умолчанию — «было». Шаблоны — только те, которые
+ * пользователь может провести. Выбраны шаблон и объект проверки — загружается чек-лист для заполнения; значения живут
+ * в памяти страницы и уходят на сервер один раз по «Проверка окончена». Без связи проверка не работает: ошибка
+ * запроса показывается. Исправление чек-листа (startEdit): шаблон и объект проверки — из чек-листа, значения,
+ * описания и фото — сохранённые.
  *
  * @param busy ожидание фрейма: в него входит загрузка шаблонов и чек-листа
+ * @param code только шаблоны с этой пометкой (check_list_template.code); null — любые
  */
-export function useCheckFill(busy: Busy) {
+export function useCheckFill(busy: Busy, code: string | null = null) {
   const templates = shallowRef<CheckTemplate[]>([])
   const templateId = ref<number | null>(null)
   const wagon = shallowRef<CheckFillWagon | null>(null)
   const trip = ref<number | null>(null)
-  const checkedUsr = ref<number | null>(null)
+  const usr = ref<number | null>(null)
   /** исправляемый чек-лист; null — новый чек-лист */
   const editing = shallowRef<CheckListDetail | null>(null)
   const form = shallowRef<CheckForm | null>(null)
@@ -97,7 +101,9 @@ export function useCheckFill(busy: Busy) {
     loadError.value = null
     try {
       const all = await busy.run(fetchCheckTemplates())
-      templates.value = all.filter((x) => checkReason(x.checkObject) === '')
+      templates.value = all.filter(
+        (x) => checkReason(x.checkObject, x.code) === '' && (code === null || x.code === code),
+      )
     } catch (e) {
       loadError.value = shownError(e)
     }
@@ -109,7 +115,7 @@ export function useCheckFill(busy: Busy) {
       case CheckObject.WAGON:
         return wagon.value !== null
       case CheckObject.USR:
-        return trip.value !== null && checkedUsr.value !== null
+        return trip.value !== null && usr.value !== null
       case CheckObject.TRIP:
         return trip.value !== null
       default:
@@ -124,15 +130,21 @@ export function useCheckFill(busy: Busy) {
     if (templateId.value === null || !objectChosen.value) return
     loadError.value = null
     try {
-      const f = await busy.run(fetchCheckForm(templateId.value, wagon.value?.id ?? null))
+      const f = await busy.run(fetchCheckForm(templateId.value, wagon.value?.id ?? null, editing.value?.id ?? null))
       for (const item of f.items) {
         if (item.valueKind !== null) {
           const saved = editing.value?.values.find((v) => v.checkListTemplateItem === item.id)
           values.set(item.id, {
             valueString: saved?.valueString ?? '',
-            valueNumber:
-              saved?.valueNumber === null || saved?.valueNumber === undefined ? '' : String(saved.valueNumber),
-            checkDictValue: saved?.checkDictValue ?? null,
+            // количество по умолчанию — «было»: из прошлого чек-листа вагона
+            valueNumber: saved
+              ? saved.valueNumber === null
+                ? ''
+                : String(saved.valueNumber)
+              : item.unit !== null
+                ? numText(item.numPrevious)
+                : '',
+            checkDictValue: saved?.valueCheckDictValue ?? null,
             comment: saved?.comment ?? '',
             photos: [],
             stored: [...(saved?.photos ?? [])],
@@ -151,7 +163,7 @@ export function useCheckFill(busy: Busy) {
   })
   watch(trip, () => {
     // исправление: сотрудник задан вместе с рейсом — не сбрасывается
-    if (!editing.value || editing.value.trip?.id !== trip.value) checkedUsr.value = null
+    if (!editing.value || editing.value.trip?.id !== trip.value) usr.value = null
     if (checkObject.value === CheckObject.USR) void crewLoad.run()
   })
 
@@ -163,10 +175,18 @@ export function useCheckFill(busy: Busy) {
       wagon.value = { id: detail.wagon.id, number: detail.wagon.number, wagonType: detail.wagon.wagonType }
     } else {
       trip.value = detail.trip?.id ?? null
-      checkedUsr.value = detail.checkedUsr?.id ?? null
+      usr.value = detail.usr?.id ?? null
     }
   }
-  watch([templateId, () => wagon.value?.id, trip, checkedUsr], loadForm)
+  watch([templateId, () => wagon.value?.id, trip, usr], loadForm)
+
+  /** Пункт — количество: число с единицей измерения. */
+  function isQuantity(item: CheckFormItem): boolean {
+    return item.unit !== null
+  }
+
+  /** В чек-листе есть количества: форма показывает их таблицей «Позиция — Норма — Требуется — Было — Фактически». */
+  const quantityMode = computed(() => (form.value?.items ?? []).some((i) => isQuantity(i)))
 
   /** Пункты чек-листа в порядке дерева с глубиной. */
   const rows = computed(() => (form.value ? treeRows(form.value.items) : []))
@@ -199,6 +219,13 @@ export function useCheckFill(busy: Busy) {
     return false
   }
 
+  /** Количество меньше «было» (из прошлого чек-листа): подсвечивается. */
+  function decreased(item: CheckFormItem): boolean {
+    const v = values.get(item.id)
+    const n = v ? parseNumber(v.valueNumber) : null
+    return n !== null && !Number.isNaN(n) && item.numPrevious !== null && n < Number(item.numPrevious)
+  }
+
   const violationCount = computed(() => (form.value?.items ?? []).filter((i) => violation(i)).length)
 
   /**
@@ -218,6 +245,10 @@ export function useCheckFill(busy: Busy) {
         sendError.value = formError(t('Неверное число: {item}', { item: item.textRu }))
         return null
       }
+      if (isQuantity(item) && (n === null || Number.isNaN(n) || n < 0)) {
+        sendError.value = formError(t('Укажите количество, не меньше нуля: {item}', { item: item.textRu }))
+        return null
+      }
       const empty =
         (item.valueKind === CheckValueKind.STRING && !v.valueString.trim()) ||
         (item.valueKind === CheckValueKind.NUMBER && n === null) ||
@@ -230,15 +261,16 @@ export function useCheckFill(busy: Busy) {
     sending.value = true
     try {
       const photos = new Map<number, Blob[]>()
+      const allowed = new Set(f.items.filter((i) => i.allowedPhoto).map((i) => i.id))
       values.forEach((v, id) => {
-        if (v.photos.length > 0) photos.set(id, [...v.photos])
+        if (allowed.has(id) && v.photos.length > 0) photos.set(id, [...v.photos])
       })
       const kind = checkObject.value
       const draft = {
         checkListTemplate: templateId.value,
         wagon: kind === CheckObject.WAGON ? (wagon.value?.id ?? null) : null,
         trip: kind === CheckObject.WAGON ? null : trip.value,
-        checkedUsr: kind === CheckObject.USR ? checkedUsr.value : null,
+        usr: kind === CheckObject.USR ? usr.value : null,
         createdDt: startedAt,
         values: f.items
           .filter((i) => i.valueKind !== null)
@@ -248,8 +280,8 @@ export function useCheckFill(busy: Busy) {
               checkListTemplateItem: i.id,
               valueString: i.valueKind === CheckValueKind.STRING ? v.valueString.trim() || null : null,
               valueNumber: i.valueKind === CheckValueKind.NUMBER ? parseNumber(v.valueNumber) : null,
-              checkDictValue: i.valueKind === CheckValueKind.DICT_VALUE ? v.checkDictValue : null,
-              comment: v.comment.trim() || null,
+              valueCheckDictValue: i.valueKind === CheckValueKind.DICT_VALUE ? v.checkDictValue : null,
+              comment: i.allowedComment ? v.comment.trim() || null : null,
               photos: v.stored,
             }
           }),
@@ -271,7 +303,7 @@ export function useCheckFill(busy: Busy) {
     checkObject,
     wagon,
     trip,
-    checkedUsr,
+    usr,
     editing,
     startEdit,
     trips,
@@ -289,6 +321,9 @@ export function useCheckFill(busy: Busy) {
     loadForm,
     dictValuesOf,
     violation,
+    decreased,
+    isQuantity,
+    quantityMode,
     submit,
   }
 }

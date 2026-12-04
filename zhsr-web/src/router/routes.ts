@@ -94,13 +94,13 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'checks',
         name: 'pwa-checks',
-        meta: { tabs: true, pair: 'checks', title: 'Описи и чек-листы' },
+        meta: { tabs: true, pair: 'checks', title: 'Чек-листы' },
         component: () => pwa().then((m) => m.PwaChecksPage),
       },
       {
         path: 'checks/start',
         name: 'pwa-check-start',
-        meta: { pair: 'checks', title: 'Описи и чек-листы' },
+        meta: { pair: 'checks', title: 'Чек-листы' },
         component: () => pwa().then((m) => m.PwaCheckStartPage),
       },
       {
@@ -115,19 +115,6 @@ const routes: RouteRecordRaw[] = [
         meta: { pair: 'checks', title: 'Чек-лист' },
         props: true,
         component: () => pwa().then((m) => m.PwaCheckListPage),
-      },
-      {
-        path: 'equip/:id',
-        name: 'pwa-equip-list',
-        meta: { pair: 'equip', title: 'Опись экипировки' },
-        props: true,
-        component: () => pwa().then((m) => m.PwaEquipListPage),
-      },
-      {
-        path: 'equip/new',
-        name: 'pwa-equip-new',
-        meta: { pair: 'equip', title: 'Опись экипировки' },
-        component: () => pwa().then((m) => m.PwaEquipFillPage),
       },
       {
         path: 'analytics',
@@ -202,7 +189,7 @@ const routes: RouteRecordRaw[] = [
         name: 'wagon-equip',
         meta: { hideMenu: true },
         props: (route) => ({ id: route.params.id, number: String(route.query.number ?? '') }),
-        component: () => desktop().then((m) => m.EquipLastPage),
+        component: () => desktop().then((m) => m.CheckLastPage),
       },
       { path: 'trips', name: 'trips', component: () => desktop().then((m) => m.TripsPage) },
       { path: 'staff', name: 'staff', component: () => desktop().then((m) => m.StaffPage) },
@@ -249,7 +236,6 @@ const routes: RouteRecordRaw[] = [
         meta: { hideMenu: true },
         component: () => desktop().then((m) => m.CheckFillPage),
       },
-      { path: 'equip', name: 'equip', component: () => desktop().then((m) => m.EquipListsPage) },
       {
         path: 'analytics',
         name: 'analytics',
@@ -262,12 +248,6 @@ const routes: RouteRecordRaw[] = [
         meta: { hideMenu: true, pair: 'pwa-analytics' },
         props: true,
         component: () => desktop().then((m) => m.AnalyticsChartPage),
-      },
-      {
-        path: 'equip/new',
-        name: 'equip-new',
-        meta: { hideMenu: true },
-        component: () => desktop().then((m) => m.EquipFillPage),
       },
       {
         path: 'routes/:id',
@@ -294,18 +274,6 @@ const routes: RouteRecordRaw[] = [
         meta: { hideMenu: true },
         props: true,
         component: () => admin().then((m) => m.AdminCheckItemsPage),
-      },
-      {
-        path: 'admin/equip-templates',
-        name: 'admin-equip-templates',
-        component: () => admin().then((m) => m.AdminEquipTemplatesPage),
-      },
-      {
-        path: 'admin/equip-templates/:id',
-        name: 'admin-equip-template',
-        meta: { hideMenu: true },
-        props: true,
-        component: () => admin().then((m) => m.AdminEquipItemsPage),
       },
       ...ADMIN_TABLES.map((table) => ({
         path: `admin/tables/${table}`,

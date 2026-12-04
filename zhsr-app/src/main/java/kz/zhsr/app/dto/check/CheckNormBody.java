@@ -11,6 +11,11 @@ public record CheckNormBody(
         boolean required,
         BigDecimal numMin,
         BigDecimal numMax,
+        Integer basis,
+        BigDecimal quantityPerBasis,
+        Integer quantityKind,
+        BigDecimal headTailExtra,
+        String normText,
         boolean critical,
         Long faultType,
         List<Long> checkDictValues

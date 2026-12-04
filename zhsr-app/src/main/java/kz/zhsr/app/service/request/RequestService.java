@@ -15,7 +15,6 @@ import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.ref.WagonRef;
 import kz.zhsr.app.dto.ref.CheckTemplateRef;
-import kz.zhsr.app.dto.ref.EquipTemplateRef;
 import kz.zhsr.app.dto.request.RequestActionBody;
 import kz.zhsr.app.dto.request.RequestCounts;
 import kz.zhsr.app.dto.request.RequestDetail;
@@ -190,11 +189,6 @@ public class RequestService {
         if (check != null) {
             row.setCheckList(check.getLong("id"));
             row.setCheckListTemplate(new CheckTemplateRef(check.getLong("check_list_template")));
-        }
-        DbRec equip = db.loadSqlRec(RequestSql.equipSource(), params);
-        if (equip != null) {
-            row.setEquipList(equip.getLong("id"));
-            row.setEquipListTemplate(new EquipTemplateRef(equip.getLong("equip_list_template")));
         }
         refResolver.resolve(row);
         refResolver.resolve(row.getStatuses());

@@ -1,7 +1,6 @@
 package kz.zhsr.app.dto.wagon;
 
 import kz.zhsr.app.dto.ref.CheckTemplateRef;
-import kz.zhsr.app.dto.ref.EquipTemplateRef;
 import kz.zhsr.app.dto.ref.TripRef;
 import kz.zhsr.app.dto.ref.UserRef;
 import lombok.Getter;
@@ -34,10 +33,8 @@ public class WagonJournalRow {
     public static final int BASIS_DEPARTURE = 6;
     /** прибытие рейса */
     public static final int BASIS_ARRIVAL = 7;
-    /** проверка вагона по чек-листу: расположение и состояние не меняет */
+    /** чек-лист или опись вагона: расположение и состояние не меняет */
     public static final int BASIS_CHECK = 8;
-    /** опись экипировки вагона: расположение и состояние не меняет */
-    public static final int BASIS_EQUIP = 9;
 
     /** время события */
     private OffsetDateTime dbeg;
@@ -69,15 +66,11 @@ public class WagonJournalRow {
     private UserRef byUsr;
     /** основания, примечания из документа (прицепка, отцепка, ручная правка); null - нет */
     private String comment;
-    /** проверка вагона (check_list.id) - у BASIS_CHECK; иначе null */
+    /** чек-лист или опись вагона (check_list.id) - у BASIS_CHECK; иначе null */
     private Long checkList;
     /** шаблон чек-листа - у BASIS_CHECK; иначе null */
     private CheckTemplateRef checkListTemplate;
-    /** опись (equip_list.id) - у BASIS_EQUIP; иначе null */
-    private Long equipList;
-    /** шаблон описи - у BASIS_EQUIP; иначе null */
-    private EquipTemplateRef equipListTemplate;
-    /** число нарушений проверки или описи - у BASIS_CHECK и BASIS_EQUIP; иначе null */
+    /** число нарушений чек-листа - у BASIS_CHECK; иначе null */
     private Integer violationCount;
     /** основание-документ: train_wagon_change.id у BASIS_DETACH и BASIS_ATTACH, transfer_act.id у BASIS_TRANSFER;
      * иначе null */

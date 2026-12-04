@@ -8,7 +8,7 @@ import kz.zhsr.app.service.SqlWhere;
 import java.util.Map;
 
 /**
- * SQL проверок по чек-листу ({@link CheckService}): запросы с соединениями и подсчётом, которые не покрываются методами
+ * SQL чек-листов ({@link CheckService}): запросы с соединениями, подсчётом и порядком, которые не покрываются методами
  * Db. Логики здесь нет.
  */
 final class CheckSql {
@@ -21,12 +21,14 @@ final class CheckSql {
      */
     private static final String SELECT = """
             select check_list.id, check_list.check_list_template, check_list.wagon, check_list.trip,
-                   check_list.checked_usr, check_list.created_by_usr, check_list.created_dt, check_list.completed_dt,
+                   check_list.usr, check_list.created_by_usr, check_list.created_dt, check_list.completed_dt,
+                   check_list.repair_request,
                    (select count(*) from check_list_value
                     where check_list_value.check_list = check_list.id and check_list_value.violation) as violation_count,
                    (select count(*) from check_list_value
                     where check_list_value.check_list = check_list.id
-                      and check_list_value.repair_request is not null) as request_count
+                      and check_list_value.repair_request is not null)
+                   + (case when check_list.repair_request is null then 0 else 1 end) as request_count
             from check_list
             left join wagon on wagon.id = check_list.wagon
             """;
@@ -48,8 +50,15 @@ final class CheckSql {
         if (filter.template() != null) {
             where.add("check_list.check_list_template = :template", "template", filter.template());
         }
+        if (filter.code() != null && !filter.code().isBlank()) {
+            where.add("check_list.check_list_template in (select check_list_template.id from check_list_template"
+                      + " where check_list_template.code = :code)", "code", filter.code().trim());
+        }
         if (filter.wagon() != null) {
             where.add("check_list.wagon = :wagon", "wagon", filter.wagon());
+        }
+        if (filter.trip() != null) {
+            where.add("check_list.trip = :trip", "trip", filter.trip());
         }
         if (filter.wagons() != null && !filter.wagons().isEmpty()) {
             where.add("check_list.wagon = any(:wagons)", "wagons", filter.wagons());
@@ -71,6 +80,61 @@ final class CheckSql {
      */
     static String one() {
         return SELECT + "where check_list.id = :id";
+    }
+
+    /**
+     * Последний чек-лист вагона по шаблону, кроме чек-листа exclude. Параметры: wagon, template, exclude (0 - не
+     * исключать). Колонка id; строк нет - чек-листов не было.
+     */
+    static String last() {
+        return """
+                select check_list.id
+                from check_list
+                where check_list.wagon = :wagon and check_list.check_list_template = :template
+                  and check_list.id <> :exclude
+                order by check_list.completed_dt desc, check_list.id desc
+                limit 1
+                """;
+    }
+
+    /**
+     * Последний по времени начала чек-лист вагона с шаблонами с пометкой. Параметры: wagon, code. Колонка id.
+     */
+    static String lastOfWagon() {
+        return """
+                select check_list.id
+                from check_list
+                join check_list_template on check_list_template.id = check_list.check_list_template
+                where check_list.wagon = :wagon and check_list_template.code = :code
+                order by check_list.created_dt desc, check_list.id desc
+                limit 1
+                """;
+    }
+
+    /**
+     * Последний чек-лист каждого вагона по каждому шаблону с пометкой и число чисел ниже нижней границы (недостача);
+     * отбор последнего и недостачи - как в готовности рейса (TripReadinessLoader). Параметры: wagons, code, at - только
+     * чек-листы, завершённые не позже этого момента (null - все).
+     */
+    static String shortages() {
+        return """
+                select check_list.id, check_list.check_list_template, check_list.wagon, check_list.created_dt,
+                       (select count(*) from check_list_value
+                        where check_list_value.check_list = check_list.id
+                          and check_list_value.value_number is not null and check_list_value.num_min is not null
+                          and check_list_value.value_number < check_list_value.num_min) as shortage_count
+                from check_list
+                join check_list_template on check_list_template.id = check_list.check_list_template
+                where check_list.wagon = any(:wagons) and check_list_template.code = :code
+                  and check_list.id = (select last.id from check_list as last
+                                       where last.wagon = check_list.wagon
+                                         and last.check_list_template = check_list.check_list_template
+                                         and (cast(:at as timestamptz) is null
+                                              or last.completed_dt <= cast(:at as timestamptz))
+                                       order by last.completed_dt desc, last.id desc
+                                       limit 1)
+                order by check_list.wagon, check_list_template.sort_order, check_list_template.text_ru
+                """;
     }
 
     /**

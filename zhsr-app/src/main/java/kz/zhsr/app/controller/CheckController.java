@@ -11,6 +11,7 @@ import kz.zhsr.app.dto.check.CheckListDetail;
 import kz.zhsr.app.dto.check.CheckListDraft;
 import kz.zhsr.app.dto.check.CheckListFilter;
 import kz.zhsr.app.dto.check.CheckListRow;
+import kz.zhsr.app.dto.check.CheckListShortage;
 import kz.zhsr.app.dto.check.CheckNormBody;
 import kz.zhsr.app.dto.check.CheckNormRow;
 import kz.zhsr.app.dto.check.CheckTemplateBody;
@@ -20,6 +21,7 @@ import kz.zhsr.app.service.check.CheckAdminService;
 import kz.zhsr.app.service.check.CheckService;
 import kz.zhsr.app.service.storage.FileStorage;
 import org.springframework.core.io.InputStreamResource;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -36,11 +38,12 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
- * Чек-листы: только вызовы {@link CheckService} и {@link CheckAdminService}. Пути - как в zhsr-web (api/checks.ts).
- * Завершённый чек-лист - multipart: часть draft (JSON) и фото пунктов (части photo_&lt;id пункта шаблона&gt;).
+ * Чек-листы и описи: только вызовы {@link CheckService} и {@link CheckAdminService}. Пути - как в zhsr-web
+ * (api/checks.ts). Завершённый чек-лист - multipart: часть draft (JSON) и фото пунктов (части photo_&lt;id пункта шаблона&gt;).
  */
 @RestController
 public class CheckController {
@@ -61,13 +64,28 @@ public class CheckController {
     }
 
     @GetMapping("/check-lists/form")
-    public CheckForm form(@RequestParam long template, @RequestParam(required = false) Long wagon) throws Exception {
-        return checkService.form(template, wagon);
+    public CheckForm form(@RequestParam long template, @RequestParam(required = false) Long wagon,
+                          @RequestParam(required = false) Long exclude) throws Exception {
+        return checkService.form(template, wagon, exclude);
     }
 
     @GetMapping("/check-lists")
     public List<CheckListRow> list(CheckListFilter filter, ListSort sort) throws Exception {
         return checkService.list(filter, sort);
+    }
+
+    @GetMapping("/check-lists/shortages")
+    public List<CheckListShortage> shortages(@RequestParam List<Long> wagons,
+                                             @RequestParam(required = false)
+                                             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+                                             OffsetDateTime at) throws Exception {
+        return checkService.shortages(wagons, at);
+    }
+
+    /** Последний чек-лист вагона с шаблонами с пометкой code; таких нет - пустой ответ. */
+    @GetMapping("/check-lists/last")
+    public CheckListDetail last(@RequestParam long wagon, @RequestParam String code) throws Exception {
+        return checkService.lastOfWagon(wagon, code);
     }
 
     @GetMapping("/check-lists/{id}")

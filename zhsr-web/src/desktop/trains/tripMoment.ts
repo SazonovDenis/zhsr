@@ -2,6 +2,7 @@ import type { InjectionKey } from 'vue'
 
 import type { TrainChange, WagonProblem } from '@/api/trains'
 import type { CrewMember } from '@/api/trips'
+import type { IconName } from '@/shared/icons/icons'
 
 /** Рейс поезда, выбранный на экране поезда: состав показывается на его отправление. */
 export interface TripMoment {
@@ -26,6 +27,10 @@ export interface TripMoment {
   problems: WagonProblem[]
   /** бригада рейса */
   crew: CrewMember[]
+  /** проверки бригады по пометке шаблона: ФИО членов бригады без чек-листа по этому рейсу */
+  crewNotChecked: Record<string, string[]>
+  /** время начала последнего чек-листа проверки бригады по пометке шаблона, ISO */
+  crewCheckedDt: Record<string, string>
 }
 
 /** Действие пункта неготовности — мягкая ссылка. */
@@ -51,12 +56,23 @@ export interface ReadinessEntry {
   panelTitle?: string
   /** слово между ссылками в панели: «2 заявки, из них 1 критическая»; без него ссылки идут подряд */
   linkJoin?: string
+  /** значок плашки слева (material-иконка) */
+  icon?: string | undefined
+  /** значок плашки слева — иконка приложения (src/shared/icons); важнее icon */
+  svg?: IconName | undefined
+}
+
+/** Выполненный пункт готовности вагона: текст плашки и значок. */
+export interface ReadyItem {
+  text: string
+  icon?: string | undefined
+  svg?: IconName | undefined
 }
 
 /** Пункты готовности вагона: неготовности и выполненные пункты. */
 export interface WagonReadiness {
   entries: ReadinessEntry[]
-  ready: string[]
+  ready: ReadyItem[]
   /** действия вагона вне неготовностей: смена ответственных, когда норма не нарушена */
   links: ReadinessLink[]
   /** описи, на основании которых сделано заключение о готовности; показываются всегда */

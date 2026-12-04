@@ -369,8 +369,7 @@ const source = computed(() => (queuedItem.value ? null : requestSource(detail.va
 /** Перейти к просмотру чек-листа или описи, по которым создана заявка. */
 function openSource() {
   const s = source.value
-  if (s)
-    void router.push({ name: s.kind === 'check' ? 'pwa-check-list' : 'pwa-equip-list', params: { id: String(s.id) } })
+  if (s) void router.push({ name: 'pwa-check-list', params: { id: String(s.id) } })
 }
 
 // история с сервера; без связи её нет, остаются только записи, ожидающие отправки

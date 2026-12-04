@@ -4,6 +4,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 import kz.zhsr.app.dto.ref.CheckTemplateRef;
+import kz.zhsr.app.dto.ref.RequestRef;
 import kz.zhsr.app.dto.ref.TripRef;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.ref.WagonRef;
@@ -20,10 +21,12 @@ public class CheckListRow {
     private CheckTemplateRef checkListTemplate;
     private WagonRef wagon;
     private TripRef trip;
-    private UserRef checkedUsr;
+    private UserRef usr;
     private UserRef createdByUsr;
     private OffsetDateTime createdDt;
     private OffsetDateTime completedDt;
+    /** заявка на весь чек-лист; null - заявки на весь чек-лист нет */
+    private RequestRef repairRequest;
     /** число нарушений */
     private int violationCount;
     /** число созданных заявок */

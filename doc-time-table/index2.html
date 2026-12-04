@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Версия 2. Табло поездов: задача и варианты дизайна</title>
+<link rel="stylesheet" href="v2/base.css">
+<style>
+  body { background: #f6f7f9; color: #101828; line-height: 1.55; }
+  .wrap { max-width: 74rem; margin: 0 auto; padding: 2.4rem 1.6rem 4rem; }
+  h1 { font-size: 2.4rem; margin: 0 0 0.4rem; letter-spacing: -0.02em; }
+  h2 { font-size: 1.5rem; margin: 3rem 0 0.8rem; }
+  h3 { font-size: 1.15rem; margin: 0 0 0.4rem; }
+  p, li { color: #344054; }
+  .lead { font-size: 1.1rem; color: #475467; }
+  ol.q { padding-left: 1.4rem; }
+  ol.q li { margin: 0.3rem 0; }
+  ol.q li b { color: #101828; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 0.8rem; overflow: hidden; font-size: 0.9rem; }
+  th, td { text-align: left; padding: 0.6rem 0.8rem; border-bottom: 0.1rem solid #eaecf0; vertical-align: top; }
+  th { background: #f2f4f7; font-size: 0.8rem; color: #475467; }
+  code { background: #f2f4f7; padding: 0.1rem 0.3rem; border-radius: 0.3rem; font-size: 0.85em; }
+  .ok { color: #067647; font-weight: 600; }
+  .calc { color: #1f4fd1; font-weight: 600; }
+  .card { background: #fff; border-radius: 1rem; padding: 1.4rem; box-shadow: 0 0.1rem 0.3rem rgba(16, 24, 40, 0.06); margin-top: 1rem; }
+  .shots { display: flex; gap: 1rem; align-items: flex-start; margin-top: 1rem; }
+  .desk { flex: 1; aspect-ratio: 16 / 9; position: relative; overflow: hidden; border-radius: 0.6rem; border: 0.1rem solid #e4e7ec; }
+  .desk iframe { position: absolute; left: 0; top: 0; width: 1600px; height: 900px; border: 0; transform-origin: 0 0; }
+  .phone { width: 13rem; height: 26.7rem; position: relative; overflow: hidden; border-radius: 1.6rem; border: 0.4rem solid #0d0f12; flex: none; }
+  .phone iframe { position: absolute; left: 0; top: 0; width: 390px; height: 800px; border: 0; transform-origin: 0 0; }
+  .links { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.8rem; }
+  .links a { padding: 0.5rem 0.9rem; border-radius: 0.6rem; background: #101828; color: #fff; text-decoration: none; font-weight: 600; font-size: 0.9rem; }
+  .links a.sec { background: #e4e7ec; color: #101828; }
+  ul { padding-left: 1.2rem; }
+  .muted { color: #667085; font-size: 0.9rem; }
+  .ver { font-size: 0.9rem; color: #667085; }
+  .ver a { color: #1f4fd1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="ver"><a href="index0.html">версия 0</a> • <a href="index1.html">версия 1</a> • Версия 2</p>
+  <h1>Табло поездов</h1>
+  <p class="lead">Точка входа — снова расписание станции, как в версии 0. Акценты сдвинуты на два главных вопроса: строка табло прежде всего говорит, когда поезд будет на станции на самом деле и что изменилось. Нажатие на строку открывает поезд для этой станции.</p>
+
+  <h2>Что изменилось по сравнению с версиями 0 и 1</h2>
+  <ul>
+    <li><b>Вместо поиска поезда — табло станции</b> (из версии 0): станция, «Прибытие / Отправление», поезда на ближайшие сутки. Первым стоит отправление.</li>
+    <li><b>Строка табло:</b> слева крупно время с учётом опоздания, под ним зачёркнутое расписание. Рядом так же крупно и на одной линии со временем — город назначения (или отправления). Под городом название поезда, под ним мельче и бледнее номер и «где поезд»: «в пути, 181 км», «стоит в Сары-Шаган».</li>
+    <li><b>Статус справа</b>, как в версии 0: «Вовремя» — зелёным текстом без плашки, «Посадка» — яркой синей плашкой, «Прибыл» — спокойной, задержка («позже на 25 мин») — оранжевой, «Отменён» — красной. Под статусом — какое событие и через сколько: «посадка через 2 ч 55 мин», «посадка ожидается», «отправление через 12 мин», «прибытие через 40 мин». Ушедшие и прибывшие поезда видны только 10 минут, прибывшие не гасятся.</li>
+    <li><b>Карточка поезда</b> (из версии 1): «Когда + Изменения», полоса «где поезд» и карта участка от поезда до станции, лента изменений, остановки, кнопка Telegram.</li>
+    <li><b>Режим «Я в поезде»</b> сохранён: переключатель в карточке. Станцией назначения становится конечная (или станция табло, если открыто прибытие), главный блок отвечает «Приедем в … в …».</li>
+    <li>Схема состава, путь и платформа, второй язык и счётчики поездов не показываются.</li>
+  </ul>
+
+  <h2>Вариант А «Табло»</h2>
+  <div class="card">
+    <ul>
+      <li><b>Десктоп:</b> табло станции на всю ширину слева, справа — карточка выбранного поезда с картой. Пока поезд не выбран, справа карта всех поездов в пути.</li>
+      <li><b>Телефон:</b> «Табло» и «Карта» листаются пальцем. Экран поезда тоже листается: «Когда», «Карта», «Остановки». Кнопка «Получать уведомления в Telegram» закреплена внизу.</li>
+    </ul>
+    <div class="shots">
+      <div class="desk"><iframe src="v2/a-desktop.html?train=109" loading="lazy" title="Вариант А, десктоп"></iframe></div>
+      <div class="phone"><iframe src="v2/a-mobile.html" loading="lazy" title="Вариант А, телефон"></iframe></div>
+    </div>
+    <div class="links"><a href="v2/a-desktop.html">Десктоп</a><a href="v2/a-mobile.html">Телефон</a><a class="sec" href="v2/a-mobile.html?train=109">Поезд с опозданием</a><a class="sec" href="v2/a-mobile.html?kind=arr&amp;train=24">Отменённый рейс</a><a class="sec" href="v2/a-mobile.html?st=Караганда&amp;train=1&amp;mode=ride">Режим «Я в поезде»</a></div>
+  </div>
+
+  <h2>Вариант Б «Карта»</h2>
+  <div class="card">
+    <ul>
+      <li><b>Десктоп:</b> карта на весь экран, табло станции на панели слева. Выбранный поезд заменяет табло на панели, а карта показывает только этот поезд, его маршрут и станцию.</li>
+      <li><b>Телефон:</b> карта сразу на экране, табло в шторке снизу. После выбора поезда шторка показывает «Когда + Изменения» и кнопку «Получать уведомления в Telegram»; развёрнутая шторка добавляет «где поезд», изменения и остановки.</li>
+    </ul>
+    <div class="shots">
+      <div class="desk"><iframe src="v2/b-desktop.html?train=109" loading="lazy" title="Вариант Б, десктоп"></iframe></div>
+      <div class="phone"><iframe src="v2/b-mobile.html?train=109" loading="lazy" title="Вариант Б, телефон"></iframe></div>
+    </div>
+    <div class="links"><a href="v2/b-desktop.html">Десктоп</a><a href="v2/b-mobile.html">Телефон</a><a class="sec" href="v2/b-desktop.html?train=109">Поезд с опозданием</a><a class="sec" href="v2/b-mobile.html?kind=arr&amp;train=24">Отменённый рейс</a><a class="sec" href="v2/b-mobile.html?st=Караганда&amp;train=1&amp;mode=ride">Режим «Я в поезде»</a></div>
+  </div>
+  <p class="muted">Параметры адреса: <code>?st=Караганда</code> — станция табло, <code>&amp;kind=arr</code> — прибытие, <code>&amp;train=2</code> — открыть поезд, <code>&amp;mode=ride</code> — режим «Я в поезде», <code>&amp;t=21:30</code> — время суток для показа. Мобильные макеты на широком экране показываются в рамке телефона.</p>
+
+  <h2>Откуда берутся ответы</h2>
+  <table>
+    <tr><th>Вопрос</th><th>Данные Жолсерік</th><th></th></tr>
+    <tr><td>Строки табло станции</td><td><code>route_station</code> с <code>have_stop</code> по станции + <code>trip.planned_dt</code></td><td class="ok">есть</td></tr>
+    <tr><td>1. Прогноз времени на станции</td><td>Расписание плюс текущее опоздание. Опоздание — положение поезда (<code>train_geo_location</code>), спроецированное на линию маршрута (<code>stage_point</code>), против расписания.</td><td class="calc">вычисляется</td></tr>
+    <tr><td>2. Отмена рейса</td><td><code>trip.trip_status_type</code> = Отменён</td><td class="ok">есть</td></tr>
+    <tr><td>2. Что изменилось: проезд станций, рост опоздания</td><td>Момент, когда GPS поезда прошёл <code>station_point</code> остановки; отправление рейса — <code>trip.departed_dt</code></td><td class="calc">вычисляется</td></tr>
+    <tr><td>3. Где поезд, сколько км до станции</td><td><code>train_geo_location</code>, <code>route_station.km</code></td><td class="calc">вычисляется</td></tr>
+    <tr><td>3. Карта</td><td><code>stage</code> + <code>stage_point</code>, <code>station_point</code> — без внешних карт</td><td class="ok">есть</td></tr>
+    <tr><td>4. Уведомления</td><td>Новое: бот Telegram и таблица подписок (чат, рейс, станция, события)</td><td>нужно сделать</td></tr>
+  </table>
+
+  <h2>Что решить до разработки</h2>
+  <ul>
+    <li><b>Источник GPS.</b> ТЗ не описывает, кто пишет <code>train_geo_location</code>. Без GPS колонка «Изменения» знает только отмену и опоздание отправления с начальной станции.</li>
+    <li><b>Номер поезда на табло.</b> Маршрут хранит пару номеров «1/2», а строка табло показывает один. Макет берёт первый номер для прямого направления и второй для обратного; у кольцевого маршрута — первый до станции разворота и второй после неё. Правило нужно утвердить.</li>
+    <li><b>Открытый доступ.</b> Табло работает без входа. Нужен открытый REST только на чтение: табло станции, рейс, остановки, прогноз, положение, события. Бригада, ЛНП, заявки, чек-листы и грузовые рейсы в него не попадают.</li>
+    <li><b>Telegram.</b> Нужны бот и таблица подписок. Макет предлагает: отмена — всегда; задержка больше 10 минут и её изменение; подход к станции за 30 минут; отправление с начальной станции.</li>
+  </ul>
+
+  <h2>Что в макете имитировано</h2>
+  <ul>
+    <li>Станции, линии пути и остановки пяти маршрутов взяты из <code>db-data</code> (через <code>geo.js</code> из <code>doc-dashboard1</code>); ещё пять маршрутов построены кратчайшим путём по перегонам.</li>
+    <li>Макет добавляет обратные направления и ещё два рейса в сутки с номерами +100 и +200, иначе табло почти пустое.</li>
+    <li>Опоздания и положение поездов макет генерирует детерминированно: при каждом открытии данные одинаковые. Рейс № 24 сегодня отменён, отправление № 109 из Астаны задерживается на 25 минут.</li>
+  </ul>
+
+  <h2>Файлы</h2>
+  <ul>
+    <li><code>v2/a-desktop.html</code>, <code>v2/a-mobile.html</code> — вариант А; <code>v2/b-desktop.html</code>, <code>v2/b-mobile.html</code> — вариант Б.</li>
+    <li><code>board.js</code> — строки табло и карточка поезда; <code>ui.js</code> — расчёт ответа (прогноз, изменения, где поезд) и общие блоки; <code>common.js</code> — рейсы, табло, положение, карта, окно подписки Telegram; <code>light.css</code>, <code>base.css</code> (всё в <code>v2/</code>) — стили; <code>geo.js</code> — геометрия сети и маршрутов.</li>
+  </ul>
+</div>
+<script>
+  // превью: вписать iframe в рамку
+  function fit() {
+    document.querySelectorAll('.desk, .phone').forEach((b) => {
+      const f = b.querySelector('iframe');
+      f.style.transform = 'scale(' + (b.clientWidth / f.offsetWidth) + ')';
+    });
+  }
+  window.addEventListener('resize', fit);
+  fit();
+</script>
+</body>
+</html>

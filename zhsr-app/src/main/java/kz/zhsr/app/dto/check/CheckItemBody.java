@@ -10,6 +10,9 @@ public record CheckItemBody(
         String textEn,
         Integer valueKind,
         Long checkDict,
+        String unit,
+        boolean allowedPhoto,
+        boolean allowedComment,
         int sortOrder,
         boolean disabled
 ) {

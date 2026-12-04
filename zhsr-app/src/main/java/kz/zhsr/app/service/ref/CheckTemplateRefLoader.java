@@ -36,6 +36,7 @@ class CheckTemplateRefLoader extends RefLoader<CheckTemplateRef> {
         ref.setTextRu(rec.getString("text_ru"));
         ref.setTextKk((String) rec.get("text_kk"));
         ref.setTextEn((String) rec.get("text_en"));
+        ref.setCode((String) rec.get("code"));
     }
 
 }

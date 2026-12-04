@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вариант Б «Карта» — десктоп</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="b.css">
+<style>
+  body { overflow: hidden; height: 100vh; position: relative; }
+  .panel { position: absolute; left: 1rem; top: 1rem; bottom: 1rem; width: 28rem; border-radius: 1.2rem; box-shadow: 0 0.4rem 2rem rgba(16, 24, 40, 0.14); padding: 1.2rem 1.2rem 0; gap: 0.8rem; z-index: 2; }
+  .panel .scroll { margin: 0 -1.2rem; padding: 0 1.2rem 1.2rem; }
+  .counters { position: absolute; top: 1rem; right: 1rem; display: flex; gap: 0.5rem; z-index: 2; }
+  .counters div { background: #fff; border-radius: 0.8rem; padding: 0.5rem 0.9rem; box-shadow: var(--ctl-shadow); }
+  .counters b { font-size: 1.3rem; display: block; line-height: 1.1; }
+  .counters span { font-size: 0.75rem; color: var(--muted); }
+  .counters .late b { color: var(--m-late); }
+  .map-ctl { right: 1rem; bottom: 1rem; z-index: 2; }
+  .legend { position: absolute; right: 4.2rem; bottom: 1rem; background: rgba(255, 255, 255, 0.85); border-radius: 0.6rem; padding: 0.5rem 0.8rem; font-size: 0.8rem; color: var(--fg2); display: flex; gap: 1rem; z-index: 2; }
+  .legend i { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 50%; margin-right: 0.35rem; vertical-align: -0.05rem; }
+</style>
+</head>
+<body>
+<div class="map-layer"><svg class="map" id="map"></svg></div>
+
+<div class="panel">
+  <div class="brand"><span class="logo"></span><div><b>Поезда онлайн</b><small>расписание, табло и карта</small></div><div class="clk num"><span id="clock"></span><small id="date"></small></div></div>
+  <div id="listHead">
+    <label class="search"><span class="ic" id="sic"></span><input id="q" placeholder="Номер поезда или станция"></label>
+    <div class="ptabs" style="margin-top:0.8rem"><button data-v="trains" class="on">Поезда</button><button data-v="station">Табло станции</button></div>
+  </div>
+  <div class="scroll" id="box"></div>
+</div>
+
+<div class="counters" id="counters"></div>
+<div class="legend"><span><i style="background:var(--m-train)"></i>по расписанию</span><span><i style="background:var(--m-late)"></i>опаздывает</span><span><i style="border:0.15rem solid var(--m-train)"></i>на станции</span></div>
+<div class="map-ctl"><button id="zin" title="Приблизить"></button><button id="zout" title="Отдалить"></button><button id="zfit" title="Вся сеть"></button></div>
+
+<script src="../geo.js"></script>
+<script src="common.js"></script>
+<script src="b.js"></script>
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s);
+document.querySelector('.logo').innerHTML = TT.I.train;
+$('#sic').innerHTML = TT.I.search;
+$('#zin').innerHTML = TT.I.plus; $('#zout').innerHTML = TT.I.minus; $('#zfit').innerHTML = TT.I.fit;
+let view = 'trains', sel = null;
+const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize);
+const map = new TT.MapView($('#map'), { onSelect: (tr) => pick(tr, true), onEmpty: () => sel && pick(null), pad: () => ({ l: 30 * rem() }) });
+$('#zin').onclick = () => map.zoomBy(1 / 1.5);
+$('#zout').onclick = () => map.zoomBy(1.5);
+$('#zfit').onclick = () => map.fitAll();
+
+document.querySelectorAll('#listHead .ptabs button').forEach((b) => b.onclick = () => {
+  view = b.dataset.v;
+  document.querySelectorAll('#listHead .ptabs button').forEach((x) => x.classList.toggle('on', x === b));
+  $('.search').style.display = view === 'trains' ? '' : 'none';
+  render();
+});
+$('#q').oninput = () => render();
+
+function render() {
+  const t = TT.now();
+  if (sel) {
+    $('#listHead').style.display = 'none';
+    B.detail($('#box'), sel, t, { onBack: () => pick(null) });
+  } else {
+    $('#listHead').style.display = '';
+    if (view === 'trains') B.list($('#box'), $('#q').value, t, (tr) => pick(tr));
+    else B.stationBoard($('#box'), t, (tr) => pick(tr), { onStation: (sid) => map.setStation(sid) });
+    if (view === 'trains') map.setStation(null);
+  }
+}
+function renderMap() {
+  const t = TT.now();
+  map.setTrains(TT.active(t));
+  const c = TT.counters(t);
+  $('#counters').innerHTML = '<div><b class="num">' + c.run + '</b><span>в пути</span></div><div class="late"><b class="num">' + c.late + '</b><span>опаздывают</span></div><div><b class="num">' + c.wait + '</b><span>ожидают отправления</span></div><div><b class="num">' + c.done + '</b><span>прибыли сегодня</span></div>';
+}
+function pick(tr, fromMap) {
+  sel = tr;
+  $('#box').scrollTop = 0;
+  render();
+  map.select(tr, TT.now());
+  if (tr && !fromMap) map.fitTrip(tr);
+  if (!tr) map.fitAll();
+}
+function tick() { const t = TT.now(); $('#clock').textContent = TT.fmtT(t); $('#date').textContent = TT.fmtDay(t); }
+setInterval(tick, 1000);
+setInterval(() => { renderMap(); if (sel) map.select(sel, TT.now()); if (!document.activeElement || document.activeElement.tagName !== 'SELECT') render(); }, 30000);
+tick(); render(); renderMap();
+const qs = new URLSearchParams(location.search);
+if (qs.get('train')) setTimeout(() => pick(TT.byNum(qs.get('train'), TT.now())), 60);
+if (qs.get('view') === 'station') setTimeout(() => document.querySelector('[data-v=station]').click(), 60);
+</script>
+</body>
+</html>

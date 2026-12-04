@@ -32,8 +32,8 @@
 import { computed, provide, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
-import type { EquipListShortage } from '@/api/equip'
-import { fetchEquipShortages } from '@/api/equip'
+import type { CheckListShortage } from '@/api/checks'
+import { CheckTemplateCode, fetchCheckShortages } from '@/api/checks'
 import type { WagonRequestCount } from '@/api/requests'
 import { fetchOpenRequestCounts } from '@/api/requests'
 import type { TrainCard, TrainChange, TrainMoment, TrainMomentWagon, TrainWagon } from '@/api/trains'
@@ -48,6 +48,8 @@ import { actionsMenu } from '@/shared/components/table/rowMenu'
 import type { RowAction } from '@/shared/components/table/rowMenu'
 import { defineColumns } from '@/shared/components/table/types'
 import { ReadinessLevel } from '@/shared/constants/ReadinessLevel'
+import { WagonProblemType } from '@/shared/constants/WagonProblemType'
+import { PROBLEM_ICONS, ReadinessIcon } from '@/shared/trips/readinessIcons'
 import { CrewDuty, LocationType, RoleType, TripStatus } from '@/shared/constants/systemDicts'
 import type { ShownError } from '@/shared/errors'
 import { notifyError, shownError } from '@/shared/errors'
@@ -393,6 +395,7 @@ function departureEntries(wagon: number): ReadinessEntry[] {
   const own = issues.value.filter((x) => x.wagon === wagon)
   const res: ReadinessEntry[] = own.map((x) => ({
     title: x.text,
+    icon: ReadinessIcon.PLAN_PENDING,
     level: ReadinessLevel.PROBLEM,
     lines: x.details,
     links: [],
@@ -409,6 +412,9 @@ function departureEntries(wagon: number): ReadinessEntry[] {
           : elsewhere
             ? t('На другой станции')
             : t('Нужна передача на станцию'),
+        icon: PROBLEM_ICONS[
+          otherSection ? WagonProblemType.SECTION : elsewhere ? WagonProblemType.STATION : WagonProblemType.YARD
+        ],
         level: otherSection ? ReadinessLevel.CRITICAL : ReadinessLevel.PROBLEM,
         lines: [
           t('На момент отправления: {place} • {kind}', {
@@ -506,7 +512,7 @@ const transfer: ReadinessSource['transfer'] = {
 }
 
 // описи вагонов состава для колонки «Готовность»; null — ещё не загружены
-const equipLists = shallowRef<EquipListShortage[] | null>(null)
+const equipLists = shallowRef<CheckListShortage[] | null>(null)
 const equipError = ref<ShownError | null>(null)
 /** Вагоны, описи которых нужны, через запятую; пусто — колонки «Готовность» нет или состав пуст. */
 const equipWagons = computed(() => (withReadiness.value ? after.value.map((m) => m.wagon.wagon).join(',') : ''))
@@ -520,7 +526,7 @@ async function loadEquip() {
   equipLists.value = null
   if (!key) return
   try {
-    const lists = await fetchEquipShortages(key.split(',').map(Number), at)
+    const lists = await fetchCheckShortages(key.split(',').map(Number), at)
     if (equipWagons.value === key && equipAt.value === at) equipLists.value = lists
   } catch (e) {
     if (equipWagons.value === key && equipAt.value === at) equipError.value = shownError(e)
@@ -563,17 +569,25 @@ const requests: ReadinessSource['requests'] = {
 
 const equip: ReadinessSource['equip'] = {
   lists: (wagon) => equipLists.value?.filter((l) => l.wagon.id === wagon) ?? null,
-  // раздел «Описи»: поиск по номеру вагона, период — день описи, опись выбрана
+  // раздел «Чек-листы и описи»: поиск по номеру вагона, период — день описи, опись выбрана
   open: (list, number) => {
     const day = isoDateTime(new Date(list.createdDt)).slice(0, 10)
-    void router.push({ name: 'equip', query: { query: number, from: day, to: day, id: String(list.id) } })
+    void router.push({
+      name: 'checks',
+      query: { query: number, from: day, to: day, code: CheckTemplateCode.EQUIPMENT, id: String(list.id) },
+    })
   },
   createReason: () => equipReason(),
   // новая опись с уже выбранным вагоном
   create: (w) =>
     void router.push({
-      name: 'equip-new',
-      query: { wagon: String(w.wagon), number: w.number, wagonType: String(w.wagonType) },
+      name: 'check-new',
+      query: {
+        code: CheckTemplateCode.EQUIPMENT,
+        wagon: String(w.wagon),
+        number: w.number,
+        wagonType: String(w.wagonType),
+      },
     }),
 }
 

@@ -48,11 +48,18 @@ classes:
       - {name: DEPARTURE, value: '1', description: 'Отправление: план ответственных на рейс, его отрабатывает отметка отправления.'}
       - {name: ARRIVAL, value: '2', description: 'Прибытие: план ответственных после рейса, его отрабатывает отметка прибытия.'}
 
+  kz.zhsr.app.constants.CheckTemplateCode:
+    file: zhsr-app/src/main/java/kz/zhsr/app/constants/CheckTemplateCode.java
+    constants:
+      - {name: EQUIPMENT, value: 'trip-check:equipment', description: 'Опись экипировки вагона: шаблоны «Экипировка (Приказ №545)», «Опись имущества». Роли - {@link kz.zhsr.app.service.check.CheckRights#EQUIP}; готовность рейса и журнал вагона считают недостачу по ним.'}
+      - {name: MEDICAL, value: 'trip-check:medical', description: Медосмотр члена бригады.}
+      - {name: BRIEFING, value: 'trip-check:briefing', description: Инструктаж члена бригады.}
+
   kz.zhsr.app.constants.CheckObject:
     file: zhsr-app/src/main/java/kz/zhsr/app/constants/CheckObject.java
     constants:
       - {name: WAGON, value: '1', description: 'Вагон: check_list.wagon.'}
-      - {name: USR, value: '2', description: 'Сотрудник: check_list.checked_usr.'}
+      - {name: USR, value: '2', description: 'Сотрудник: check_list.usr.'}
       - {name: TRIP, value: '3', description: 'Рейс: check_list.trip.'}
 
   kz.zhsr.app.constants.CheckValueKind:

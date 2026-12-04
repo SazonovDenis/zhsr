@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Версия 2, вариант А «Табло» — телефон</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="light.css">
+<style>
+  @media (max-width: 47.9rem) { html, body { height: 100%; } body .device { height: 100dvh; } }
+  .device { background: var(--page); }
+  .scr { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--page); }
+  .scr[hidden] { display: none; }
+
+  .top { background: #fff; padding: 1rem 1.1rem 0; border-bottom: 0.1rem solid var(--line); flex: none; }
+  /* тёмный заголовок: вокзал и время */
+  .top .row1 { display: flex; align-items: flex-end; justify-content: space-between; gap: 0.6rem; margin: -1rem -1.1rem 0; padding: 0.7rem 1.1rem 0.6rem; background: var(--fg); color: #fff; }
+  .top .row1 small { display: block; font-size: 0.6rem; color: #98a2b3; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700; }
+  .top .stsel { font-size: 1.2rem; max-width: 15rem; color: #fff; }
+  .top .stsel option { color: var(--fg); }
+  .top .clk { font-size: 1.2rem; font-weight: 700; }
+  .top .kind { display: flex; margin-top: 0.7rem; }
+  .top .kind button { flex: 1; }
+  .tabs { display: flex; gap: 1.4rem; margin-top: 0.7rem; position: relative; }
+  .tabs button { background: none; border: 0; padding: 0.3rem 0 0.7rem; font-weight: 700; color: var(--muted); cursor: pointer; }
+  .tabs button.on { color: var(--fg); }
+  .tabs .ind { position: absolute; bottom: -0.1rem; height: 0.2rem; background: var(--blue); transition: left 0.2s, width 0.2s; }
+  .tabs .hint { margin-left: auto; font-size: 0.75rem; color: var(--muted); align-self: center; padding-bottom: 0.7rem; }
+  .pager { flex: 1; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; min-height: 0; }
+  .pager::-webkit-scrollbar { display: none; }
+  .pg { flex: none; width: 100%; height: 100%; scroll-snap-align: start; overflow-y: auto; scrollbar-width: none; }
+  .pg.pad { padding: 0; background: #fff; }
+  .pg.mp { position: relative; background: var(--m-bg); display: flex; flex-direction: column; }
+  .pg.mp .where { border-radius: 0; border: 0; border-bottom: 0.1rem solid var(--line); padding: 0.8rem 1.1rem; }
+  .pg.mp .mwrap { position: relative; flex: 1; min-height: 0; }
+  .pg.mp .map-ctl { right: 0.8rem; bottom: 0.8rem; }
+
+  /* экран поезда */
+  .top .trow { display: flex; align-items: center; gap: 0.6rem; }
+  .top .back { border: 0; background: var(--soft); width: 2.2rem; height: 2.2rem; border-radius: 50%; display: grid; place-items: center; cursor: pointer; flex: none; }
+  .top .trn { min-width: 0; display: flex; align-items: center; gap: 0.5rem; }
+  .top .trn > div { min-width: 0; }
+  .top .trn b { font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  .top .trn small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .top .ctl { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.8rem; }
+  .top .ctl .mode button { padding: 0.4rem 0.6rem; font-size: 0.85rem; }
+  .top .ctl .mystop { flex: 1; min-width: 0; font-size: 0.95rem; }
+  .card { background: #fff; padding: 0 1.1rem 0.6rem; }
+  .card .sec { margin-top: 0.8rem; }
+  .foot { background: #fff; padding: 0.7rem 0.9rem 0.9rem; border-top: 0.1rem solid var(--line); flex: none; }
+  .where .w-line { margin-left: 0.3rem; margin-right: 0.3rem; }
+</style>
+</head>
+<body class="phone">
+<div class="device narrow">
+  <section class="scr" id="boardScr">
+    <div class="top">
+      <div class="row1"><div><small>Вокзал</small><select class="stsel" id="st"></select></div><span class="clk num" id="clock"></span></div>
+      <nav class="kind" id="kind"><button data-k="dep">Отправление</button><button data-k="arr">Прибытие</button></nav>
+      <div class="tabs" id="tabs1"><button class="on">Табло</button><button>Карта</button><span class="hint">листайте ⟷</span><i class="ind"></i></div>
+    </div>
+    <div class="pager" id="pager1">
+      <div class="pg" id="rows"></div>
+      <div class="pg mp"><div class="mwrap"><svg class="map" id="map1"></svg><div class="map-ctl"><button id="z1in"></button><button id="z1out"></button></div></div></div>
+    </div>
+  </section>
+
+  <section class="scr" id="train" hidden>
+    <div class="top">
+      <div class="trow"><button class="back" id="back"></button><div class="trn" id="trn"></div></div>
+      <div class="ctl"><div class="mode" id="mode"><button data-m="wait" class="on">Жду</button><button data-m="ride">Я в поезде</button></div><span id="stSel" style="flex:1;min-width:0;display:flex"></span></div>
+      <div class="tabs" id="tabs2"><button class="on">Когда</button><button>Карта</button><button>Остановки</button><span class="hint">листайте ⟷</span><i class="ind"></i></div>
+    </div>
+    <div class="pager" id="pager2">
+      <div class="pg pad"><div id="hero"></div><div id="where"></div><div class="card"><div class="sec">Что изменилось</div><div id="ev"></div></div></div>
+      <div class="pg mp"><div id="where2"></div><div class="mwrap"><svg class="map" id="map2"></svg><div class="map-ctl"><button id="z2in"></button><button id="z2out"></button></div></div></div>
+      <div class="pg pad"><div class="card" style="padding-top:0.9rem"><div id="stops"></div></div></div>
+    </div>
+    <div class="foot"><button class="tg-btn" id="tg"></button></div>
+  </section>
+</div>
+<script src="../geo.js"></script>
+<script src="common.js"></script>
+<script src="ui.js"></script>
+<script src="board.js"></script>
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s);
+$('#back').innerHTML = TT.I.back;
+[['#z1in', 'plus'], ['#z1out', 'minus'], ['#z2in', 'plus'], ['#z2out', 'minus']].forEach(([s, i]) => $(s).innerHTML = TT.I[i]);
+const init = BD.fromUrl(TT.now());
+let sid = init.sid, kind = init.kind, cur = null;
+
+// вкладки и листание
+function pagerTabs(tabs, pager) {
+  const btns = [...tabs.querySelectorAll('button')], ind = tabs.querySelector('.ind');
+  const mark = (i) => { btns.forEach((b, j) => b.classList.toggle('on', i === j)); ind.style.left = btns[i].offsetLeft + 'px'; ind.style.width = btns[i].offsetWidth + 'px'; };
+  btns.forEach((b, i) => b.onclick = () => pager.scrollTo({ left: i * pager.clientWidth, behavior: 'smooth' }));
+  pager.addEventListener('scroll', () => mark(Math.round(pager.scrollLeft / pager.clientWidth)));
+  requestAnimationFrame(() => mark(0));
+  return mark;
+}
+pagerTabs($('#tabs1'), $('#pager1'));
+const mark2 = pagerTabs($('#tabs2'), $('#pager2'));
+
+const map1 = new TT.MapView($('#map1'), { onSelect: (tr) => openTrip(tr) });
+const map2 = new TT.MapView($('#map2'), { only: true });
+$('#z1in').onclick = () => map1.zoomBy(1 / 1.5); $('#z1out').onclick = () => map1.zoomBy(1.5);
+$('#z2in').onclick = () => map2.zoomBy(1 / 1.5); $('#z2out').onclick = () => map2.zoomBy(1.5);
+
+$('#st').innerHTML = BD.stationOptions(sid);
+$('#st').onchange = (e) => { sid = +e.target.value; map1.setStation(sid); renderBoard(); };
+const markKind = () => document.querySelectorAll('#kind button').forEach((x) => x.classList.toggle('on', x.dataset.k === kind));
+document.querySelectorAll('#kind button').forEach((b) => b.onclick = () => { kind = b.dataset.k; markKind(); renderBoard(); });
+markKind();
+$('#back').onclick = () => { cur = null; $('#train').hidden = true; $('#boardScr').hidden = false; };
+document.querySelectorAll('#mode button').forEach((b) => b.onclick = () => {
+  cur.mode = b.dataset.m;
+  cur.si = cur.mode === 'ride' ? BD.rideStop(cur) : cur.home;
+  render(true);
+});
+$('#tg').onclick = () => TT.telegramSheet(cur.trip, cur.trip.stops[cur.si].name, '');
+
+function renderBoard() {
+  const t = TT.now(), rows = BD.rows(sid, kind, t);
+  $('#rows').innerHTML = BD.listHtml(rows, kind, t);
+  $('#rows').querySelectorAll('.r').forEach((e) => e.onclick = () => open(TT.trips.find((x) => x.id === +e.dataset.id), +e.dataset.si));
+}
+function renderMap() { map1.setTrains(TT.active(TT.now())); map2.setTrains(TT.active(TT.now())); }
+
+function open(tr, si) {
+  cur = { trip: tr, si, home: si, kind, mode: 'wait' };
+  $('#boardScr').hidden = true; $('#train').hidden = false;
+  $('#pager2').scrollLeft = 0;
+  render(true);
+  requestAnimationFrame(() => mark2(0));
+}
+function openTrip(tr) {
+  const i = tr.stops.findIndex((s) => s.sid === sid && s.stop);
+  open(tr, i >= 0 ? i : U.defaultStop(tr));
+}
+function render(fit) {
+  if (!cur) return;
+  const t = TT.now();
+  document.querySelectorAll('#mode button').forEach((x) => x.classList.toggle('on', x.dataset.m === cur.mode));
+  const a = BD.card({ trn: $('#trn'), stSel: $('#stSel'), hero: $('#hero'), where: $('#where'), ev: $('#ev'), stops: $('#stops'), tg: $('#tg') }, cur, t, (i) => { cur.si = i; if (cur.mode === 'wait') cur.home = i; render(true); });
+  $('#where2').innerHTML = $('#where').innerHTML;
+  map2.setMine(cur.trip.stops[cur.si].sid);
+  map2.select(cur.trip, t);
+  if (fit) BD.fitMap(map2, a, cur, 0.5);
+}
+
+setInterval(() => { renderBoard(); renderMap(); render(false); }, 30000);
+renderBoard(); renderMap(); map1.setStation(sid);
+(function tick() { $('#clock').textContent = TT.fmtT(TT.now()); setTimeout(tick, 1000); })();
+if (init.pick) { open(init.pick.trip, init.pick.si); if (init.mode === 'ride') document.querySelector('[data-m=ride]').click(); }
+const qs = new URLSearchParams(location.search);
+if (qs.get('page')) setTimeout(() => { const pg = cur ? $('#pager2') : $('#pager1'); pg.scrollLeft = +qs.get('page') * pg.clientWidth; }, 300);
+</script>
+</body>
+</html>

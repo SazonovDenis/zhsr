@@ -5,6 +5,7 @@ import kz.kis.kiscore.utils.UtCnv;
 import kz.kis.kiscore.utils.UtDb;
 import kz.kis.kisdbtools.ref.RefLoader;
 import kz.kis.kisdbtools.repository.Db;
+import kz.zhsr.app.constants.CheckTemplateCode;
 import kz.zhsr.app.constants.ConductorCategory;
 import kz.zhsr.app.constants.CrewDuty;
 import kz.zhsr.app.constants.LocationType;
@@ -52,6 +53,9 @@ import java.util.stream.Collectors;
  */
 @Component
 class TripReadinessLoader extends RefLoader<TripReadiness> {
+
+    /** Проверки члена бригады по пометкам шаблонов: пройденной считается проверка по этому рейсу. */
+    private static final List<String> CREW_CODES = List.of(CheckTemplateCode.MEDICAL, CheckTemplateCode.BRIEFING);
 
     private final Db db;
     private final RouteService routeService;
@@ -151,9 +155,10 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
         // недостача по последним описям едущих вагонов: вагон -> позиции шаблонов
         Map<Long, Set<Long>> shortages = new HashMap<>();
         if (!wagonIds.isEmpty()) {
-            for (DbRec r : db.loadSql(equipShortages(), Map.of("wagons", wagonIds))) {
+            for (DbRec r : db.loadSql(equipShortages(),
+                    Map.of("wagons", wagonIds, "code", CheckTemplateCode.EQUIPMENT))) {
                 shortages.computeIfAbsent(r.getLong("wagon"), k -> new HashSet<>())
-                        .add(r.getLong("equip_list_template_item"));
+                        .add(r.getLong("check_list_template_item"));
             }
         }
 
@@ -163,10 +168,22 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
             requests.put(c.getWagon(), c);
         }
 
+        // проверки бригады: рейс -> пометка -> сотрудники с чек-листом по этому рейсу
+        Map<Long, Map<String, Set<Long>>> crewChecked = new HashMap<>();
+        Map<Long, Map<String, OffsetDateTime>> crewCheckedDt = new HashMap<>();
+        for (DbRec r : db.loadSql(crewChecks(), Map.of("trips", ids, "medical", CheckTemplateCode.MEDICAL,
+                "briefing", CheckTemplateCode.BRIEFING))) {
+            crewChecked.computeIfAbsent(r.getLong("trip"), k -> new HashMap<>())
+                    .computeIfAbsent(r.getString("code"), k -> new HashSet<>()).add(r.getLong("usr"));
+            crewCheckedDt.computeIfAbsent(r.getLong("trip"), k -> new HashMap<>())
+                    .merge(r.getString("code"), r.getDateTimeTZ("dt"), (a, b) -> a.isAfter(b) ? a : b);
+        }
+
         // вагоны, у которых описей не было вовсе
         Set<Long> listed = new HashSet<>();
         if (!wagonIds.isEmpty()) {
-            for (DbRec r : db.loadSql(listedWagons(), Map.of("wagons", wagonIds))) {
+            for (DbRec r : db.loadSql(listedWagons(),
+                    Map.of("wagons", wagonIds, "code", CheckTemplateCode.EQUIPMENT))) {
                 listed.add(r.getLong("wagon"));
             }
         }
@@ -219,7 +236,9 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                 }
             }
             Map<Long, TripCrew.Member> members = new LinkedHashMap<>();
+            Map<Long, String> usrNames = new HashMap<>();
             for (DbRec r : crew.getOrDefault(id, List.of())) {
+                usrNames.putIfAbsent(r.getLong("usr"), r.getString("name"));
                 TripCrew.Member m = new TripCrew.Member();
                 m.setUsr(new UserRef(r.getLong("usr")));
                 m.setCrewDutyType(r.getLong("crew_duty_type"));
@@ -299,6 +318,16 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
             }
             rec.put("request_open", requestOpen);
             rec.put("request_critical", requestCritical);
+            Map<String, List<String>> crewNotChecked = new LinkedHashMap<>();
+            if (!members.isEmpty()) {
+                for (String code : CREW_CODES) {
+                    Set<Long> checked = crewChecked.getOrDefault(id, Map.of()).getOrDefault(code, Set.of());
+                    crewNotChecked.put(code, members.keySet().stream().filter(usr -> !checked.contains(usr))
+                            .map(usrNames::get).toList());
+                }
+            }
+            rec.put("crew_not_checked", crewNotChecked);
+            rec.put("crew_checked_dt", members.isEmpty() ? Map.of() : crewCheckedDt.getOrDefault(id, Map.of()));
             rec.put("equip_no_list", composition.stream().filter(w -> !listed.contains(w.getWagon()))
                     .map(TripCrew.Wagon::getNumber).toList());
             rec.put("norm_not_ok", TripNorm.notOk(composition, new ArrayList<>(members.values())));
@@ -319,6 +348,8 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
         ref.setLnp(rec.getBoolean("lnp"));
         ref.setPem(rec.getBoolean("pem"));
         ref.setConductors(rec.getBoolean("conductors"));
+        ref.setCrewNotChecked((Map<String, List<String>>) rec.get("crew_not_checked"));
+        ref.setCrewCheckedDt((Map<String, OffsetDateTime>) rec.get("crew_checked_dt"));
         ref.setEquipNoList((List<String>) rec.get("equip_no_list"));
         ref.setEquipShortage(rec.getInt("equip_shortage"));
         ref.setRequestOpen(rec.getInt("request_open"));
@@ -430,31 +461,45 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
     }
 
     /**
-     * Позиции с недостачей (фактическое количество меньше требуемого) в последней описи вагона по каждому шаблону:
-     * вагон и позиция. Параметр wagons.
+     * Позиции с недостачей (число ниже нижней границы) в последней описи вагона по каждому шаблону с пометкой code:
+     * вагон и позиция. Параметры wagons, code.
      */
     private static String equipShortages() {
         return """
-                select equip_list.wagon, equip_list_value.equip_list_template_item
-                from equip_list_value
-                join equip_list on equip_list.id = equip_list_value.equip_list
-                where equip_list.wagon = any(:wagons)
-                  and equip_list_value.quantity_required is not null
-                  and equip_list_value.quantity_actual < equip_list_value.quantity_required
-                  and equip_list.id = (select last.id from equip_list as last
-                                       where last.wagon = equip_list.wagon
-                                         and last.equip_list_template = equip_list.equip_list_template
+                select check_list.wagon, check_list_value.check_list_template_item
+                from check_list_value
+                join check_list on check_list.id = check_list_value.check_list
+                join check_list_template on check_list_template.id = check_list.check_list_template
+                where check_list.wagon = any(:wagons) and check_list_template.code = :code
+                  and check_list_value.value_number is not null and check_list_value.num_min is not null
+                  and check_list_value.value_number < check_list_value.num_min
+                  and check_list.id = (select last.id from check_list as last
+                                       where last.wagon = check_list.wagon
+                                         and last.check_list_template = check_list.check_list_template
                                        order by last.completed_dt desc, last.id desc
                                        limit 1)
                 """;
     }
 
-    /** Вагоны, у которых есть хотя бы одна опись экипировки. Параметр wagons. */
+    /** Сотрудники, у которых есть чек-лист по рейсу с шаблоном с пометкой MEDICAL или BRIEFING, и время последнего. Параметры trips, medical, briefing. */
+    private static String crewChecks() {
+        return """
+                select check_list.trip, check_list.usr, check_list_template.code, max(check_list.created_dt) as dt
+                from check_list
+                join check_list_template on check_list_template.id = check_list.check_list_template
+                where check_list.trip = any(:trips) and check_list.usr is not null
+                  and check_list_template.code in (:medical, :briefing)
+                group by check_list.trip, check_list.usr, check_list_template.code
+                """;
+    }
+
+    /** Вагоны, у которых есть хотя бы одна опись экипировки (чек-лист с шаблоном с пометкой code). Параметры wagons, code. */
     private static String listedWagons() {
         return """
-                select distinct equip_list.wagon
-                from equip_list
-                where equip_list.wagon = any(:wagons)
+                select distinct check_list.wagon
+                from check_list
+                join check_list_template on check_list_template.id = check_list.check_list_template
+                where check_list.wagon = any(:wagons) and check_list_template.code = :code
                 """;
     }
 
@@ -497,6 +542,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
     private static String crew() {
         return """
                 select trip_crew.trip, trip_crew.usr, trip_crew.crew_duty_type,
+                       coalesce(usr.full_name, usr.login) as name,
                        exists (select 1 from usr_category
                                where usr_category.usr = usr.id and usr_category.dend is null
                                  and usr_category.category_type = :senior) as senior

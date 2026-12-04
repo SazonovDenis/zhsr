@@ -10,7 +10,6 @@ import kz.zhsr.app.constants.LocationType;
 import kz.zhsr.app.constants.TrainWagonChangeType;
 import kz.zhsr.app.constants.WagonResponsibleKind;
 import kz.zhsr.app.dto.ref.CheckTemplateRef;
-import kz.zhsr.app.dto.ref.EquipTemplateRef;
 import kz.zhsr.app.dto.ref.TripRef;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.wagon.TransferPlace;
@@ -59,7 +58,7 @@ public class WagonService {
         DbRec responsible;
         /** запись факта ответственных, которую событие закрыло без новой: сняты все ответственные */
         DbRec responsibleClosed;
-        /** проверка (check_list) или опись (equip_list) вагона; null - событие журналов */
+        /** чек-лист или опись (check_list) вагона; null - событие журналов */
         DbRec document;
         /** число нарушений документа */
         int violations;
@@ -124,8 +123,7 @@ public class WagonService {
             }
         }
 
-        documents(events, wagon, "check_list", WagonJournalRow.BASIS_CHECK);
-        documents(events, wagon, "equip_list", WagonJournalRow.BASIS_EQUIP);
+        documents(events, wagon);
 
         List<WagonJournalRow> res = new ArrayList<>();
         for (Event e : events.values()) {
@@ -156,20 +154,18 @@ public class WagonService {
     }
 
     /**
-     * События проверок по чек-листу и описей экипировки вагона: время - начало документа; расположение и состояние
-     * документ не меняет.
-     *
-     * @param table check_list или equip_list
+     * События чек-листов и описей вагона: время - начало документа; расположение и состояние документ не меняет.
      */
-    private void documents(Map<String, Event> events, long wagon, String table, int type) throws Exception {
-        List<DbRec> docs = db.loadList(table, Map.of("wagon", wagon));
+    private void documents(Map<String, Event> events, long wagon) throws Exception {
+        List<DbRec> docs = db.loadList("check_list", Map.of("wagon", wagon));
         if (docs.isEmpty()) {
             return;
         }
-        Map<Long, List<DbRec>> violations = UtDb.collectGroupBy_records(db.loadList(table + "_value",
-                Map.of(table, docs.stream().map(d -> d.getLong("id")).toList(), "violation", true)), table);
+        Map<Long, List<DbRec>> violations = UtDb.collectGroupBy_records(db.loadList("check_list_value",
+                Map.of("check_list", docs.stream().map(d -> d.getLong("id")).toList(), "violation", true)),
+                "check_list");
         for (DbRec doc : docs) {
-            Basis basis = new Basis(type, doc.getLong("id"), null, doc.getLong("trip"),
+            Basis basis = new Basis(WagonJournalRow.BASIS_CHECK, doc.getLong("id"), null, doc.getLong("trip"),
                     doc.getLong("created_by_usr"), null, false);
             DbRec time = new DbRec();
             time.put("dbeg", doc.get("created_dt"));
@@ -240,13 +236,8 @@ public class WagonService {
         }
         if (e.document != null) {
             row.setViolationCount(e.violations);
-            if (basis.type() == WagonJournalRow.BASIS_CHECK) {
-                row.setCheckList(basis.id());
-                row.setCheckListTemplate(new CheckTemplateRef(e.document.getLong("check_list_template")));
-            } else {
-                row.setEquipList(basis.id());
-                row.setEquipListTemplate(new EquipTemplateRef(e.document.getLong("equip_list_template")));
-            }
+            row.setCheckList(basis.id());
+            row.setCheckListTemplate(new CheckTemplateRef(e.document.getLong("check_list_template")));
         }
         return row;
     }

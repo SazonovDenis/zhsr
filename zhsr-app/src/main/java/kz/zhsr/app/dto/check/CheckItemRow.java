@@ -20,6 +20,12 @@ public class CheckItemRow {
     private Integer valueKind;
     /** шаблон ответов - у пункта с вариантом ответа */
     private Long checkDict;
+    /** единица измерения - у пункта с числом; null - без единицы */
+    private String unit;
+    /** к значению можно приложить фото */
+    private boolean allowedPhoto;
+    /** к значению можно написать комментарий */
+    private boolean allowedComment;
     private int sortOrder;
     private boolean disabled;
 }

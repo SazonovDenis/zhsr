@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Вариант 1 «Ответ» — телефон</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="light.css">
+<style>
+  @media (max-width: 47.9rem) { html, body { height: 100%; } body .device { height: 100dvh; } }
+  .device { background: var(--page); }
+  .scr { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--page); }
+  .scr[hidden] { display: none; }
+  #start { padding: 2.4rem 1.1rem 1rem; overflow-y: auto; }
+  #start h1 { font-size: 1.9rem; letter-spacing: -0.03em; line-height: 1.1; margin: 0 0 0.5rem; }
+  #start p { color: var(--muted); margin: 0 0 1.2rem; }
+  #start .res { margin-top: 0.8rem; background: #fff; border-radius: 0.9rem; padding: 0 0.6rem; }
+  #start .res:empty { display: none; }
+  #start .sr { grid-template-columns: auto minmax(0, 1fr); }
+  #start .sr .chip { grid-column: 2; justify-self: start; }
+
+  .top { background: #fff; padding: 1rem 1.1rem 0; border-bottom: 0.1rem solid var(--line); }
+  .top .row { display: flex; align-items: center; gap: 0.6rem; }
+  .top .back { border: 0; background: var(--soft); width: 2.2rem; height: 2.2rem; border-radius: 50%; display: grid; place-items: center; cursor: pointer; flex: none; }
+  .top .trn { min-width: 0; display: block; }
+  .top .trn small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #start > * { flex: none; }
+  .top .trn b { font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  .top .ctl { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.8rem; }
+  .top .ctl .mode button { padding: 0.4rem 0.6rem; font-size: 0.85rem; }
+  .top .ctl .mystop { flex: 1; min-width: 0; font-size: 0.95rem; }
+  .tabs { display: flex; gap: 1.4rem; margin-top: 0.7rem; position: relative; }
+  .tabs button { background: none; border: 0; padding: 0.3rem 0 0.7rem; font-weight: 700; color: var(--muted); cursor: pointer; }
+  .tabs button.on { color: var(--fg); }
+  .tabs .ind { position: absolute; bottom: -0.1rem; height: 0.2rem; background: var(--blue); transition: left 0.2s, width 0.2s; }
+  .tabs .hint { margin-left: auto; font-size: 0.75rem; color: var(--muted); align-self: center; padding-bottom: 0.7rem; }
+  .pager { flex: 1; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; min-height: 0; }
+  .pager::-webkit-scrollbar { display: none; }
+  .pg { flex: none; width: 100%; height: 100%; scroll-snap-align: start; overflow-y: auto; padding: 0.9rem 0.9rem 1.2rem; scrollbar-width: none; }
+  .pg > * + * { margin-top: 0.8rem; }
+  .pg.mp { padding: 0; position: relative; background: var(--m-bg); display: flex; flex-direction: column; }
+  .pg.mp .where { border-radius: 0; border: 0; border-bottom: 0.1rem solid var(--line); padding: 0.8rem 1.1rem; }
+  .pg.mp .mwrap { position: relative; flex: 1; min-height: 0; margin: 0; }
+  .pg.mp .map-ctl { right: 0.8rem; bottom: 0.8rem; }
+  .card { background: #fff; border: 0.1rem solid var(--line); border-radius: 1.2rem; padding: 0.2rem 1.1rem 0.6rem; }
+  .card .sec { margin-top: 0.8rem; }
+  .foot { background: #fff; padding: 0.7rem 0.9rem 0.9rem; border-top: 0.1rem solid var(--line); }
+  .where .w-line { margin-left: 0.3rem; margin-right: 0.3rem; }
+</style>
+</head>
+<body class="phone">
+<div class="device narrow">
+  <section class="scr" id="start">
+    <h1>Когда будет ваш поезд?</h1>
+    <p>Номер поезда или станция — покажем время на вашей станции и не отменён ли рейс.</p>
+    <label class="search"><span class="ic"></span><input id="q" placeholder="Например, 1 или Караганда"></label>
+    <div id="ex"></div>
+    <div class="res" id="res"></div>
+  </section>
+
+  <section class="scr" id="train" hidden>
+    <div class="top">
+      <div class="row"><button class="back" id="back"></button><div class="trn" id="trn"></div></div>
+      <div class="ctl"><div class="mode" id="mode"><button data-m="wait" class="on">Жду</button><button data-m="ride">Я в поезде</button></div><span id="stSel" style="flex:1;min-width:0;display:flex"></span></div>
+      <div class="tabs" id="tabs"><button class="on">Ответ</button><button>Карта</button><button>Остановки</button><span class="hint">листайте ⟷</span><i class="ind"></i></div>
+    </div>
+    <div class="pager" id="pager">
+      <div class="pg"><div id="hero"></div><div id="where"></div><div class="card"><div class="sec">Что изменилось</div><div id="ev"></div></div></div>
+      <div class="pg mp"><div id="where2"></div><div class="mwrap"><svg class="map" id="map"></svg><div class="map-ctl"><button id="zin"></button><button id="zout"></button></div></div></div>
+      <div class="pg"><div class="card" style="padding-top:0.9rem"><div id="stops"></div></div></div>
+    </div>
+    <div class="foot"><button class="tg-btn" id="tg"></button></div>
+  </section>
+</div>
+<script src="../geo.js"></script>
+<script src="common.js"></script>
+<script src="ui.js"></script>
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s);
+document.querySelectorAll('.ic').forEach((e) => e.innerHTML = TT.I.search);
+$('#back').innerHTML = TT.I.back;
+$('#zin').innerHTML = TT.I.plus; $('#zout').innerHTML = TT.I.minus;
+$('#ex').innerHTML = U.examplesHtml();
+let cur = null, si = 0, mode = 'wait';
+const map = new TT.MapView($('#map'), { only: true });
+$('#zin').onclick = () => map.zoomBy(1 / 1.5); $('#zout').onclick = () => map.zoomBy(1.5);
+
+$('#q').oninput = () => { $('#res').innerHTML = U.searchHtml(U.search($('#q').value, TT.now()), TT.now()); U.bindSearch($('#res'), open); };
+document.querySelectorAll('[data-ex]').forEach((b) => b.onclick = () => { $('#q').value = b.dataset.ex; $('#q').oninput(); });
+$('#back').onclick = () => { cur = null; $('#train').hidden = true; $('#start').hidden = false; };
+document.querySelectorAll('#mode button').forEach((b) => b.onclick = () => {
+  mode = b.dataset.m;
+  document.querySelectorAll('#mode button').forEach((x) => x.classList.toggle('on', x === b));
+  if (mode === 'ride') si = cur.stops.length - 1;
+  render(true);
+});
+$('#tg').onclick = () => TT.telegramSheet(cur, cur.stops[si].name, '');
+
+// вкладки и листание
+const btns = [...document.querySelectorAll('#tabs button')], ind = $('#tabs .ind'), pager = $('#pager');
+function mark(i) { btns.forEach((b, j) => b.classList.toggle('on', i === j)); ind.style.left = btns[i].offsetLeft + 'px'; ind.style.width = btns[i].offsetWidth + 'px'; }
+btns.forEach((b, i) => b.onclick = () => pager.scrollTo({ left: i * pager.clientWidth, behavior: 'smooth' }));
+pager.addEventListener('scroll', () => mark(Math.round(pager.scrollLeft / pager.clientWidth)));
+
+function open(tr, s) {
+  cur = tr; si = s; mode = 'wait';
+  document.querySelectorAll('#mode button').forEach((x) => x.classList.toggle('on', x.dataset.m === 'wait'));
+  $('#start').hidden = true; $('#train').hidden = false;
+  pager.scrollLeft = 0;
+  render(true);
+  requestAnimationFrame(() => mark(0));
+}
+function render(fit) {
+  if (!cur) return;
+  const t = TT.now(), a = U.answer(cur, si, t), ev = U.events(cur, t);
+  $('#trn').innerHTML = '<div style="display:flex;gap:0.5rem;align-items:center"><span class="nb num">' + TT.numAt(cur.route, si, si === 0 ? 'dep' : 'arr') + '</span><b>' + U.route(cur) + '</b></div><small>' + cur.train.name + ' • отправление ' + TT.fmtDay(cur.planned) + ' в ' + TT.fmtT(cur.planned) + '</small>';
+  $('#stSel').innerHTML = U.stopSelect(cur, si);
+  $('.mystop').onchange = (e) => { si = +e.target.value; render(true); };
+  $('#hero').innerHTML = U.heroHtml(a, t, mode, ev);
+  $('#where').innerHTML = U.stripHtml(a, t);
+  $('#where2').innerHTML = U.stripHtml(a, t);
+  $('#ev').innerHTML = U.eventsHtml(ev, t);
+  $('#stops').innerHTML = U.stopsHtml(a, t);
+  $('#stops').querySelectorAll('.tl-s[data-si]').forEach((e) => e.onclick = () => { si = +e.dataset.si; render(true); });
+  $('#tg').innerHTML = TT.I.tg + '<span>Получать уведомления в Telegram<small class="tg-sub">о задержке и подходе к станции ' + cur.stops[si].name + '</small></span>';
+  map.setMine(cur.stops[si].sid);
+  map.select(cur, t);
+  if (fit) {
+    const st = a.st;
+    if (a.state === 'cancel' || a.state === 'passed' || st.phase === 'wait' || st.phase === 'board') map.fitTrip(cur);
+    else map.fitKm(cur, st.km, cur.stops[si].km, 0.5);
+  }
+}
+setInterval(() => render(false), 30000);
+const u = U.fromUrl(TT.now());
+if (u) open(u.trip, u.si);
+const qs = new URLSearchParams(location.search);
+if (qs.get('mode') === 'ride') setTimeout(() => document.querySelector('[data-m=ride]').click(), 30);
+if (qs.get('page')) setTimeout(() => { pager.scrollLeft = +qs.get('page') * pager.clientWidth; }, 300);
+if (qs.get('q')) { $('#q').value = qs.get('q'); $('#q').oninput(); }
+</script>
+</body>
+</html>

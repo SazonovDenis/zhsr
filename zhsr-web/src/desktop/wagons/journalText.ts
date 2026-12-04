@@ -1,4 +1,5 @@
 import type { WagonJournalRow, WagonPlace } from '@/api/wagons'
+import { CheckTemplateCode } from '@/api/checks'
 import { JournalBasis } from '@/api/wagons'
 import { t } from '@/boot/i18n'
 import { textOf } from '@/shared/checks/texts'
@@ -32,15 +33,15 @@ export function basisText(row: WagonJournalRow): string {
     case JournalBasis.ARRIVAL:
       return t('Прибытие рейса {trip}', { trip })
     case JournalBasis.CHECK:
-      return t('Проверка «{name}», нарушений: {n}', {
-        name: textOf(row.checkListTemplate),
-        n: row.violationCount ?? 0,
-      })
-    case JournalBasis.EQUIP:
-      return t('Опись «{name}», нарушений: {n}', {
-        name: textOf(row.equipListTemplate),
-        n: row.violationCount ?? 0,
-      })
+      return t(
+        row.checkListTemplate?.code === CheckTemplateCode.EQUIPMENT
+          ? 'Опись «{name}», нарушений: {n}'
+          : 'Проверка «{name}», нарушений: {n}',
+        {
+          name: textOf(row.checkListTemplate),
+          n: row.violationCount ?? 0,
+        },
+      )
     default:
       return ''
   }

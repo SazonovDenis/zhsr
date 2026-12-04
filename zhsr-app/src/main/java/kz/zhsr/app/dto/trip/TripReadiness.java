@@ -5,7 +5,9 @@ import kz.zhsr.app.dto.train.WagonProblem;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Готовность рейса к отправлению (у рейса в статусе «Выполняется» - по текущему состоянию) - псевдо-ссылка по id
@@ -42,6 +44,13 @@ public class TripReadiness extends Ref {
 
     /** номера едущих вагонов, у которых опись экипировки не проводилась ни разу */
     private List<String> equipNoList = List.of();
+
+    /** проверки бригады по пометкам шаблонов (CheckTemplateCode.MEDICAL, BRIEFING): пометка - ФИО членов бригады без
+     * чек-листа с этой пометкой по этому рейсу; пометка есть и список пуст - прошли все; бригады нет - пусто */
+    private Map<String, List<String>> crewNotChecked = Map.of();
+
+    /** проверки бригады: пометка - время начала последнего чек-листа с этой пометкой по рейсу; чек-листов нет - пометки нет */
+    private Map<String, OffsetDateTime> crewCheckedDt = Map.of();
 
     /** незакрытых заявок на едущие вагоны рейса (WagonRequests) */
     private int requestOpen;

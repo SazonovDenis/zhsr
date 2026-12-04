@@ -1,4 +1,5 @@
 import type { TableSort } from '@/shared/components/table/types'
+import type { CheckTemplateRef } from './checks'
 import type { UserRef } from './requests'
 import type { TrainRef } from './trains'
 import { LocationType } from '@/shared/constants/systemDicts'
@@ -109,7 +110,16 @@ export interface WagonFilter {
  */
 export function wagonQuery(filter: WagonFilter): WagonFilter {
   if (!filter.number.trim()) return filter
-  return { number: filter.number, station: null, section: null, trip: null, locationKinds: [], states: [], at: filter.at ?? null, plan: filter.plan ?? false }
+  return {
+    number: filter.number,
+    station: null,
+    section: null,
+    trip: null,
+    locationKinds: [],
+    states: [],
+    at: filter.at ?? null,
+    plan: filter.plan ?? false,
+  }
 }
 
 /** Новый вагон: паспорт (wagon), принадлежность (депо приписки или участок), начальное расположение и состояние. */
@@ -257,10 +267,8 @@ export const JournalBasis = {
   ATTACH: 5,
   DEPARTURE: 6,
   ARRIVAL: 7,
-  /** проверка вагона по чек-листу: расположение и состояние не меняет */
+  /** проверка вагона по чек-листу или опись: расположение и состояние не меняет */
   CHECK: 8,
-  /** опись экипировки вагона: расположение и состояние не меняет */
-  EQUIP: 9,
 } as const
 
 /** Расположение вагона в записи журнала. */
@@ -308,15 +316,11 @@ export interface WagonJournalRow {
   byUsr: UserRef | null
   /** основания, примечания из документа: прицепки, отцепки, ручной правки; null — нет */
   comment: string | null
-  /** проверка вагона — id; есть только у основания CHECK */
+  /** чек-лист или опись вагона — id; есть только у основания CHECK */
   checkList: number | null
   /** шаблон чек-листа — у основания CHECK */
-  checkListTemplate: { id: number; textRu: string; textKk: string | null; textEn: string | null } | null
-  /** опись — id; есть только у основания EQUIP */
-  equipList: number | null
-  /** шаблон описи — у основания EQUIP */
-  equipListTemplate: { id: number; textRu: string; textKk: string | null; textEn: string | null } | null
-  /** число нарушений проверки или описи — у оснований CHECK и EQUIP */
+  checkListTemplate: CheckTemplateRef | null
+  /** число нарушений чек-листа или описи — у основания CHECK */
   violationCount: number | null
   /** основание-документ: прицепка или отцепка в рейсе (DETACH, ATTACH) — id train_wagon_change, акт приёма-передачи
    * (TRANSFER) — id акта; иначе null */

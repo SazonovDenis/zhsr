@@ -25,12 +25,6 @@
       "route": "checks"
     },
     {
-      "id": "equip",
-      "label": "Описи",
-      "icon": "equip",
-      "route": "equip"
-    },
-    {
       "id": "wagons",
       "label": "Вагоны",
       "icon": "wagons",
@@ -146,11 +140,6 @@
             "id": "admin-checklists",
             "label": "Чек-листы",
             "route": "admin-check-templates"
-          },
-          {
-            "id": "admin-inventory-lists",
-            "label": "Описи экипировки",
-            "route": "admin-equip-templates"
           }
         ]
       },

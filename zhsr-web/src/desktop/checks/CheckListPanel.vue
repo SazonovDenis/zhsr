@@ -8,7 +8,15 @@
     <LoadSpinner v-if="busy.active.value && !detail" />
     <ErrorBox v-if="error" :error="error" :retry="load" />
 
-    <template v-if="detail">
+    <!-- чек-лист с количествами — опись: таблица «Требуется — Фактически» -->
+    <CheckQuantityView v-if="detail && isQuantity" :detail="detail">
+      <!-- исправить — автор в течение 10 минут после сохранения; кнопка исчезает сама, когда срок вышел -->
+      <div v-if="listEditable(detail, now)" class="q-mt-md">
+        <SoftLink text="Внести изменения" @click="edit" />
+      </div>
+    </CheckQuantityView>
+
+    <template v-else-if="detail">
       <SidePanelFields>
         <span>{{ t('Объект проверки') }}</span>
         <!-- вагон — номер ссылкой: список вагонов с поиском по этому номеру -->
@@ -27,6 +35,17 @@
         <span><UserName :user="detail.createdByUsr" /></span>
         <span>{{ t('Окончена') }}</span>
         <span>{{ formatDateTime(detail.completedDt) }}</span>
+        <!-- заявка на весь чек-лист -->
+        <template v-if="detail.repairRequest">
+          <span>{{ t('Заявка') }}</span>
+          <span>
+            <SoftRouteLink
+              text="{number}"
+              :params="{ number: detail.repairRequest.number }"
+              :to="requestLink(detail.repairRequest)"
+            />
+          </span>
+        </template>
         <!-- подпись — по центру строки с кнопкой фильтра -->
         <span class="self-center">{{ t('Нарушений') }}</span>
         <!-- «Показать только нарушения» — в списке только нарушенные пункты; нарушений нет — «нет» и без кнопки -->
@@ -104,12 +123,14 @@ import { listEditable } from '@/shared/checks/rights'
 import { answered, valueTone } from '@/shared/checks/valueView'
 import type { ChoiceId, ChoiceItem } from '@/shared/components/choice/choice'
 import CbButton from '@/shared/components/choice/CbButton.vue'
+import CheckQuantityView from './CheckQuantityView.vue'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import SoftRouteLink from '@/shared/components/form/SoftRouteLink.vue'
 import SoftLink from '@/shared/components/form/SoftLink.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
+import { dictManager } from '@/shared/dict/DictManager'
 import { formatDateTime } from '@/shared/format'
 import { tripRefDatedText } from '@/shared/trips/tripRefText'
 import { useNow } from '@/shared/trips/tripTimes'
@@ -119,7 +140,7 @@ import SidePanelFields from '../frame/SidePanelFields.vue'
 import { checkSubjectText } from './checksColumns'
 
 /**
- * Карточка проверки (Ф-ЧЕК-04): объект, рейс, проверяющий, значения пунктов по разделам; нарушенный пункт выделен, у
+ * Карточка проверки или описи (Ф-ЧЕК-04): объект, рейс, проверяющий, значения пунктов по разделам; нарушенный пункт выделен, у
  * него — описание, фото и созданная заявка. «Показать только нарушения» у числа нарушений оставляет в списке только нарушенные пункты.
  */
 const props = defineProps<{ checkListId: number | null }>()
@@ -128,6 +149,9 @@ const emit = defineEmits<{ close: [] }>()
 const busy = provideBusy()
 const detail = shallowRef<CheckListDetail | null>(null)
 const error = ref<ShownError | null>(null)
+
+/** В чек-листе есть количества (пункты с единицей измерения) — это опись. */
+const isQuantity = computed(() => (detail.value?.items ?? []).some((i) => i.unit !== null))
 
 const values = computed(() => new Map((detail.value?.values ?? []).map((v) => [v.checkListTemplateItem, v])))
 
@@ -176,9 +200,9 @@ function answerKind(v: CheckListValue): 'ok' | 'bad' | 'neutral' {
 }
 
 function valueText(v: CheckListValue): string {
-  if (v.checkDictValue !== null) {
-    const dv = detail.value?.dictValues.find((d) => d.id === v.checkDictValue)
-    return dv ? textOf(dv) : `<<${v.checkDictValue}>>`
+  if (v.valueCheckDictValue !== null) {
+    const dv = detail.value?.dictValues.find((d) => d.id === v.valueCheckDictValue)
+    return dv ? textOf(dv) : `<<${v.valueCheckDictValue}>>`
   }
   if (v.valueNumber !== null) return numText(v.valueNumber)
   return v.valueString ?? ''
@@ -190,7 +214,9 @@ async function load() {
   error.value = null
   if (id === null) return
   try {
-    const [d] = await busy.run(Promise.all([fetchCheckList(id), loadCurrentUser()]))
+    const [d] = await busy.run(
+      Promise.all([fetchCheckList(id), dictManager.prepareDict('WagonType'), loadCurrentUser()]),
+    )
     if (props.checkListId === id) detail.value = d
   } catch (e) {
     error.value = shownError(e)
