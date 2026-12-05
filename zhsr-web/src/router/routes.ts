@@ -1,6 +1,9 @@
 import type { RouteRecordRaw } from 'vue-router'
 
+import { isLoginRequired, isPasswordChangeRequired } from '@/api/http'
 import { requireAnalytics } from '@/shared/analytics/rights'
+import { homeRouteName } from '@/shared/homeRoute'
+import { loadCurrentUser } from '@/shared/user'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -17,6 +20,8 @@ declare module 'vue-router' {
     tabs?: boolean
     /** мобильная часть: заголовок окна в шапке, на русском; нет — название системы */
     title?: string
+    /** страница открыта без входа: нет входа (401) не переводит на страницу входа */
+    public?: boolean
   }
 }
 
@@ -168,13 +173,35 @@ const routes: RouteRecordRaw[] = [
       },
     ],
   },
+  // корень: вошедший попадает в свой раздел по роли, без входа — на страницу входа
+  {
+    path: '/',
+    name: 'home',
+    component: { render: () => null },
+    beforeEnter: async () => {
+      try {
+        return { name: homeRouteName(await loadCurrentUser()) }
+      } catch (e) {
+        if (isLoginRequired(e)) return { name: 'login' }
+        if (isPasswordChangeRequired(e)) return { name: 'change-password' }
+        throw e
+      }
+    },
+  },
+  // онлайн-табло поездов: открыто без входа. Станция — из адреса (?station=код станции), рейс вагона — из адреса
+  // (?vagon=номер вагона), иначе — по геолокации
+  {
+    path: '/time-table',
+    name: 'time-table',
+    meta: { public: true },
+    component: () => import('@/board/BoardPage.vue'),
+  },
   // десктопная часть
   {
     path: '/',
     meta: { part: 'desktop' },
     component: () => desktop().then((m) => m.DesktopLayout),
     children: [
-      { path: '', name: 'home', component: () => desktop().then((m) => m.DesktopHomePage) },
       { path: 'wagons', name: 'wagons', component: () => desktop().then((m) => m.WagonsPage) },
       {
         path: 'wagons/:number/journal',
@@ -275,6 +302,7 @@ const routes: RouteRecordRaw[] = [
         props: true,
         component: () => admin().then((m) => m.AdminCheckItemsPage),
       },
+      { path: 'admin/qr', name: 'admin-qr', component: () => admin().then((m) => m.AdminQrPage) },
       ...ADMIN_TABLES.map((table) => ({
         path: `admin/tables/${table}`,
         name: `admin-${table}`,

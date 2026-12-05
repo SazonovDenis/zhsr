@@ -14,7 +14,7 @@ import java.util.List;
  * Линия маршрута: ломаная с километрами от начала, станции на ней и расписание. Километр однозначен и там, где маршрут
  * возвращается тем же путём.
  */
-final class RouteLine {
+public final class RouteLine {
 
     private static final double KM_PER_DEGREE = 111.2;
 
@@ -34,7 +34,7 @@ final class RouteLine {
      * @param lines    рисунок пути по станциям маршрута
      * @param stations станции маршрута по порядку (route_station), не меньше одной
      */
-    RouteLine(StageLines lines, List<DbRec> stations) {
+    public RouteLine(StageLines lines, List<DbRec> stations) {
         this.stations = stations;
         int count = stations.size();
         stationKm = new double[count];
@@ -83,12 +83,12 @@ final class RouteLine {
     }
 
     /** Точки линии: долгота, широта, километр. */
-    List<double[]> points() {
+    public List<double[]> points() {
         return points;
     }
 
     /** Остановки маршрута по порядку: километр и расписание. */
-    List<GeoStop> stops() {
+    public List<GeoStop> stops() {
         List<GeoStop> res = new ArrayList<>();
         for (int i = 0; i < stationKm.length; i++) {
             // километры округляются, как у точек линии: у конечных остановок они равны концам линии
@@ -100,7 +100,7 @@ final class RouteLine {
         return res;
     }
 
-    double length() {
+    public double length() {
         return points.isEmpty() ? 0 : points.getLast()[2];
     }
 
@@ -108,7 +108,7 @@ final class RouteLine {
      * Километр места линии, ближайшего к точке, на участке [from, to]. Из равно близких мест (маршрут идёт обратно тем
      * же путём) - первое по ходу. Линии нет - from.
      */
-    double match(double x, double y, double from, double to) {
+    public double match(double x, double y, double from, double to) {
         double best = from;
         double bestDistance = Double.MAX_VALUE;
         for (int i = 1; i < points.size(); i++) {
@@ -143,7 +143,7 @@ final class RouteLine {
      * @param km     место поезда на линии
      * @param minute минут от планового отправления
      */
-    double delay(double km, double minute) {
+    public double delay(double km, double minute) {
         int last = stationKm.length - 1;
         int i = 0;
         while (i < last && stationKm[i + 1] <= km) {

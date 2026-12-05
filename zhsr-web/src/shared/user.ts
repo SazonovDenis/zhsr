@@ -10,6 +10,7 @@ import { db, LAST_LOGIN } from '@/shared/db/db'
 import { checkServerDb } from '@/shared/db/serverDb'
 import { clearCached, loadCached } from '@/shared/offline/cache'
 import { resetSessionState } from '@/shared/sessionState'
+import { connectWs, disconnectWs } from '@/shared/ws'
 
 /**
  * Текущий пользователь для всего приложения: роли, депо, текущий рейс (см. CurrentUser). Загружается один раз
@@ -41,6 +42,7 @@ async function refreshCurrentUser(): Promise<CurrentUser> {
     bus.emit('dict-versions', data.dictVersions)
   }
   currentUser.value = data
+  connectWs()
   return data
 }
 
@@ -75,6 +77,7 @@ export async function rememberLogin(login: string): Promise<void> {
  */
 export async function forgetUser(): Promise<void> {
   currentUser.value = null
+  disconnectWs()
   resetSessionState()
   await clearCached()
 }

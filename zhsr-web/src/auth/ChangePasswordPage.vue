@@ -40,12 +40,13 @@ import ErrorBox from '@/shared/components/ErrorBox.vue'
 import FormField from '@/shared/components/form/FormField.vue'
 import TextInput from '@/shared/components/form/TextInput.vue'
 import { isMobile } from '@/shared/device'
-import { logoutUser } from '@/shared/user'
+import { homeRouteName } from '@/shared/homeRoute'
+import { currentUser, logoutUser } from '@/shared/user'
 import { usePasswordChange } from './usePasswordChange'
 
 /**
  * Смена пароля: сюда переводит ответ сервера 406 — пароль задан администратором или пароль по умолчанию, и пока он не
- * сменён, сервер разрешает только смену пароля. После смены — главная страница; «Выйти» — на страницу входа.
+ * сменён, сервер разрешает только смену пароля. После смены — раздел по роли пользователя (homeRouteName); «Выйти» — на страницу входа.
  */
 
 const router = useRouter()
@@ -53,7 +54,7 @@ const router = useRouter()
 const { oldPassword, newPassword, repeatPassword, running, error, save } = usePasswordChange()
 
 async function submit() {
-  if (await save()) await router.push({ name: 'home' })
+  if (await save()) await router.push({ name: homeRouteName(currentUser.value) })
 }
 
 async function exit() {

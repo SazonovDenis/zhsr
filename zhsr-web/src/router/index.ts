@@ -48,6 +48,9 @@ export default defineRouter(() => {
   // нет входа (ответ 401: сеанс не открыт или истёк) — на страницу входа; пользователь и копии его данных забываются:
   // войти может другой
   onLoginRequired(() => {
+    // страница без входа (табло): вход ей не нужен. Место берётся из истории, а не из currentRoute: при первой загрузке
+    // страницы currentRoute ещё пуст, а запросы начала работы (справочники) уже получают 401
+    if (router.resolve(router.options.history.location).meta.public) return
     void forgetUser()
     if (router.currentRoute.value.name !== 'login') void router.push({ name: 'login' })
   })

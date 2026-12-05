@@ -41,6 +41,7 @@ public class SecurityConfig {
                 .securityContext(c -> c.securityContextRepository(securityContextRepository()))
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/session/login", "/session/logout", "/session/demo", "/buildInfo", "/error").permitAll()
+                        .requestMatchers("/public/**").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e.authenticationEntryPoint(SecurityConfig::loginRequired))
                 .addFilterAfter(new CurrentUserFilter(currentUserService), SecurityContextHolderFilter.class);

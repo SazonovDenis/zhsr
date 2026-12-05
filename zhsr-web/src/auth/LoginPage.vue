@@ -36,6 +36,7 @@
         :label="t('Войти')"
         :loading="running"
       />
+      <SoftRouteLink class="self-center q-mt-md" text="Электронное табло" :to="{ name: 'time-table' }" />
     </form>
 
     <!-- быстрый вход демо-пользователями — только если БД сервера с демо-данными: клик заполняет логин и пароль -->
@@ -68,6 +69,7 @@ import { shownError } from '@/shared/errors'
 import { clearOutbox } from '@/shared/offline/outbox'
 import { homeRouteName } from '@/shared/homeRoute'
 import { lastLogin, loadCurrentUser, rememberLogin } from '@/shared/user'
+import SoftRouteLink from '@/shared/components/form/SoftRouteLink.vue'
 import FormField from '@/shared/components/form/FormField.vue'
 import TextInput from '@/shared/components/form/TextInput.vue'
 import LanguageSwitcher from '@/shared/components/LanguageSwitcher.vue'

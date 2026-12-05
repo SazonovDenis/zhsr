@@ -52,9 +52,18 @@ function subscribeChannel(channel: string) {
   subscriptions.set(channel, subscription)
 }
 
-/** Подключиться к серверу. Вызывается один раз при старте приложения (src/boot/ws.ts). */
+/**
+ * Подключиться к серверу; уже подключён — ничего не делает. Вызывается после входа (shared/user.ts): без входа сервер
+ * соединение не принимает, а страницы без входа (табло) в нём не нуждаются.
+ */
 export function connectWs() {
-  client.activate()
+  void client.activate()
+}
+
+/** Закрыть соединение: пользователь забыт, следующее соединение — после нового входа. */
+export function disconnectWs() {
+  wasConnected = false
+  void client.deactivate()
 }
 
 /** Подписаться на канал. Возвращает функцию отписки. */

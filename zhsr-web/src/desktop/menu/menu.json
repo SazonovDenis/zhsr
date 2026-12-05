@@ -144,6 +144,11 @@
         ]
       },
       {
+        "id": "admin-qr",
+        "label": "Генератор QR-кодов",
+        "route": "admin-qr"
+      },
+      {
         "id": "admin-schedule-norms",
         "label": "Нормы графика"
       },
