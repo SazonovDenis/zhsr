@@ -80,6 +80,7 @@ import { departureIssues } from '@/shared/trains/departurePlans'
 import type { GhostPlace, WagonMark } from '@/shared/trains/tripWagonMarks'
 import { anchorOf, placeGhosts, tripWagonMarks } from '@/shared/trains/tripWagonMarks'
 import { dictManager } from '@/shared/dict/DictManager'
+import { crewDutyText } from '@/shared/wagons/responsible'
 import { openDialog } from '@/shared/components/dialog/openDialog'
 import UserViewDialog from '@/shared/components/dialog/UserViewDialog.vue'
 import { crewNorm } from '@/shared/trips/crewNorm'
@@ -619,7 +620,7 @@ async function viewConductors(w: ReadinessWagon) {
     const dutiesOf = (id: number) =>
       props
         .trip!.crew.filter((m) => m.usr.id === id)
-        .map((m) => dictManager.getValue('CrewDuty', m.crewDutyType))
+        .map((m) => crewDutyText(m.crewDutyType, m.senior))
         .join(', ')
     const usrs = rows.value.find((r) => r.wagon === w.wagon)?.responsibleUsrs ?? []
     const rowOf = (u: UserRef) => {

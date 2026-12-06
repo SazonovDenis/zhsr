@@ -39,7 +39,8 @@
                 <span>
                   <span class="trip-panel__muted">{{ m.duty }}</span>
                   <template v-if="m.crewDutyType !== null">
-                    {{ ' ' }}<SoftLink
+                    {{ ' '
+                    }}<SoftLink
                       text="Изменить"
                       :disabled="!!dutyReason"
                       :title="dutyReason || undefined"
@@ -112,6 +113,7 @@ import UserName from '@/shared/components/UserName.vue'
 import { CrewDuty, RoleType, TripStatus } from '@/shared/constants/systemDicts'
 import { TripResponsibleLayer } from '@/shared/constants/TripResponsibleLayer'
 import { dictManager } from '@/shared/dict/DictManager'
+import { crewDutyText } from '@/shared/wagons/responsible'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
 import { formatDateTime } from '@/shared/format'
@@ -230,8 +232,7 @@ const DUTY_ORDER: number[] = [CrewDuty.LNP, CrewDuty.PEM, CrewDuty.CONDUCTOR]
 const crewMembers = computed(() =>
   [...(crew.value?.crew ?? [])].sort((a, b) => DUTY_ORDER.indexOf(a.crewDutyType) - DUTY_ORDER.indexOf(b.crewDutyType)),
 )
-const dutyText = (m: CrewMember) =>
-  dictManager.getValue('CrewDuty', m.crewDutyType) + (m.senior ? ` • ${t('ст.')}` : '')
+const dutyText = (m: CrewMember) => crewDutyText(m.crewDutyType, m.senior)
 
 /**
  * Строки бригады: ЛНП и ПЭМ всегда (не назначен — тоже строка), затем проводники. У ЛНП и ПЭМ — crewDutyType для
@@ -263,16 +264,18 @@ function statusReason(...allowed: number[]): string {
 /** Почему ответственных не изменить: нет прав или рейс отменён; пусто — можно. */
 const respReason = computed(() => {
   const u = currentUser.value
-  const chief = u?.trip?.id === props.trip?.id && u?.trip?.crewDutyType === CrewDuty.LNP
-  const rights = chief || [RoleType.ADMIN, RoleType.WAGON_PLANNER, RoleType.CREW_PLANNER].some((r) => hasRole(u, r))
+  const rights =
+    isChief.value || [RoleType.ADMIN, RoleType.WAGON_PLANNER, RoleType.CREW_PLANNER].some((r) => hasRole(u, r))
   if (!rights) return t('Ответственных за вагоны меняют начальник поезда рейса и планировщики')
   return statusReason(TripStatus.PLANNED, TripStatus.IN_PROGRESS, TripStatus.DONE)
 })
 
-/** Пользователь — начальник поезда этого рейса. */
+/** Пользователь — начальник поезда этого рейса: текущего или в бригаде рейса (в том числе рейса в плане). */
 const isChief = computed(() => {
   const u = currentUser.value
-  return u?.trip?.id === props.trip?.id && u?.trip?.crewDutyType === CrewDuty.LNP
+  if (!u) return false
+  if (u.trip?.id === props.trip?.id && u.trip?.crewDutyType === CrewDuty.LNP) return true
+  return (crew.value?.crew ?? []).some((m) => m.usr.id === u.id && m.crewDutyType === CrewDuty.LNP)
 })
 
 /** Почему поездную бригаду не поменять целиком: нет прав или рейс не в статусе «План»; пусто — можно. */
@@ -287,7 +290,11 @@ const crewReason = computed(() => {
  * администратор — в любом статусе, кроме «отменён».
  */
 const dutyReason = computed(() => {
-  if (!isChief.value && !crew.value?.wasChief && ![RoleType.ADMIN, RoleType.WAGON_PLANNER].some((r) => hasRole(currentUser.value, r)))
+  if (
+    !isChief.value &&
+    !crew.value?.wasChief &&
+    ![RoleType.ADMIN, RoleType.WAGON_PLANNER].some((r) => hasRole(currentUser.value, r))
+  )
     return t('Начальника поезда и ПЭМ меняют начальник поезда рейса и планировщик вагонов')
   return statusReason(TripStatus.PLANNED, TripStatus.IN_PROGRESS, TripStatus.DONE)
 })

@@ -18,6 +18,8 @@ public class ResponsibleCandidate extends UserRef {
     private TripRef trip;
     /** сотрудник депо станции - вычисляемое */
     private boolean depotStaff;
+    /** категория «старший проводник» - вычисляемое */
+    private boolean senior;
 
     public ResponsibleCandidate() {
     }

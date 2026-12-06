@@ -2,6 +2,7 @@ import type { UserRef } from '@/api/requests'
 import type { TripRef } from '@/api/wagons'
 import { http } from '@/api/http'
 import { t } from '@/boot/i18n'
+import { CrewDuty } from '@/shared/constants/systemDicts'
 import { dictManager } from '@/shared/dict/DictManager'
 import { tripRefText } from '@/shared/trips/tripRefText'
 
@@ -13,11 +14,22 @@ export interface ResponsibleCandidate extends UserRef {
   trip: TripRef | null
   /** сотрудник депо станции */
   depotStaff: boolean
+  /** категория «старший проводник» */
+  senior: boolean
 }
 
-/** Должность кандидата в бригаде рейса; не в бригаде — пусто. */
+/**
+ * Должность в бригаде рейса полностью, без сокращений: у старшего проводника — через буллит «Проводник • старший»
+ * (десктоп и телефон).
+ */
+export function crewDutyText(crewDutyType: number, senior: boolean): string {
+  const duty = dictManager.getValue('CrewDuty', crewDutyType)
+  return crewDutyType === CrewDuty.CONDUCTOR && senior ? `${duty} • ${t('старший')}` : duty
+}
+
+/** Должность кандидата в бригаде рейса (старший проводник — с «старший»); не в бригаде — пусто. */
 export function responsibleDuty(c: ResponsibleCandidate | null): string {
-  return c && c.crewDutyType !== null ? dictManager.getValue('CrewDuty', c.crewDutyType) : ''
+  return c && c.crewDutyType !== null ? crewDutyText(c.crewDutyType, c.senior) : ''
 }
 
 /**
@@ -38,7 +50,7 @@ export function responsiblePlace(c: ResponsibleCandidate | null): string {
 /** Кто кандидат: «ПЭМ • рейс 002 • Алматы — Астана» или «депо станции»; не известно — пусто. */
 export function responsibleWho(c: ResponsibleCandidate): string {
   if (c.trip && c.crewDutyType !== null) {
-    return `${dictManager.getValue('CrewDuty', c.crewDutyType)} • ${t('рейс {trip}', { trip: tripRefText(c.trip) })}`
+    return `${crewDutyText(c.crewDutyType, c.senior)} • ${t('рейс {trip}', { trip: tripRefText(c.trip) })}`
   }
   return c.depotStaff ? t('депо станции') : ''
 }

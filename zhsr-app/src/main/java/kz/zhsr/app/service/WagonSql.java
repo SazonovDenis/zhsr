@@ -54,11 +54,14 @@ final class WagonSql {
 
     /**
      * Бригады рейсов, включённые сотрудники: действующие строки бригады (незакрытые или закрытые прибытием рейса).
-     * Параметр trips.
+     * Параметры trips, senior - категория «старший проводник» (senior - старший ли сотрудник сейчас).
      */
     static String crewCandidates() {
         return """
-                select trip_crew.usr, trip_crew.trip, trip_crew.crew_duty_type
+                select trip_crew.usr, trip_crew.trip, trip_crew.crew_duty_type,
+                       exists (select 1 from usr_category
+                               where usr_category.usr = usr.id and usr_category.dend is null
+                                 and usr_category.category_type = :senior) as senior
                 from trip_crew
                 join trip on trip.id = trip_crew.trip
                 join usr on usr.id = trip_crew.usr

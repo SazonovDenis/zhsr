@@ -11,7 +11,9 @@ import java.util.Set;
 /**
  * Норма проводников рейса (Ф-РЕЙ-06): 2 проводника на пассажирский вагон или 3 на два соседних вагона; один проводник
  * обслуживает 1 вагон или 2 соседних; в хвостовые вагоны (первый и последний вагоны состава) - по 2 старших
- * проводника. Проводник с двумя несоседними вагонами или больше чем с двумя вагонами в норму не засчитывается. Показ нормы - zhsr-web, crewNorm.ts.
+ * проводника. Два вида правил независимы: комплектация вагона считает всех назначенных на вагон проводников, в том
+ * числе нарушивших правило проводника; правило проводника - 1 вагон или 2 соседних (иначе вагоны проводника не по
+ * норме). Показ нормы - zhsr-web, crewNorm.ts.
  */
 public final class TripNorm {
 
@@ -39,8 +41,9 @@ public final class TripNorm {
                     .filter(m -> m.getWagons().size() == 2 && m.getWagons().contains(w.getNumber()) && adjacent(m, order))
                     .findFirst().map(TripCrew.Member::getWagons).orElse(List.of(w.getNumber()));
             seen.addAll(group);
+            // комплектация - по всем назначенным на вагоны группы, в том числе нарушившим правило проводника
             long people = conductors.stream()
-                    .filter(m -> adjacent(m, order) && m.getWagons().stream().anyMatch(group::contains))
+                    .filter(m -> m.getWagons().stream().anyMatch(group::contains))
                     .count();
             if (people >= (group.size() == 2 ? 3 : 2)) {
                 ok.addAll(group);

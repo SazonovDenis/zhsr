@@ -35,7 +35,7 @@
             @click="fill.usr.value = m.usr.id"
           >
             <!-- «Список ФИО»: ФИО и под ним должность -->
-            <UserOption :name="m.usr.name" :me="isMe(m.usr)" :duty="dictManager.getValue('CrewDuty', m.crewDutyType)" />
+            <UserOption :name="m.usr.name" :me="isMe(m.usr)" :duty="crewDutyText(m.crewDutyType, m.senior)" />
           </button>
           <ErrorBox v-if="fill.crewLoad.error" :error="fill.crewLoad.error" :retry="fill.crewLoad.retry" />
         </template>
@@ -183,6 +183,7 @@ import ErrorBox from '@/shared/components/ErrorBox.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
 import FieldLabel from '@/shared/components/form/FieldLabel.vue'
 import { dictManager } from '@/shared/dict/DictManager'
+import { crewDutyText } from '@/shared/wagons/responsible'
 import TripCbList from '@/shared/trips/TripCbList.vue'
 import { tripOptionItem } from '@/shared/trips/tripOptionItem'
 import { shownError } from '@/shared/errors'

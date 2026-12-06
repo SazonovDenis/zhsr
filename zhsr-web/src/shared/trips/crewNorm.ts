@@ -6,7 +6,9 @@ import { userName } from '@/shared/user'
 /**
  * Норма проводников рейса (Ф-РЕЙ-06): 2 проводника на пассажирский вагон или 3 на два соседних вагона; один проводник
  * обслуживает 1 вагон или 2 соседних; в хвостовые вагоны (первый и последний вагоны состава) — по 2 старших
- * проводника. Проводник с двумя несоседними вагонами или больше чем с двумя вагонами в норму не засчитывается.
+ * проводника. Два вида правил независимы: комплектация вагона (нехватка проводников, старших в хвосте) считает всех
+ * назначенных на вагон проводников, в том числе нарушивших правило проводника; правило проводника — 1 вагон или 2
+ * соседних (нарушения: несоседние вагоны, больше двух вагонов). Расчёт для готовности — сервер, TripNorm.java.
  */
 
 /**
@@ -58,6 +60,8 @@ export interface WagonNorm {
   needSeniors: boolean
   /** что не выполнено по норме у вагона — готовые тексты (переведены) */
   issues: string[]
+  /** из issues — только проблемы самого вагона (нехватка проводников, старших в хвосте), без нарушений проводников */
+  wagonIssues: string[]
 }
 
 export interface CrewNorm {
@@ -73,6 +77,8 @@ export interface CrewNorm {
   notOk: string[]
   /** проводники рейса без вагона */
   pool: CrewMember[]
+  /** проводники, у которых вагоны не по правилу «один вагон или два соседних» */
+  badConductors: CrewMember[]
   /** назначены начальник поезда и ПЭМ */
   chiefAndPem: boolean
 }
@@ -105,13 +111,8 @@ export function crewNorm(crew: CrewNormSource): CrewNorm {
     const shared = conductors.find((m) => m.wagons.length === 2 && m.wagons.includes(w.number) && adjacent(m))
     const group = shared ? [...shared.wagons] : [w.number]
     group.forEach((n) => seen.add(n))
-    const people = new Set(
-      group.flatMap((n) =>
-        serving(n)
-          .filter(adjacent)
-          .map((m) => m.usr.id),
-      ),
-    )
+    // комплектация — по всем назначенным на вагоны группы, в том числе нарушившим правило проводника
+    const people = new Set(group.flatMap((n) => serving(n).map((m) => m.usr.id)))
     const n = group.length === 2 ? 3 : 2
     need += n
     have += Math.min(n, people.size)
@@ -138,6 +139,7 @@ export function crewNorm(crew: CrewNormSource): CrewNorm {
     const issues: string[] = []
     if (w.passenger && !ok.has(w.number)) issues.push(lack.get(w.number)!)
     if (needSeniors) issues.push(t('Хвостовой вагон: не хватает {n} старших проводников', 2 - seniors))
+    const wagonIssues = [...issues]
     for (const m of list.filter((x) => !adjacent(x))) {
       issues.push(`${userName(m.usr)}: ${wagonsError(m)} (${m.wagons.join(', ')})`)
     }
@@ -151,6 +153,7 @@ export function crewNorm(crew: CrewNormSource): CrewNorm {
       ok: issues.length === 0,
       needSeniors,
       issues,
+      wagonIssues,
     }
   })
 
@@ -163,6 +166,7 @@ export function crewNorm(crew: CrewNormSource): CrewNorm {
     tailBad: wagons.filter((w) => w.needSeniors).map((w) => w.number),
     notOk: wagons.filter((w) => !w.ok).map((w) => w.number),
     pool: conductors.filter((m) => m.wagons.length === 0),
+    badConductors: conductors.filter((m) => !adjacent(m)),
     chiefAndPem:
       crew.crew.some((m) => m.crewDutyType === CrewDuty.LNP) && crew.crew.some((m) => m.crewDutyType === CrewDuty.PEM),
   }

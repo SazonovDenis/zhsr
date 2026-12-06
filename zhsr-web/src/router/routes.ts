@@ -167,8 +167,8 @@ const routes: RouteRecordRaw[] = [
         path: 'trip/:id/responsibles',
         name: 'pwa-trip-responsibles',
         meta: { pair: 'trips' },
-        // after=1 — план ответственных после рейса
-        props: (route) => ({ id: route.params.id, after: route.query.after === '1' }),
+        // after=1 — план ответственных после рейса; mode=crew — сразу режим «Бригада»
+        props: (route) => ({ id: route.params.id, after: route.query.after === '1', mode: route.query.mode }),
         component: () => pwa().then((m) => m.PwaResponsiblesPage),
       },
       {

@@ -228,6 +228,7 @@ import SoftLink from '@/shared/components/form/SoftLink.vue'
 import TextInput from '@/shared/components/form/TextInput.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
 import { dictManager } from '@/shared/dict/DictManager'
+import { crewDutyText } from '@/shared/wagons/responsible'
 import TripCbList from '@/shared/trips/TripCbList.vue'
 import { tripOptionItem } from '@/shared/trips/tripOptionItem'
 import { shownError } from '@/shared/errors'
@@ -278,8 +279,7 @@ const editId = route.query.edit ? Number(route.query.edit) : null
  * запомнен); адрес открыт напрямую — список рейсов. Иначе — список проверок.
  */
 function back() {
-  if (!initialCrew)
-    void router.push({ name: 'checks', query: editId !== null ? { id: String(editId) } : {} })
+  if (!initialCrew) void router.push({ name: 'checks', query: editId !== null ? { id: String(editId) } : {} })
   else if (window.history.state?.back) router.back()
   else void router.push({ name: 'trips' })
 }
@@ -297,8 +297,8 @@ const tripChoice = computed({
 const crewChoices = computed<ChoiceItem[]>(() =>
   fill.crew.value.map((m) => ({
     id: m.usr.id,
-    text: `${userName(m.usr)} • ${dictManager.getValue('CrewDuty', m.crewDutyType)}`,
-    data: { name: m.usr.name, me: isMe(m.usr), duty: dictManager.getValue('CrewDuty', m.crewDutyType) },
+    text: `${userName(m.usr)} • ${crewDutyText(m.crewDutyType, m.senior)}`,
+    data: { name: m.usr.name, me: isMe(m.usr), duty: crewDutyText(m.crewDutyType, m.senior) },
   })),
 )
 const usrChoice = computed({

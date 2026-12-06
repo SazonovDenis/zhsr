@@ -22,8 +22,8 @@
         @dblclick="!multiple && pickNow(o)"
       >
         <!-- multiple: подсвечено может быть несколько; двойное касание не применяет выбор -->
-        <!-- слот option — свой вид строки варианта -->
-        <slot name="option" :option="o">
+        <!-- слот option — свой вид строки варианта; picked-list — отмеченные сейчас (multiple), ещё не применённые -->
+        <slot name="option" :option="o" :picked-list="pickedList">
           <span>{{ o.name }}</span>
           <span v-if="o.hint" class="pick-sheet__hint" :class="{ 'pick-sheet__hint--warn': o.warn }">{{ o.hint }}</span>
         </slot>
@@ -99,6 +99,7 @@ export interface PickGroup<T> {
  *
  * multiple — выбор нескольких вариантов: подсвечено может быть несколько, selectedList — подсвеченные при открытии,
  * касание строки подсвечивает или снимает её; кнопка применения посылает pickList со списком отмеченных (save не используется).
+ * Слот option получает pickedList — отмеченные сейчас: строка может показать, что будет после применения.
  *
  * groups — группы вариантов: при двух группах и больше над списком переключатель, список показывает варианты выбранной
  * группы (при открытии — первой); отмеченные в другой группе остаются отмеченными.
@@ -225,6 +226,8 @@ function pickNow(o: PickOption<T>) {
 
 .pick-sheet__item {
   display: flex;
+  // строка в прокручиваемом списке не сжимается: иначе вторые строки (предупреждение) обрезаются
+  flex: none;
   flex-direction: column;
   min-height: 2.8rem;
   justify-content: center;

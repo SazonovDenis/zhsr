@@ -30,25 +30,17 @@
           @click="undo"
         />
       </div>
-      <div class="duties__list">
-        <button
-          v-for="r in rows"
-          :key="r.duty"
-          type="button"
-          class="duties__row q-py-sm q-px-md"
-          :disabled="!!data.readonlyReason"
-          @click="openPick"
-        >
-          <span class="duties__title">{{ r.title }}</span>
-          <UserOption
-            :name="r.name || t('Не назначен')"
-            :me="r.me"
-            :plain="!r.name"
-            :place="r.changed ? t('изменено') : ''"
-            no-duty
-          />
-        </button>
-      </div>
+      <!-- выбор сотрудника на должность: «Не назначен» / «Бригада» / «На станции» / «Поиск» -->
+      <fieldset :disabled="!!data.readonlyReason" class="duties__pick q-pa-none q-ma-none">
+        <CrewDutyList
+          :candidates="data.candidates"
+          :stations="data.stations"
+          :stop-times="data.stopTimes"
+          :duty="props.duty"
+          :selected="draft[props.duty] ?? null"
+          @pick="applyPick"
+        />
+      </fieldset>
     </template>
 
     <!-- шаг 2: с какого времени и итог — кого назначили и кого сняли -->
@@ -77,30 +69,6 @@
     <template #bar>
       <BottomBar :actions="navActions" @action="(key) => (key === 'back' ? back() : next())" />
     </template>
-
-    <!-- выбор сотрудника на должность: «Бригада» / «Сотрудники станции» / «Поиск» -->
-    <BottomSheet v-model:show="pickOpen" :title="pickTitle">
-      <CrewDutyList
-        v-if="data"
-        :candidates="data.candidates"
-        :stations="data.stations"
-        :stop-times="data.stopTimes"
-        :duty="props.duty"
-        :selected="draft[props.duty] ?? null"
-        @pick="applyPick"
-      />
-      <template #buttons>
-        <q-btn
-          unelevated
-          outline
-          no-caps
-          color="ink"
-          class="duties__sheet-btn zs-pwa-btn zs-soft-border"
-          :label="t('Отмена')"
-          @click="pickOpen = false"
-        />
-      </template>
-    </BottomSheet>
   </PwaPage>
 </template>
 
@@ -118,7 +86,6 @@ import LoadSpinner from '@/shared/components/LoadSpinner.vue'
 import FieldLabel from '@/shared/components/form/FieldLabel.vue'
 import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import DatePicker from '@/shared/components/period/DatePicker.vue'
-import UserOption from '@/shared/components/UserOption.vue'
 import { CrewDuty } from '@/shared/constants/systemDicts'
 import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
@@ -128,17 +95,16 @@ import { isOnline } from '@/shared/network'
 import CrewDutyList from '@/shared/trips/CrewDutyList.vue'
 import { crewDutiesDraft, crewDutyChanges, dutyCurrent } from '@/shared/trips/crewDuties'
 import { factTimeError } from '@/shared/trips/tripResponsibles'
-import { isMe, userName } from '@/shared/user'
+import { userName } from '@/shared/user'
 import type { BottomBarAction } from '../components/BottomBar.vue'
 import BottomBar from '../components/BottomBar.vue'
-import BottomSheet from '../components/BottomSheet.vue'
 import PwaPage from '../components/PwaPage.vue'
 
 /**
  * Смена начальника поезда или ПЭМ рейса (одной должности duty) на телефоне — в 2 шага; открывается ссылкой «Изменить»
- * напротив ФИО в карточке бригады. Шаг 1: «Текущий …: ФИО» и строка должности; касание — выбор в листе снизу
- * (CrewDutyList: «Бригада», «Сотрудники станции», «Поиск» по ФИО среди всех; «Не назначен» — снять без замены); «Далее» —
- * когда есть изменения. Шаг 2: «Назначить с» — время смены (по умолчанию — сейчас; у плана, пока рейс не отправился, —
+ * напротив ФИО в карточке бригады. Шаг 1: «Текущий …: ФИО» и под ним сразу выбор сотрудника (CrewDutyList: «Не
+ * назначен» — снять без замены, «Бригада», «На станции», «Поиск» по ФИО среди всех); «Далее» — когда есть
+ * изменения. Шаг 2: «Назначить с» — время смены (по умолчанию — сейчас; у плана, пока рейс не отправился, —
  * плановое отправление, не правится) и итог «Назначены» и «Сняты»; «Назад» и «Назначить». После отправления под списком —
  * «Отменить последнюю смену». Нужна связь.
  */
@@ -155,12 +121,10 @@ const running = ref(false)
 // значение DatePicker — время браузера без пояса, на сервер уходит с поясом
 const time = ref<string | null>(date.formatDate(new Date(), 'YYYY-MM-DDTHH:mm'))
 const step = ref(0)
-const pickOpen = ref(false)
 const isLnp = computed(() => props.duty === CrewDuty.LNP)
 
 const changes = computed(() => (data.value ? crewDutyChanges(data.value, draft.value) : []))
 const titleOf = (d: number) => dictManager.getValue('CrewDuty', d)
-const pickTitle = computed(() => titleOf(props.duty))
 const currentOf = (d: number) => data.value?.duties.find((x) => x.crewDutyType === d)?.usr ?? null
 const currentName = computed(() => {
   const u = currentOf(props.duty)
@@ -175,28 +139,9 @@ function nameOf(id: number | null): string {
   return c ? userName(c) : String(id)
 }
 
-const rows = computed(() =>
-  (data.value?.duties ?? [])
-    .filter((d) => d.crewDutyType === props.duty)
-    .map((d) => {
-      const id = draft.value[d.crewDutyType] ?? null
-      return {
-        duty: d.crewDutyType,
-        title: titleOf(d.crewDutyType),
-        name: nameOf(id),
-        me: id !== null && isMe({ id }),
-        changed: id !== (d.usr?.id ?? null),
-      }
-    }),
-)
-
-function openPick() {
-  pickOpen.value = true
-}
-
 function applyPick(id: number | null) {
+  if (data.value?.readonlyReason) return
   draft.value = { ...draft.value, [props.duty]: id }
-  pickOpen.value = false
 }
 
 /** Время в поле «Назначить с»: у плана — плановое отправление, у факта — введённое. */
@@ -330,27 +275,14 @@ void load()
   overflow-y: auto;
 }
 
-.duties__row {
+// выбор сотрудника занимает оставшуюся высоту; прокручивается только список ФИО
+.duties__pick {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 0.2rem;
-  min-height: 3.3rem;
+  min-width: 0;
+  min-height: 0;
   border: 0;
-  border-top: 0.0625rem solid $zs-border-row;
-  background: #fff;
-  color: $zs-text;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-
-  &:first-child {
-    border-top: 0;
-  }
-}
-
-.duties__title {
-  color: $zs-text-muted;
-  font-size: 0.8rem;
 }
 
 .duties__bars {
@@ -394,10 +326,6 @@ void load()
   display: grid;
   grid-template-columns: minmax(0, max-content) max-content;
   gap: 0.3rem 1.2rem;
-}
-
-.duties__sheet-btn {
-  flex: 1;
 }
 
 .duties__muted {

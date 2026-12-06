@@ -186,20 +186,34 @@
           <section v-if="trip?.crewDutyType === CrewDuty.LNP" class="today__crew">
             <div class="today__crew-card q-pa-md">
               <div v-if="norm" class="today__crew-attrs">
-                <!-- «Вагоны: 7, без ответственных 4» — вагоны поезда рейса, за которые никто из бригады не отвечает -->
-                <span>{{ t('Вагоны') }}</span>
+                <!-- «Вагоны: 7 Состав [без ответственных 4] [Проводники не по норме]» — плашки в конце: вагоны поезда рейса,
+                     за которые никто из бригады не отвечает, и не выполнена комплектация вагонов (нарушения
+                     проводников — у строки «Проводники»). «Состав» — экран «Ответственные» в режиме «Вагоны»; без права менять или у отменённого рейса — просмотр состава -->
+                <span class="today__crew-top">{{ t('Вагоны') }}</span>
                 <span
                   >{{ norm.wagons.length
-                  }}<template v-if="noResponsible > 0"
-                    >,
-                    <span class="today__norm q-py-none q-px-sm">{{
-                      t('без ответственных {n}', { n: noResponsible })
-                    }}</span></template
-                  ><SoftLink
+                  }}<SoftLink
                     text="Состав"
                     class="q-ml-sm"
-                    @click="router.push({ name: 'pwa-trip-wagons', params: { id: trip.id } })"
-                /></span>
+                    @click="
+                      router.push(
+                        isChief && trip.tripStatusType !== TripStatus.CANCELLED
+                          ? { name: 'pwa-trip-responsibles', params: { id: trip.id } }
+                          : { name: 'pwa-trip-wagons', params: { id: trip.id } },
+                      )
+                    "
+                  /><ReadinessChip
+                    v-if="noResponsible > 0"
+                    :level="ReadinessLevel.PROBLEM"
+                    class="q-ml-sm text-no-wrap"
+                    >{{ t('без ответственных {n}', { n: noResponsible }) }}</ReadinessChip
+                  ><ReadinessChip
+                    v-if="norm.wagons.some((w) => w.wagonIssues.length > 0)"
+                    :level="normLevel"
+                    class="q-ml-sm text-no-wrap"
+                    >{{ t('Проводники не по норме') }}</ReadinessChip
+                  ></span
+                >
                 <span>{{ t('ЛНП') }}</span>
                 <!-- «Изменить» — заменить или снять ЛНП и ПЭМ: страница «Начальник поезда и ПЭМ» -->
                 <span
@@ -235,33 +249,43 @@
                       })
                     "
                 /></span>
-                <!-- «Проводники: 10, не назначено 2 проводника» — проводники рейса без вагона; строкой ниже ПЭМ -->
-                <span>{{ t('Проводники') }}</span>
+                <!-- «Проводники: 10 Ответственные [Проводники не по норме] [не назначено 2 проводника]» — плашки:
+                     у проводников вагоны не по правилу (несоседние, больше двух) и проводники рейса без вагона;
+                     строкой ниже ПЭМ; подпись — по верху значения: значение переносится на вторую строку -->
+                <span class="today__crew-top">{{ t('Проводники') }}</span>
                 <span
-                  >{{ conductorCount
-                  }}<template v-if="norm.pool.length > 0"
-                    >,
-                    <span class="today__norm q-py-none q-px-sm">{{
-                      t('не назначено {n} проводников', norm.pool.length)
-                    }}</span></template
+                  >{{
+                    conductorCount
+                  }}<!-- ЛНП меняет ответственных за вагоны поезда (Ф-РЕЙ-08) — на своём экране; у прибывшего рейса
+                         экран правит текущих ответственных после рейса; открывается в режиме «Бригада» --><SoftLink
+                    v-if="isChief && trip.tripStatusType !== TripStatus.CANCELLED"
+                    text="Ответственные"
+                    class="q-ml-sm"
+                    @click="
+                      router.push({ name: 'pwa-trip-responsibles', params: { id: trip.id }, query: { mode: 'crew' } })
+                    "
+                  /><ReadinessChip
+                    v-if="norm.badConductors.length > 0"
+                    :level="normLevel"
+                    class="q-ml-sm text-no-wrap"
+                    >{{ t('Проводники не по норме') }}</ReadinessChip
+                  ><ReadinessChip
+                    v-if="norm.pool.length > 0"
+                    :level="ReadinessLevel.PROBLEM"
+                    class="q-ml-sm text-no-wrap"
+                    >{{ t('не назначено {n} проводников', norm.pool.length) }}</ReadinessChip
                   ></span
                 >
               </div>
-              <!-- ЛНП меняет ответственных за вагоны поезда (Ф-РЕЙ-08) — на своём экране, кнопками в карточке бригады;
-                     рядом — план ответственных после рейса, пока рейс не прибыл; у прибывшего рейса первая кнопка правит
-                     текущих ответственных после рейса — так она и называется -->
-              <div v-if="isChief && trip.tripStatusType !== TripStatus.CANCELLED" class="today__coupling q-pt-md">
+              <!-- план ответственных после рейса, пока рейс не прибыл — кнопкой в карточке бригады -->
+              <div
+                v-if="
+                  isChief &&
+                  (trip.tripStatusType === TripStatus.PLANNED || trip.tripStatusType === TripStatus.IN_PROGRESS)
+                "
+                class="today__coupling q-pt-md"
+              >
                 <router-link
-                  :to="{ name: 'pwa-trip-responsibles', params: { id: trip.id } }"
-                  class="today__coupling-link q-py-sm q-px-md"
-                  >{{
-                    trip.tripStatusType === TripStatus.DONE
-                      ? t('Ответственные после рейса')
-                      : t('Ответственные на рейс')
-                  }}</router-link
-                >
-                <router-link
-                  v-if="trip.tripStatusType === TripStatus.PLANNED || trip.tripStatusType === TripStatus.IN_PROGRESS"
                   :to="{ name: 'pwa-trip-responsibles', params: { id: trip.id }, query: { after: '1' } }"
                   class="today__coupling-link q-py-sm q-px-md"
                   >{{ t('Ответственные после рейса') }}</router-link
@@ -469,6 +493,8 @@ import { TrainWagonKind, TrainWagonPlanStatus } from '@/shared/constants/TrainWa
 import { byJournal, changeKey, isSeq, isWaiting, laterFactsOfWagon } from '@/shared/trains/trainJournal'
 import { currentUser, hasRole, loadCurrentUser } from '@/shared/user'
 import { crewNorm } from '@/shared/trips/crewNorm'
+import ReadinessChip from '@/shared/components/ReadinessChip.vue'
+import { ReadinessLevel } from '@/shared/constants/ReadinessLevel'
 import { delayText, markEditable, useNow } from '@/shared/trips/tripTimes'
 import BottomSheet from '../components/BottomSheet.vue'
 import CalendarDialog from '../components/CalendarDialog.vue'
@@ -539,6 +565,12 @@ const stale = ref(false)
 const error = ref<ShownError | null>(null)
 const crew = shallowRef<TripCrew | null>(null)
 const norm = computed(() => (crew.value ? crewNorm(crew.value) : null))
+/** Уровень плашки «Проводники не по норме», как в составе: без единого проводника в бригаде — неустранимая проблема. */
+const normLevel = computed(() =>
+  crew.value?.crew.some((m) => m.crewDutyType === CrewDuty.CONDUCTOR)
+    ? ReadinessLevel.PROBLEM
+    : ReadinessLevel.CRITICAL,
+)
 
 /** Проводников в бригаде рейса. */
 const conductorCount = computed(() => crew.value?.crew.filter((m) => m.crewDutyType === CrewDuty.CONDUCTOR).length ?? 0)
@@ -1100,12 +1132,9 @@ void load()
   font-size: 0.9rem;
 }
 
-.today__norm {
-  flex: none;
-  border-radius: 62.5rem;
-  background: #fbe9cf;
-  color: #8a4b05;
-  font-size: 0.8rem;
+// подпись строки, значение которой переносится: по верху значения, а не по центру
+.today__crew-top {
+  align-self: start;
 }
 
 .today__error {

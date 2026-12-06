@@ -471,6 +471,7 @@ public class TripResponsibleService {
             if (c.getCrewDutyType() == null || m.getCrewDutyType() == CrewDuty.CONDUCTOR) {
                 c.setCrewDutyType(m.getCrewDutyType());
             }
+            c.setSenior(m.isSenior());
         }
         if (station != null) {
             for (Long usr : sectionService.staff(station)) {

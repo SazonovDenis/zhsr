@@ -1,9 +1,7 @@
 <template>
   <PwaPage
     :back="goBack"
-    :title="
-      t(after || data?.tripStatusType === TripStatus.DONE ? 'Ответственные после рейса' : 'Ответственные на рейс')
-    "
+    :title="t(afterTrip ? 'Ответственные после рейса' : 'Ответственные на рейс')"
     :subtitle="subtitle"
     fill
   >
@@ -20,11 +18,14 @@
     <template v-if="data && step === 0">
       <div v-if="!isOnline" class="resp__muted">{{ t('Для действия нужна связь') }}</div>
       <div v-if="data.readonlyReason" class="resp__muted">{{ data.readonlyReason }}</div>
-      <CbSegment v-model="mode" single required :values="modes" />
+      <!-- справа от переключателя — сколько в режиме: вагонов или сотрудников; после рейса — нет -->
+      <div class="row no-wrap items-center q-gutter-x-sm">
+        <CbSegment v-model="mode" single required :values="modes" />
+        <span v-if="!afterTrip" class="resp__muted q-ml-auto">{{ countText }}</span>
+      </div>
 
       <!-- список как выбор вагона в заявках: вагон — строкой выбора вагона (WagonOption), справа его ответственные;
-           сотрудник — «Списком ФИО» (UserOption), справа его вагоны; у изменённого вагона — плашка; касание — выбор в
-           листе снизу -->
+           сотрудник — «Списком ФИО» (UserOption), справа его вагоны; касание — выбор в листе снизу -->
       <!-- прокручивается только список, переключатель над ним и сохранение под ним — на месте -->
       <div class="resp__list resp__list--main">
         <button
@@ -40,7 +41,6 @@
             :number="wagonOf(r.id)?.wagon.number ?? ''"
             :type="dictManager.getValue('WagonType', wagonOf(r.id)?.wagon.wagonType ?? 0)"
             :place="r.sub"
-            :badge="r.changed ? t('изменено') : ''"
           />
           <UserOption v-else :name="r.title" :me="isMe({ id: r.id })" :duty="dutyOf(r.id)" :place="r.sub" />
           <span v-for="w in r.warnings" :key="w" class="resp__warn">{{ w }}</span>
@@ -98,15 +98,18 @@
       :selected-list="pickSelected"
       @pick-list="applyPick"
     >
-      <template #option="{ option }">
+      <template #option="{ option, pickedList }">
         <UserOption
           :name="people.get(option.id)?.name ?? option.name"
           :me="isMe({ id: option.id })"
           :duty="people.get(option.id)?.duty ?? ''"
           :place="people.get(option.id)?.place ?? ''"
         />
-        <span v-if="userWarning(option.id)" :class="pickSelected.includes(option.id) ? 'resp__warn' : 'resp__future'">
-          {{ userWarning(option.id) }}
+        <span
+          v-if="userWarning(option.id, pickedList)"
+          :class="pickedList.includes(option.id) ? 'resp__warn' : 'resp__future'"
+        >
+          {{ userWarning(option.id, pickedList) }}
         </span>
       </template>
     </PickSheet>
@@ -114,7 +117,8 @@
     <!-- выбор вагонов сотрудника — тем же списком вагонов, что на экране: подсвечено может быть несколько -->
     <BottomSheet v-model:show="wagonPickOpen" :title="pickTitle">
       <div v-if="wagonPickWarning" class="resp__warn">{{ wagonPickWarning }}</div>
-      <div class="resp__list">
+      <!-- прокручивается только список вагонов, предупреждение над ним — на месте -->
+      <div class="resp__list resp__list--main">
         <button
           v-for="w in data?.wagons ?? []"
           :key="w.wagon.id"
@@ -154,7 +158,7 @@ import { date, Notify } from 'quasar'
 import { computed, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 
-import type { TripResponsibles } from '@/api/trips'
+import type { TripCrew, TripResponsibles } from '@/api/trips'
 import { fetchTripCrew, fetchTripResponsibles, saveTripResponsibles } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
@@ -171,6 +175,7 @@ import { TripResponsibleLayer } from '@/shared/constants/TripResponsibleLayer'
 import { TripStatus } from '@/shared/constants/systemDicts'
 import { isoDateTime } from '@/shared/format'
 import { isOnline } from '@/shared/network'
+import { crewNorm } from '@/shared/trips/crewNorm'
 import type { ResponsiblesDraft } from '@/shared/trips/tripResponsibles'
 import {
   candidateWagonWarning,
@@ -203,8 +208,12 @@ import BottomBar from '../components/BottomBar.vue'
  * изменения, план — без времени. after — «Ответственные после рейса»: план с планового
  * прибытия; проводник с несоседними вагонами или больше чем с двумя — предупреждение у строки, в листах выбора и над
  * итогом; без after — ответственные на рейс: до отправления план на рейс из бригады, после — факт. Нужна связь.
+ * Справа от переключателя — число вагонов или сотрудников режима. У вагона в режиме «Вагоны» (ответственные на рейс) —
+ * красным невыполненная норма самого вагона по черновику (crewNorm: нехватка проводников, старших в хвосте); нарушения
+ * проводников — в режиме «Бригада». mode=crew — открыть сразу в режиме «Бригада» (ссылка «Ответственные»; «Состав» —
+ * «Вагоны»).
  */
-const props = defineProps<{ id: string; after?: boolean }>()
+const props = defineProps<{ id: string; after?: boolean; mode?: string }>()
 
 const router = useRouter()
 // общее ожидание страницы: спиннер на месте содержимого — на всю цепочку загрузок
@@ -220,9 +229,11 @@ const changes = computed(() => (data.value ? draftChanges(data.value, draft.valu
 const layer = computed(() => (props.after ? TripResponsibleLayer.AFTER : TripResponsibleLayer.TRIP))
 // плановые отправление и прибытие рейса
 const tripTimes = ref<{ plannedDt: string; arrival: string } | null>(null)
+// бригада и вагоны рейса — для нормы проводников
+const tripCrew = shallowRef<TripCrew | null>(null)
 
 type Mode = 'wagons' | 'conductors' | 'station'
-const mode = ref<Mode>('wagons')
+const mode = ref<Mode>(props.mode === 'crew' ? 'conductors' : 'wagons')
 const modes = computed<ChoiceItem[]>(() => [
   { id: 'wagons', text: 'Вагоны' },
   { id: 'conductors', text: 'Бригада' },
@@ -235,9 +246,17 @@ const emptyText = computed(() => {
   return mode.value === 'conductors' ? 'Бригада рейса не назначена' : 'Нет сотрудников станции'
 })
 
+/** Ответственные после рейса: план после рейса (after) или у прибывшего рейса. */
+const afterTrip = computed(() => props.after || data.value?.tripStatusType === TripStatus.DONE)
+/** Сколько в режиме — справа от переключателя; после рейса не показывается. */
+const countText = computed(() =>
+  mode.value === 'wagons'
+    ? t('{n} вагонов', data.value?.wagons.length ?? 0)
+    : t('{n} сотрудников', persons.value.length),
+)
+
 const usrsOf = (wagon: number) => draft.value[wagon] ?? []
 const currentOf = (wagon: number) => data.value?.wagons.find((w) => w.wagon.id === wagon)?.usrs.map((u) => u.id) ?? []
-const sameSet = (a: number[], b: number[]) => a.length === b.length && a.every((x) => b.includes(x))
 
 /** Все известные сотрудники: кого можно назначить и уже назначенные. */
 const people = computed(() => {
@@ -267,6 +286,21 @@ const persons = computed(() => {
   )
 })
 
+/**
+ * Норма проводников по черновику — бригада рейса с вагонами из черновика; только у ответственных на рейс: после рейса
+ * нормы нет.
+ */
+const draftNorm = computed(() => {
+  const c = tripCrew.value
+  const d = data.value
+  if (!c || !d || props.after) return null
+  const crew = c.crew.map((m) => ({
+    ...m,
+    wagons: d.wagons.filter((w) => usrsOf(w.wagon.id).includes(m.usr.id)).map((w) => w.wagon.number),
+  }))
+  return crewNorm({ wagons: c.wagons, crew })
+})
+
 const rows = computed(() => {
   const wagons = data.value?.wagons ?? []
   if (mode.value === 'wagons') {
@@ -276,8 +310,7 @@ const rows = computed(() => {
         id: w.wagon.id,
         title: `${w.num}. ${w.wagon.number}`,
         sub: usrs.length > 0 ? usrs.map(nameOf).join(', ') : t('не назначен'),
-        changed: !sameSet(usrs, currentOf(w.wagon.id)),
-        warnings: data.value ? draftConductorWarnings(data.value, draft.value, w.wagon.id) : [],
+        warnings: draftNorm.value?.wagons.find((n) => n.number === w.wagon.number)?.wagonIssues ?? [],
       }
     })
   }
@@ -285,9 +318,9 @@ const rows = computed(() => {
     const mine = wagons.filter((w) => usrsOf(w.wagon.id).includes(c.id))
     return {
       id: c.id,
-      title: userName(c),
+      // без пометки «(вы)»: текущего пользователя отмечает плашка UserOption
+      title: c.name,
       sub: mine.length > 0 ? mine.map((w) => w.wagon.number).join(', ') : '—',
-      changed: wagons.some((w) => usrsOf(w.wagon.id).includes(c.id) !== currentOf(w.wagon.id).includes(c.id)),
       warnings: [data.value ? draftConductorError(data.value, draft.value, c.id) : ''].filter(Boolean),
     }
   })
@@ -330,17 +363,19 @@ const pickSelected = computed<number[]>(() => {
 
 /** Предупреждения черновика — над итогом второго шага. */
 const warnings = computed(() => (data.value ? draftConductorWarnings(data.value, draft.value) : []))
-/** Предупреждение в листе выбора сотрудников вагона: чем кандидату грозит этот вагон. */
-function userWarning(usr: number): string {
+/**
+ * Предупреждение в листе выбора сотрудников вагона — как на десктопе, по отмеченным в листе сейчас (picked): отмеченному
+ * — что нарушено (красным), снятому — чем грозит этот вагон (серым).
+ */
+function userWarning(usr: number, picked: number[]): string {
   const row = pickRow.value
   if (!data.value || row === null || mode.value !== 'wagons') return ''
-  return candidateWagonWarning(data.value, draft.value, usr, row)
+  return candidateWagonWarning(data.value, { ...draft.value, [row]: picked }, usr, row)
 }
 /** Предупреждение в листе выбора вагонов сотрудника — по отмеченным вагонам. */
 const wagonPickWarning = computed(() =>
   data.value && pickRow.value !== null ? pickedWagonsError(data.value, pickRow.value, wagonPicked.value) : '',
 )
-
 /** Вагон поезда рейса по id. */
 const wagonOf = (id: number) => data.value?.wagons.find((w) => w.wagon.id === id)
 
@@ -458,6 +493,7 @@ async function load() {
     )
     data.value = d
     draft.value = currentDraft(d)
+    tripCrew.value = crew
     subtitle.value = `${crew.trip.trainNumber} • ${crew.trip.name}`
     tripTimes.value = { plannedDt: crew.trip.plannedDt, arrival: crew.trip.arrival }
   } catch (e) {
@@ -520,6 +556,8 @@ void load()
 
 .resp__row {
   display: flex;
+  // строка в прокручиваемом списке не сжимается: иначе предупреждение под ней обрезается
+  flex: none;
   // предупреждение — своей строкой под строкой вагона или сотрудника
   flex-wrap: wrap;
   align-items: center;
@@ -535,6 +573,13 @@ void load()
 
   &:first-child {
     border-top: 0;
+  }
+
+  // предупреждение — всегда своей строкой: у строки вагона и сотрудника flex: 1 (основа 0), и короткое предупреждение
+  // иначе встаёт справа и сжимает её
+  > .resp__warn,
+  > .resp__future {
+    width: 100%;
   }
 
   // подсвеченная строка в листе выбора вагонов — фоном выбранной кнопки CbButton

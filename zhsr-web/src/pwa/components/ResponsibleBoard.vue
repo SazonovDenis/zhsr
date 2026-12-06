@@ -39,8 +39,9 @@
     @pick-list="applyUsers"
   >
     <template #option="{ option }">
+      <!-- ФИО без пометки «(вы)»: текущего пользователя отмечает плашка -->
       <UserOption
-        :name="option.name"
+        :name="byId.get(option.id)?.name ?? option.name"
         :me="isMe({ id: option.id })"
         :duty="responsibleDuty(byId.get(option.id) ?? null)"
         :place="responsiblePlace(byId.get(option.id) ?? null)"
@@ -50,7 +51,8 @@
 
   <!-- выбор вагонов сотрудника — тем же списком вагонов: подсвечено может быть несколько -->
   <BottomSheet v-model:show="wagonPickOpen" :title="pickTitle">
-    <div class="resp-board__list">
+    <!-- прокручивается список вагонов -->
+    <div class="resp-board__list resp-board__list--main">
       <button
         v-for="w in wagons"
         :key="w.number"
@@ -195,7 +197,8 @@ const rows = computed<{ id: string; title: string; sub: string; duty: string }[]
     const mine = props.wagons.filter((w) => usrsOf(w.number).includes(c.id))
     return {
       id: String(c.id),
-      title: userName(c),
+      // без пометки «(вы)»: текущего пользователя отмечает плашка UserOption
+      title: c.name,
       sub: mine.length > 0 ? mine.map((w) => w.number).join(', ') : '—',
       duty: candidateDuty(c),
     }
@@ -291,6 +294,8 @@ function confirmWagons() {
 
 .resp-board__row {
   display: flex;
+  // строка в прокручиваемом списке не сжимается: иначе её содержимое обрезается
+  flex: none;
   align-items: center;
   gap: 0.5rem;
   min-height: 3.3rem;
