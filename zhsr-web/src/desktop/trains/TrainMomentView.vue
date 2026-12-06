@@ -615,16 +615,20 @@ async function assignConductors(w: ReadinessWagon) {
 async function viewConductors(w: ReadinessWagon) {
   try {
     await dictManager.prepareDict('CrewDuty')
-    const crew = new Map(props.trip!.crew.map((m) => [m.usr.id, m]))
+    // у сотрудника может быть несколько должностей в рейсе: все, через запятую
+    const dutiesOf = (id: number) =>
+      props
+        .trip!.crew.filter((m) => m.usr.id === id)
+        .map((m) => dictManager.getValue('CrewDuty', m.crewDutyType))
+        .join(', ')
     const usrs = rows.value.find((r) => r.wagon === w.wagon)?.responsibleUsrs ?? []
     const rowOf = (u: UserRef) => {
-      const m = crew.get(u.id)
       const numbers = rows.value.filter((r) => !r.ghost && r.responsibleUsrs.some((x) => x.id === u.id))
       return {
         id: u.id,
         name: u.name,
         me: isMe(u),
-        duty: m ? dictManager.getValue('CrewDuty', m.crewDutyType) : '',
+        duty: dutiesOf(u.id),
         place: numbers.length
           ? t('вагоны: {wagons}', { wagons: numbers.map((r) => r.number).join(', ') })
           : t('без вагона'),
@@ -633,7 +637,11 @@ async function viewConductors(w: ReadinessWagon) {
     await openDialog(UserViewDialog, {
       title: t('Ответственные за вагон {n}', { n: w.number }),
       users: usrs.map(rowOf),
-      others: props.trip!.crew.filter((m) => !usrs.some((u) => u.id === m.usr.id)).map((m) => rowOf(m.usr)),
+      others: props
+        .trip!.crew.filter(
+          (m, i, all) => !usrs.some((u) => u.id === m.usr.id) && all.findIndex((x) => x.usr.id === m.usr.id) === i,
+        )
+        .map((m) => rowOf(m.usr)),
       othersTitle: 'Остальные в бригаде рейса',
     })
   } catch (e) {

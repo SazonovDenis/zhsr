@@ -3,6 +3,7 @@ package kz.zhsr.app.service;
 import kz.kis.kiscore.model.DbRec;
 import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.Db;
+import kz.zhsr.app.constants.CrewDuty;
 import kz.zhsr.app.constants.LocationType;
 import kz.zhsr.app.constants.TrainWagonChangeType;
 import kz.zhsr.app.constants.TrainWagonKind;
@@ -466,7 +467,10 @@ public class TripResponsibleService {
         Map<Long, ResponsibleCandidate> res = new LinkedHashMap<>();
         for (TripCrew.Member m : crew.getCrew()) {
             ResponsibleCandidate c = res.computeIfAbsent(m.getUsr().getId(), ResponsibleCandidate::candidate);
-            c.setCrewDutyType(m.getCrewDutyType());
+            // у сотрудника несколько должностей: проводник остаётся проводником - правило проводников к нему применяется
+            if (c.getCrewDutyType() == null || m.getCrewDutyType() == CrewDuty.CONDUCTOR) {
+                c.setCrewDutyType(m.getCrewDutyType());
+            }
         }
         if (station != null) {
             for (Long usr : sectionService.staff(station)) {

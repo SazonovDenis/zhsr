@@ -112,6 +112,73 @@ final class TripSql {
     }
 
     /**
+     * Рейсы, где сотрудник - действующий начальник поезда или ПЭМ: строка не закрыта, а в прибывшем рейсе закрыта
+     * прибытием (закрытая сменой - нет). Поле trip. Параметры: usr, duty.
+     */
+    static String lnpTrips() {
+        return """
+                select trip_crew.trip
+                from trip_crew
+                join trip on trip.id = trip_crew.trip
+                where trip_crew.usr = :usr and trip_crew.crew_duty_type = :duty
+                  and (trip_crew.dend is null or trip_crew.dend = trip.arrived_dt)
+                """;
+    }
+
+    /**
+     * Сотрудник - действующий в рейсе с должностью (см. {@link #lnpTrips}). Параметры: trip, usr, duty.
+     */
+    static String duty() {
+        return """
+                select trip_crew.id
+                from trip_crew
+                join trip on trip.id = trip_crew.trip
+                where trip_crew.trip = :trip and trip_crew.usr = :usr and trip_crew.crew_duty_type = :duty
+                  and (trip_crew.dend is null or trip_crew.dend = trip.arrived_dt)
+                limit 1
+                """;
+    }
+
+    /**
+     * Строки бригады рейса с должностью начальника поезда и ПЭМ, в том числе закрытые сменой. Поля: id, usr,
+     * crew_duty_type, dbeg, dend. Параметры: trip, duties.
+     */
+    static String dutyRows() {
+        return """
+                select trip_crew.id, trip_crew.usr, trip_crew.crew_duty_type, trip_crew.dbeg, trip_crew.dend
+                from trip_crew
+                where trip_crew.trip = :trip and trip_crew.crew_duty_type = any(:duties)
+                order by trip_crew.dbeg nulls first, trip_crew.id
+                """;
+    }
+
+    /**
+     * Сотрудники для диалога смены начальника поезда или ПЭМ: все включённые и вся бригада рейса; роль на должность не
+     * проверяется. Поле id. Параметр: current - сотрудники бригады.
+     */
+    static String dutyCandidates() {
+        return """
+                select usr.id
+                from usr
+                where usr.id = any(:current) or not usr.disabled
+                order by usr.full_name, usr.login
+                """;
+    }
+
+    /**
+     * Первая строка бригады, открытая после времени since (смена после отправления). Поле dbeg. Параметры: trip, since.
+     */
+    static String crewChangeAfter() {
+        return """
+                select trip_crew.dbeg
+                from trip_crew
+                where trip_crew.trip = :trip and trip_crew.dbeg > :since
+                order by trip_crew.dbeg
+                limit 1
+                """;
+    }
+
+    /**
      * Включённые сотрудники с ролью. Параметр: role.
      */
     static String staffCandidates() {
@@ -126,12 +193,14 @@ final class TripSql {
 
     /**
      * Другие рейсы, в бригадах которых состоят сотрудники. Параметры: usrs, trip - кроме этого рейса, states. arrival -
-     * до какого времени рейс занимает сотрудника: фактическое прибытие, а если его нет - плановое.
+     * до какого времени рейс занимает сотрудника: фактическое прибытие, а если его нет - плановое; сменённого в
+     * рейсе - до смены.
      */
     static String otherTrips() {
         return """
                 select distinct trip_crew.usr, trip_crew.trip, route.train_number, route.name, trip.planned_dt,
-                       coalesce(trip.arrived_dt, trip.planned_dt + make_interval(mins => %s)) as arrival
+                       least(coalesce(trip.arrived_dt, trip.planned_dt + make_interval(mins => %s)),
+                             coalesce(trip_crew.dend, 'infinity'::timestamptz)) as arrival
                 from trip_crew
                 join trip on trip.id = trip_crew.trip
                 join route on route.id = trip.route

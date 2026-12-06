@@ -15,7 +15,8 @@
       />
       <ErrorBox v-if="error" :error="error" :retry="load" class="q-mt-md" />
 
-      <!-- поездная бригада: ЛНП, ПЭМ, проводники; «Изменить» — диалог «Поездная бригада» -->
+      <!-- поездная бригада: ЛНП, ПЭМ, проводники; «Изменить» у заголовка — диалог «Поездная бригада» (планировщики до
+           отправления), «Изменить» напротив ФИО ЛНП и ПЭМ — диалог смены этой должности -->
       <div class="trip-panel__section q-mt-md">
         <GroupTitle>
           <span>{{ t('Поездная бригада') }}</span>
@@ -27,13 +28,23 @@
           />
         </GroupTitle>
         <template v-if="crew">
-          <div class="trip-panel__list">
-            <template v-for="m in crewMembers" :key="m.usr.id">
-              <span><UserName :user="m.usr" /></span>
-              <span class="trip-panel__muted">{{ dutyText(m) }}</span>
+          <div class="trip-panel__list trip-panel__list--crew">
+            <template v-for="m in crewLines" :key="m.key">
+              <span :class="{ 'trip-panel__muted': !m.usr }">
+                <UserName v-if="m.usr" :user="m.usr" /><template v-else>{{ t('не назначен') }}</template>
+              </span>
+              <span class="trip-panel__muted">{{ m.duty }}</span>
+              <span>
+                <SoftLink
+                  v-if="m.crewDutyType !== null"
+                  text="Изменить"
+                  :disabled="!!dutyReason"
+                  :title="dutyReason || undefined"
+                  @click="editDuty(m.crewDutyType)"
+                />
+              </span>
             </template>
           </div>
-          <div v-if="crewMembers.length === 0" class="trip-panel__muted">{{ t('Бригада рейса не назначена') }}</div>
         </template>
       </div>
 
@@ -101,6 +112,7 @@ import { formatDateTime } from '@/shared/format'
 import { tripRefDatedText } from '@/shared/trips/tripRefText'
 import { currentUser, hasRole, loadCurrentUser } from '@/shared/user'
 import SidePanel from '../frame/SidePanel.vue'
+import CrewDutiesDialog from './CrewDutiesDialog.vue'
 import CrewPickDialog from './CrewPickDialog.vue'
 import { useTripActions } from './tripActions'
 import TripCrewChecks from '../trains/TripCrewChecks.vue'
@@ -215,6 +227,26 @@ const crewMembers = computed(() =>
 const dutyText = (m: CrewMember) =>
   dictManager.getValue('CrewDuty', m.crewDutyType) + (m.senior ? ` • ${t('ст.')}` : '')
 
+/**
+ * Строки бригады: ЛНП и ПЭМ всегда (не назначен — тоже строка), затем проводники. У ЛНП и ПЭМ — crewDutyType для
+ * ссылки «Изменить» напротив ФИО.
+ */
+const crewLines = computed(() => {
+  const res: { key: string; usr: UserRef | null; duty: string; crewDutyType: number | null }[] = []
+  for (const duty of [CrewDuty.LNP, CrewDuty.PEM]) {
+    const m = crewMembers.value.find((x) => x.crewDutyType === duty)
+    res.push({
+      key: `duty-${duty}`,
+      usr: m?.usr ?? null,
+      duty: m ? dutyText(m) : dictManager.getValue('CrewDuty', duty),
+      crewDutyType: duty,
+    })
+  }
+  for (const m of crewMembers.value.filter((x) => x.crewDutyType === CrewDuty.CONDUCTOR))
+    res.push({ key: `usr-${m.usr.id}`, usr: m.usr, duty: dutyText(m), crewDutyType: null })
+  return res
+})
+
 /** Почему действие недоступно в статусе рейса; пусто — доступно. */
 function statusReason(...allowed: number[]): string {
   const s = props.trip?.tripStatusType
@@ -231,12 +263,27 @@ const respReason = computed(() => {
   return statusReason(TripStatus.PLANNED, TripStatus.IN_PROGRESS, TripStatus.DONE)
 })
 
-/** Почему поездную бригаду не поменять: нет прав или рейс не в статусе «План»; пусто — можно. */
-const crewReason = computed(() => {
+/** Пользователь — начальник поезда этого рейса. */
+const isChief = computed(() => {
   const u = currentUser.value
-  if (![RoleType.ADMIN, RoleType.WAGON_PLANNER, RoleType.CREW_PLANNER].some((r) => hasRole(u, r)))
+  return u?.trip?.id === props.trip?.id && u?.trip?.crewDutyType === CrewDuty.LNP
+})
+
+/** Почему поездную бригаду не поменять целиком: нет прав или рейс не в статусе «План»; пусто — можно. */
+const crewReason = computed(() => {
+  if (![RoleType.ADMIN, RoleType.WAGON_PLANNER, RoleType.CREW_PLANNER].some((r) => hasRole(currentUser.value, r)))
     return t('Поездную бригаду меняют планировщик вагонов и планировщик проводников')
   return statusReason(TripStatus.PLANNED)
+})
+
+/**
+ * Почему ЛНП или ПЭМ не сменить; пусто — можно. Меняют начальник поезда этого рейса, планировщик вагонов и
+ * администратор — в любом статусе, кроме «отменён».
+ */
+const dutyReason = computed(() => {
+  if (!isChief.value && ![RoleType.ADMIN, RoleType.WAGON_PLANNER].some((r) => hasRole(currentUser.value, r)))
+    return t('Начальника поезда и ПЭМ меняют начальник поезда рейса и планировщик вагонов')
+  return statusReason(TripStatus.PLANNED, TripStatus.IN_PROGRESS, TripStatus.DONE)
 })
 
 async function editResponsibles() {
@@ -266,6 +313,18 @@ async function editCrew() {
   }
 }
 
+/** Сменить начальника поезда или ПЭМ: диалог одной должности. */
+async function editDuty(duty: number) {
+  const trip = props.trip
+  if (!trip) return
+  const saved = await openDialog<boolean>(CrewDutiesDialog, { tripId: trip.id, duty })
+  // бригада меняет готовность (ПЭМ, ЛНП): список перечитывается
+  if (saved) {
+    void load()
+    emit('changed')
+  }
+}
+
 onMounted(() => void loadCurrentUser())
 </script>
 
@@ -282,6 +341,11 @@ onMounted(() => void loadCurrentUser())
   display: grid;
   grid-template-columns: minmax(0, max-content) max-content;
   gap: 0.2rem 1.2rem;
+}
+
+// бригада: ФИО, должность и «Изменить» напротив ФИО ЛНП и ПЭМ — колонкой
+.trip-panel__list--crew {
+  grid-template-columns: minmax(0, max-content) max-content max-content;
 }
 
 .trip-panel__muted {

@@ -312,7 +312,8 @@ final class ListSql {
         return """
                 exists (select 1 from trip_crew
                         where trip_crew.trip = trip.id and trip_crew.usr = :visLnp
-                          and trip_crew.crew_duty_type = :visLnpDuty)""";
+                          and trip_crew.crew_duty_type = :visLnpDuty
+                          and (trip_crew.dend is null or trip_crew.dend = trip.arrived_dt))""";
     }
 
     // --- маршруты

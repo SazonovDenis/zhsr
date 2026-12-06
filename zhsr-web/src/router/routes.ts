@@ -171,6 +171,14 @@ const routes: RouteRecordRaw[] = [
         props: (route) => ({ id: route.params.id, after: route.query.after === '1' }),
         component: () => pwa().then((m) => m.PwaResponsiblesPage),
       },
+      {
+        path: 'trip/:id/crew-duties',
+        name: 'pwa-trip-crew-duties',
+        meta: { pair: 'trips' },
+        // duty — должность: CrewDuty.LNP или CrewDuty.PEM
+        props: (route) => ({ id: route.params.id, duty: Number(route.query.duty) }),
+        component: () => pwa().then((m) => m.PwaCrewDutiesPage),
+      },
     ],
   },
   // корень: вошедший попадает в свой раздел по роли, без входа — на страницу входа

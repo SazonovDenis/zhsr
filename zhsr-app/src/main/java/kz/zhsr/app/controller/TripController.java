@@ -5,6 +5,7 @@ import kz.zhsr.app.dto.trip.ConductorCandidate;
 import kz.zhsr.app.dto.trip.StaffCandidate;
 import kz.zhsr.app.dto.trip.CouplingWagon;
 import kz.zhsr.app.dto.trip.TripCrew;
+import kz.zhsr.app.dto.trip.TripCrewDuties;
 import kz.zhsr.app.dto.trip.TripResponsibles;
 import kz.zhsr.app.dto.trip.TripRow;
 import kz.zhsr.app.service.CouplingService;
@@ -103,6 +104,22 @@ public class TripController {
     public TripResponsibles saveResponsibles(@PathVariable long id, @RequestBody TripService.ResponsiblesBody body)
             throws Exception {
         return tripService.saveResponsibles(id, body);
+    }
+
+    @GetMapping("/trips/{id}/crew-duties")
+    public TripCrewDuties crewDuties(@PathVariable long id) throws Exception {
+        return tripService.crewDuties(id);
+    }
+
+    @PutMapping("/trips/{id}/crew-duties")
+    public TripCrewDuties saveCrewDuties(@PathVariable long id, @RequestBody TripService.CrewDutiesBody body)
+            throws Exception {
+        return tripService.saveCrewDuties(id, body);
+    }
+
+    @DeleteMapping("/trips/{id}/crew-duties")
+    public TripCrewDuties cancelCrewDutiesChange(@PathVariable long id) throws Exception {
+        return tripService.cancelCrewDutiesChange(id);
     }
 
     @PutMapping("/trips/{id}/depart")

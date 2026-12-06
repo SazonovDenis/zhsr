@@ -107,7 +107,7 @@ import { tripRefDatedText } from '@/shared/trips/tripRefText'
 import type { StopGroup } from './attach'
 import type { ChangeInitial } from './changeWhere'
 import { useChangeWhere } from './changeWhere'
-import StopOption from './StopOption.vue'
+import StopOption from '@/shared/components/StopOption.vue'
 
 /**
  * Поля «как, где и куда» окон прицепки, отцепки, порядка и нумерации (trainWagonSeq: свои подписи, остальное — как у

@@ -16,7 +16,8 @@ final class StaffSql {
     /** Сотрудник в бригаде рейса в статусе «выполняется». Параметр: inProgress. */
     private static final String IN_TRIP = """
             exists (select 1 from trip_crew join trip on trip.id = trip_crew.trip
-                    where trip_crew.usr = usr.id and trip.trip_status_type = :inProgress)""";
+                    where trip_crew.usr = usr.id and trip_crew.dend is null
+                      and trip.trip_status_type = :inProgress)""";
 
     /**
      * Поле сортировки списка -> выражение SQL: ФИО, логин, статус («в рейсе» - после свободных), станция текущего депо.
@@ -90,8 +91,8 @@ final class StaffSql {
                 select trip_crew.usr, trip_crew.trip, trip_crew.crew_duty_type, trip.trip_status_type
                 from trip_crew
                 join trip on trip.id = trip_crew.trip
-                where trip_crew.usr = any(:usrs) and trip.trip_status_type = any(:states)
-                order by trip.planned_dt, trip.id
+                where trip_crew.usr = any(:usrs) and trip_crew.dend is null and trip.trip_status_type = any(:states)
+                order by trip.planned_dt, trip.id, trip_crew.crew_duty_type desc
                 """;
     }
 

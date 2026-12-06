@@ -201,17 +201,40 @@
                     @click="router.push({ name: 'pwa-trip-wagons', params: { id: trip.id } })"
                 /></span>
                 <span>{{ t('ЛНП') }}</span>
+                <!-- «Изменить» — заменить или снять ЛНП и ПЭМ: страница «Начальник поезда и ПЭМ» -->
                 <span
                   ><UserName v-if="member(CrewDuty.LNP)" :user="member(CrewDuty.LNP)!.usr" /><template v-else>{{
                     t('не назначен')
-                  }}</template></span
-                >
+                  }}</template
+                  ><SoftLink
+                    v-if="isChief && trip.tripStatusType !== TripStatus.CANCELLED"
+                    text="Изменить"
+                    class="q-ml-sm"
+                    @click="
+                      router.push({
+                        name: 'pwa-trip-crew-duties',
+                        params: { id: trip.id },
+                        query: { duty: CrewDuty.LNP },
+                      })
+                    "
+                /></span>
                 <span>{{ t('ПЭМ') }}</span>
                 <span
                   ><UserName v-if="member(CrewDuty.PEM)" :user="member(CrewDuty.PEM)!.usr" /><template v-else>{{
                     t('не назначен')
-                  }}</template></span
-                >
+                  }}</template
+                  ><SoftLink
+                    v-if="isChief && trip.tripStatusType !== TripStatus.CANCELLED"
+                    text="Изменить"
+                    class="q-ml-sm"
+                    @click="
+                      router.push({
+                        name: 'pwa-trip-crew-duties',
+                        params: { id: trip.id },
+                        query: { duty: CrewDuty.PEM },
+                      })
+                    "
+                /></span>
                 <!-- «Проводники: 10, не назначено 2 проводника» — проводники рейса без вагона; строкой ниже ПЭМ -->
                 <span>{{ t('Проводники') }}</span>
                 <span

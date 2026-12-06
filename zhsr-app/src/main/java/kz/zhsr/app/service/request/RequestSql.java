@@ -391,7 +391,7 @@ final class RequestSql {
                 join usr on usr.id = trip_crew.usr
                 where trip_crew.trip = :trip and trip_crew.dend is null
                   and usr.disabled = false
-                order by usr.full_name
+                order by usr.full_name, trip_crew.crew_duty_type desc
                 """;
     }
 

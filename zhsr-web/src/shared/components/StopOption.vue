@@ -12,7 +12,7 @@ import type { ChoiceItem } from '@/shared/components/choice/choice'
 
 /**
  * Строка выпадающего списка станций рейса: станция слева, время стоянки по расписанию прижато вправо. Значение — из
- * useChangeWhere: data — { station, time }, уже текстом.
+ * useChangeWhere (и выбор станции в смене начальника поезда и ПЭМ): data — { station, time }, уже текстом.
  */
 const props = defineProps<{ item: ChoiceItem }>()
 

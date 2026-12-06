@@ -58,7 +58,8 @@ final class CurrentUserSql {
      * Рейсы бригады сотрудника в статусе status с условием condition. Поля: id, train_number, name (маршрута),
      * trip_status_type, crew_duty_type, departure (фактическое или плановое отправление), arrival (плановое прибытие:
      * плановое отправление плюс время в пути маршрута по его станциям), planned_dt, departed_dt, arrived_dt,
-     * departure_marked_dt, arrival_marked_dt. Параметры: usr, status и параметры condition.
+     * departure_marked_dt, arrival_marked_dt. Параметры: usr, status и параметры condition. Строки бригады - действующие:
+     * сотрудник, которого сменили в рейсе, рейса не имеет.
      */
     private static String crewTrips(String condition, String order) {
         return """
@@ -71,7 +72,8 @@ final class CurrentUserSql {
                 join trip on trip.id = trip_crew.trip
                 join route on route.id = trip.route
                 where trip_crew.usr = :usr and trip.trip_status_type = :status and %1$s
-                order by %2$s, route.train_number
+                  and (trip_crew.dend is null or trip_crew.dend = trip.arrived_dt)
+                order by %2$s, route.train_number, trip_crew.crew_duty_type desc
                 """.formatted(condition, order, RouteSql.DURATION);
     }
 

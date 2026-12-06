@@ -79,6 +79,7 @@ import FormField from '@/shared/components/form/FormField.vue'
 import FormSection from '@/shared/components/form/FormSection.vue'
 import DataTable from '@/shared/components/table/DataTable.vue'
 import UserOption from '@/shared/components/UserOption.vue'
+import { dictManager } from '@/shared/dict/DictManager'
 import { CrewDuty, RoleType } from '@/shared/constants/systemDicts'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
@@ -170,6 +171,8 @@ void busy.run(async () => {
     const [list, staff] = await Promise.all([
       fetchConductorCandidates(props.tripId),
       fetchStaff({ search: '', station: null, trip: null, train: null }, null),
+      // справочники для колонки «Местонахождение» списка сотрудников
+      dictManager.prepareDicts('Station', 'Section', 'Depot'),
     ])
     candidates.value = list
     staffRows.value = staff

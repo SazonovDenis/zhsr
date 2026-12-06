@@ -206,8 +206,10 @@ public class RequestService {
      */
     public List<StaffCandidate> serviceStaff(long service, Long trip) throws Exception {
         if (trip != null) {
+            // сотрудник с несколькими должностями в рейсе - одной строкой, со старшей должностью
+            Set<Long> seen = new HashSet<>();
             List<StaffCandidate> res = db.loadSql(RequestSql.crewStaff(), Map.of("service", service, "trip", trip),
-                    StaffCandidate.class);
+                    StaffCandidate.class).stream().filter(c -> seen.add(c.getUsr().getId())).toList();
             // вагоны сотрудника - за которые он отвечает на рейс: первые два по номеру
             Map<String, Object> params = TripLayerSql.params();
             params.put("trip", trip);

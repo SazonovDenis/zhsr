@@ -332,6 +332,77 @@ export async function fetchStaffCandidates(tripId: number, duty: number): Promis
   return (await http.get<StaffCandidate[]>(`/trips/${tripId}/staff-candidates`, { params: { duty } })).data
 }
 
+/** Сотрудник для должности начальника поезда или ПЭМ в диалоге смены. */
+export interface CrewDutyCandidate extends StaffCandidate {
+  /** роли сотрудника — id справочника Role */
+  roles: number[]
+  /** должности сотрудника в бригаде этого рейса сейчас — id справочника CrewDuty; пусто — не в бригаде; их может быть
+   * несколько: проводник остаётся проводником, когда его назначают начальником поезда */
+  crewDutyTypes: number[]
+  /** станции рейса (остановки маршрута), в узле которых сотрудник находится сейчас (фактическое расположение); пусто — ни в одном */
+  depotStations: number[]
+}
+
+/** Должность начальника поезда или ПЭМ рейса. */
+export interface TripCrewDuty {
+  /** должность — id справочника CrewDuty */
+  crewDutyType: number
+  /** кто на должности сейчас; null — не назначен */
+  usr: UserRef | null
+  /** с какого времени на должности, ISO; null — с отправления или рейс не отправился */
+  dbeg: string | null
+}
+
+/** Начальник поезда и ПЭМ рейса и кем их можно заменить. */
+export interface TripCrewDuties {
+  trip: number
+  /** статус рейса — константы TripStatus */
+  tripStatusType: number
+  /** показан план: смена действует с планового отправления, без времени */
+  plan: boolean
+  plannedDt: string
+  departedDt: string | null
+  arrivedDt: string | null
+  /** время последней смены после отправления, ISO; её можно отменить; null — смен не было */
+  lastChangeDt: string | null
+  /** почему пользователь не может менять; null — может */
+  readonlyReason: string | null
+  /** станции рейса — остановки маршрута по порядку: из них выбирают, чьих сотрудников показать */
+  stations: number[]
+  /** время стоянки на станциях рейса по расписанию, ISO, по порядку stations */
+  stopTimes: string[]
+  /** начальник поезда и ПЭМ, в этом порядке */
+  duties: TripCrewDuty[]
+  /** кого можно назначить, по ФИО */
+  candidates: CrewDutyCandidate[]
+}
+
+/** Начальник поезда и ПЭМ рейса и кем их можно заменить. */
+export async function fetchTripCrewDuties(tripId: number): Promise<TripCrewDuties> {
+  return (await http.get<TripCrewDuties>(`/trips/${tripId}/crew-duties`)).data
+}
+
+/**
+ * Заменить или снять (null) начальника поезда и ПЭМ. До отправления — план без времени, после — факт временем time
+ * (ISO с часовым поясом; null — сейчас).
+ */
+export async function saveTripCrewDuties(
+  tripId: number,
+  time: string | null,
+  lnp: number | null,
+  pem: number | null,
+): Promise<TripCrewDuties> {
+  return (await http.put<TripCrewDuties>(`/trips/${tripId}/crew-duties`, { time, lnp, pem })).data
+}
+
+/**
+ * Отменить последнюю смену начальника поезда или ПЭМ после отправления (всё, что записано одним временем): прежние
+ * снова на должностях. Исправить ошибочную смену — отменить и записать верную.
+ */
+export async function cancelTripCrewDutiesChange(tripId: number): Promise<TripCrewDuties> {
+  return (await http.delete<TripCrewDuties>(`/trips/${tripId}/crew-duties`)).data
+}
+
 /** Ответственные одного вагона: usrs — id сотрудников, пусто — ответственный не назначен. */
 export interface WagonUsrs {
   /** вагон — wagon.id */

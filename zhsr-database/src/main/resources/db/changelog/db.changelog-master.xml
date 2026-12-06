@@ -68,4 +68,6 @@
 
     <include file="db/changelog/16-check-list-absorbs-equip.xml"/>
 
+    <include file="db/changelog/17-trip-crew-period.xml"/>
+
 </databaseChangeLog>

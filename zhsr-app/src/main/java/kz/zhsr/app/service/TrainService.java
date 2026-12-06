@@ -1886,7 +1886,7 @@ public class TrainService {
     }
 
     private boolean isChief(long trip, CurrentUser me) throws Exception {
-        return db.loadRec("trip_crew", Map.of("trip", trip, "usr", me.id(), "crew_duty_type", CrewDuty.LNP)) != null;
+        return db.loadSqlRec(TripSql.duty(), Map.of("trip", trip, "usr", me.id(), "duty", CrewDuty.LNP)) != null;
     }
 
     /** Мастер депо станции маршрута рейса. */

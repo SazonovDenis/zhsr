@@ -24,8 +24,10 @@ import kz.zhsr.app.dto.ref.TripRef;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.train.TrainChange;
 import kz.zhsr.app.dto.trip.ConductorCandidate;
+import kz.zhsr.app.dto.trip.CrewDutyCandidate;
 import kz.zhsr.app.dto.trip.StaffCandidate;
 import kz.zhsr.app.dto.trip.TripCrew;
+import kz.zhsr.app.dto.trip.TripCrewDuties;
 import kz.zhsr.app.dto.trip.TripResponsibles;
 import kz.zhsr.app.dto.trip.TripFilter;
 import kz.zhsr.app.dto.trip.TripReadiness;
@@ -42,6 +44,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -97,6 +100,16 @@ public class TripService {
      * @param conductors проводники (usr.id); пусто - проводников нет
      */
     public record CrewBody(Long lnp, Long pem, List<Long> conductors) {
+    }
+
+    /**
+     * Смена начальника поезда и ПЭМ.
+     *
+     * @param time время смены, ISO с часовым поясом; null - сейчас; у плана (рейс в статусе «план») не используется
+     * @param lnp  начальник поезда после смены (usr.id); null - не назначен
+     * @param pem  ПЭМ после смены (usr.id); null - не назначен
+     */
+    public record CrewDutiesBody(OffsetDateTime time, Long lnp, Long pem) {
     }
 
     /**
@@ -288,7 +301,8 @@ public class TripService {
         List<ConductorCandidate> res = new ArrayList<>();
         for (ConductorCandidate c : candidates) {
             long usr = c.getId();
-            boolean assigned = crew.getCrew().stream().anyMatch(m -> m.getUsr().getId() == usr);
+            boolean assigned = crew.getCrew().stream()
+                    .anyMatch(m -> m.getUsr().getId() == usr && m.getCrewDutyType() == CrewDuty.CONDUCTOR);
             List<DbRec> busy = others.getOrDefault(usr, List.of());
             // пересекающийся рейс, а если его нет - рейс, который закончится последним из тех, что идут до отправления
             DbRec before = null;
@@ -388,15 +402,8 @@ public class TripService {
             }
             changed.addAll(applyDuty(trip, CrewDuty.LNP, body.lnp(), removed));
             changed.addAll(applyDuty(trip, CrewDuty.PEM, body.pem(), removed));
-            Set<Long> present = new HashSet<>();
-            for (DbRec r : db.loadList("trip_crew", Map.of("trip", id))) {
-                present.add(r.getLong("usr"));
-            }
             for (long usr : keep) {
-                if (present.contains(usr)) {
-                    if (!conductors.contains(usr)) {
-                        throw ApiException.conflict("Сотрудник уже в бригаде рейса");
-                    }
+                if (conductors.contains(usr)) {
                     continue;
                 }
                 requireRole(usr, RoleType.CONDUCTOR);
@@ -404,6 +411,7 @@ public class TripService {
                 db.insertRec("trip_crew", Map.of("trip", id, "usr", usr, "crew_duty_type", CrewDuty.CONDUCTOR));
                 changed.add(usr);
             }
+            keepStillInCrew(id, removed);
             tripResponsibleService.dropFromPlans(load(id), removed);
         } catch (ApiException e) {
             throw e;
@@ -412,6 +420,317 @@ public class TripService {
         }
         changed.forEach(currentUserService::evict);
         return load(id);
+    }
+
+    /** Из removed убираются сотрудники, у которых в бригаде рейса осталась другая должность: из планов они не уходят. */
+    private void keepStillInCrew(long id, Set<Long> removed) throws Exception {
+        for (Iterator<Long> it = removed.iterator(); it.hasNext(); ) {
+            if (!db.loadList("trip_crew", Map.of("trip", id, "usr", it.next())).isEmpty()) {
+                it.remove();
+            }
+        }
+    }
+
+    /** Должности, которые меняет {@link #saveCrewDuties}: начальник поезда и ПЭМ. */
+    private static final List<Long> DUTIES = List.of(CrewDuty.LNP, CrewDuty.PEM);
+
+    /**
+     * Начальник поезда и ПЭМ рейса и кем их можно заменить (GET /trips/{id}/crew-duties): сотрудники с ролью
+     * начальника поезда или ПЭМ; занятые в пересекающемся по времени рейсе - с пометкой.
+     */
+    public TripCrewDuties crewDuties(long id) throws Exception {
+        requireReadable(id);
+        CurrentUser me = currentUserService.get();
+        DbRec trip = tripRec(id);
+        TripCrewDuties res = new TripCrewDuties();
+        res.setTrip(id);
+        long status = trip.getLong("trip_status_type");
+        res.setTripStatusType(status);
+        res.setPlan(status == TripStatus.PLANNED);
+        res.setPlannedDt(trip.getDateTimeTZ("planned_dt"));
+        res.setDepartedDt(trip.getDateTimeTZ("departed_dt"));
+        res.setArrivedDt(trip.getDateTimeTZ("arrived_dt"));
+        res.setReadonlyReason(crewDutiesReadonly(id, me, status));
+
+        Map<Long, DbRec> current = new HashMap<>();
+        List<DbRec> dutyRows = db.loadSql(TripSql.dutyRows(), Map.of("trip", id, "duties", DUTIES));
+        res.setLastChangeDt(lastChange(dutyRows, trip));
+        for (DbRec r : dutyRows) {
+            if (isCurrentRow(r, trip)) {
+                current.put(r.getLong("crew_duty_type"), r);
+            }
+        }
+        List<TripCrewDuties.Duty> duties = new ArrayList<>();
+        for (long duty : DUTIES) {
+            TripCrewDuties.Duty d = new TripCrewDuties.Duty();
+            d.setCrewDutyType(duty);
+            DbRec r = current.get(duty);
+            d.setUsr(r == null ? null : new UserRef(r.getLong("usr")));
+            d.setDbeg(r == null ? null : r.getDateTimeTZ("dbeg"));
+            duties.add(d);
+        }
+        res.setDuties(duties);
+
+        TripCrew view = load(id);
+        res.setStations(view.getTrip().getStops());
+        res.setStopTimes(view.getTrip().getStopTimes());
+        Map<Long, List<Long>> crewDuty = new HashMap<>();
+        for (TripCrew.Member m : view.getCrew()) {
+            crewDuty.computeIfAbsent(m.getUsr().getId(), k -> new ArrayList<>()).add(m.getCrewDutyType());
+        }
+        // вся бригада рейса: проводник без роли виден, но назначить его нельзя
+        List<Long> held = new ArrayList<>(crewDuty.keySet());
+        List<CrewDutyCandidate> staff = db.loadSql(TripSql.dutyCandidates(),
+                Map.of("current", held), CrewDutyCandidate.class);
+        // кто сейчас в узле каждой станции рейса (фактическое расположение): смена идёт в рейсе, станцию выбирают из остановок
+        Map<Long, Set<Long>> stationStaff = new LinkedHashMap<>();
+        for (Long station : res.getStations()) {
+            stationStaff.put(station, new HashSet<>(sectionService.staff(station)));
+        }
+        OffsetDateTime start = trip.getDateTimeTZ("planned_dt");
+        OffsetDateTime end = trip.getDateTimeTZ("arrival");
+        Map<Long, List<DbRec>> others = staff.isEmpty() ? Map.of()
+                : otherTrips(staff.stream().map(UserRef::getId).toList(), id);
+        Map<Long, List<Long>> roles = new HashMap<>();
+        if (!staff.isEmpty()) {
+            for (DbRec r : db.loadList("usr_role", Map.of("usr", staff.stream().map(UserRef::getId).toList()))) {
+                roles.computeIfAbsent(r.getLong("usr"), k -> new ArrayList<>()).add(r.getLong("role_type"));
+            }
+        }
+        for (CrewDutyCandidate c : staff) {
+            c.setRoles(roles.getOrDefault(c.getId(), List.of()));
+            c.setCrewDutyTypes(crewDuty.getOrDefault(c.getId(), List.of()));
+            c.setDepotStations(res.getStations().stream()
+                    .filter(s -> stationStaff.get(s).contains(c.getId())).toList());
+            others.getOrDefault(c.getId(), List.of()).stream()
+                    .filter(o -> overlaps(o, start, end))
+                    .max(Comparator.comparing(o -> o.getDateTimeTZ("arrival")))
+                    .ifPresent(o -> {
+                        c.setBusyTrip(new TripRef(o.getLong("trip")));
+                        c.setBusyUntil(o.getDateTimeTZ("arrival"));
+                    });
+        }
+        refResolver.resolve(staff);
+        refResolver.resolve(res.getDuties().stream().map(TripCrewDuties.Duty::getUsr).filter(Objects::nonNull)
+                .toList());
+        refResolver.resolve(staff.stream().map(CrewDutyCandidate::getBusyTrip).filter(Objects::nonNull).toList());
+        res.setCandidates(staff);
+        return res;
+    }
+
+    /**
+     * Время последней смены начальника поезда или ПЭМ после отправления: открытие строки позже отправления или закрытие
+     * строки не прибытием рейса; null - смен не было.
+     */
+    private static OffsetDateTime lastChange(List<DbRec> rows, DbRec trip) {
+        OffsetDateTime departed = trip.getDateTimeTZ("departed_dt");
+        OffsetDateTime arrived = trip.getDateTimeTZ("arrived_dt");
+        OffsetDateTime last = null;
+        for (DbRec r : rows) {
+            OffsetDateTime dbeg = r.getDateTimeTZ("dbeg");
+            OffsetDateTime dend = r.getDateTimeTZ("dend");
+            for (OffsetDateTime t : new OffsetDateTime[]{
+                    dbeg != null && departed != null && dbeg.isAfter(departed) ? dbeg : null,
+                    dend != null && (arrived == null || !dend.isEqual(arrived)) ? dend : null}) {
+                if (t != null && (last == null || t.isAfter(last))) {
+                    last = t;
+                }
+            }
+        }
+        return last;
+    }
+
+    /** Строка бригады действует: не закрыта, а в прибывшем рейсе закрыта прибытием (не сменой). */
+    private static boolean isCurrentRow(DbRec row, DbRec trip) {
+        OffsetDateTime dend = row.getDateTimeTZ("dend");
+        OffsetDateTime arrived = trip.getDateTimeTZ("arrived_dt");
+        return dend == null || (arrived != null && dend.isEqual(arrived));
+    }
+
+    /** Почему пользователь не может менять начальника поезда и ПЭМ; может - null. */
+    private String crewDutiesReadonly(long id, CurrentUser me, long status) throws Exception {
+        if (!isWagonPlanner(me) && !isChief(id, me)) {
+            return "Начальника поезда и ПЭМ меняют начальник поезда рейса и планировщик вагонов";
+        }
+        if (status == TripStatus.CANCELLED) {
+            return "Рейс отменён";
+        }
+        return null;
+    }
+
+    /**
+     * Заменить или снять начальника поезда и ПЭМ (PUT /trips/{id}/crew-duties). Рейс в статусе «план» - план: строки
+     * бригады заменяются, смена действует с планового отправления. Отправившийся рейс - факт: сменённый закрывается
+     * временем смены (dend), новый открывается им (dbeg); снять без замены - закрыть. Время смены - не в будущем, не
+     * раньше отправления и не позже прибытия. Меняют начальник поезда этого рейса, планировщик вагонов и
+     * администратор. Новый сотрудник - с ролью должности и свободный в рейсе, пересекающемся по времени.
+     */
+    @Transactional
+    public TripCrewDuties saveCrewDuties(long id, CrewDutiesBody body) throws Exception {
+        CurrentUser me = currentUserService.get();
+        requireTrip(id);
+        DbRec trip = tripRec(id);
+        long status = trip.getLong("trip_status_type");
+        String reason = crewDutiesReadonly(id, me, status);
+        if (reason != null) {
+            throw ApiException.forbidden(reason);
+        }
+        boolean fact = status != TripStatus.PLANNED;
+        OffsetDateTime time = fact ? ActTime.check(body.time()) : null;
+        OffsetDateTime arrived = trip.getDateTimeTZ("arrived_dt");
+        if (fact && !time.isAfter(trip.getDateTimeTZ("departed_dt"))) {
+            throw ApiException.badRequest("Время смены должно быть позже отправления рейса");
+        }
+        if (fact && arrived != null && !time.isBefore(arrived)) {
+            throw ApiException.badRequest("Время смены должно быть раньше прибытия рейса");
+        }
+        Map<Long, Long> wanted = new HashMap<>();
+        wanted.put(CrewDuty.LNP, body.lnp());
+        wanted.put(CrewDuty.PEM, body.pem());
+        List<DbRec> rows = db.loadSql(TripSql.dutyRows(), Map.of("trip", id, "duties", DUTIES));
+        Set<Long> removed = new HashSet<>();
+        Set<Long> changed = new HashSet<>();
+        List<Long> toAssign = new ArrayList<>();
+        try {
+            // сначала уходят прежние: сотрудник может перейти с должности на другую
+            for (long duty : DUTIES) {
+                DbRec current = rows.stream()
+                        .filter(r -> r.getLong("crew_duty_type") == duty && isCurrentRow(r, trip)).findFirst()
+                        .orElse(null);
+                Long user = wanted.get(duty);
+                if (current != null && Objects.equals(current.getLong("usr"), user)) {
+                    continue;
+                }
+                if (current == null && user == null) {
+                    continue;
+                }
+                if (fact) {
+                    requireAfterDuty(duty, current, rows, time);
+                }
+                if (current != null) {
+                    long usr = current.getLong("usr");
+                    if (fact) {
+                        db.updateRec("trip_crew", Map.of("id", current.getLong("id"), "dend", time));
+                    } else {
+                        db.deleteRec("trip_crew", current.getLong("id"));
+                    }
+                    removed.add(usr);
+                    changed.add(usr);
+                }
+                if (user != null) {
+                    toAssign.add(duty);
+                }
+            }
+            for (long duty : toAssign) {
+                long user = wanted.get(duty);
+                requireFree(trip, user);
+                Map<String, Object> rec = new HashMap<>();
+                rec.put("trip", id);
+                rec.put("usr", user);
+                rec.put("crew_duty_type", duty);
+                if (fact) {
+                    rec.put("dbeg", time);
+                    rec.put("dend", arrived);
+                }
+                db.insertRec("trip_crew", rec);
+                removed.remove(user);
+                changed.add(user);
+                if (fact && status == TripStatus.IN_PROGRESS) {
+                    usrLocationJournal.move(List.of(user), time, LocationType.TRIP, null, id);
+                }
+            }
+            for (Iterator<Long> it = removed.iterator(); it.hasNext(); ) {
+                if (isCurrentMember(id, it.next(), tripRec(id))) {
+                    it.remove();
+                }
+            }
+            tripResponsibleService.dropFromPlans(load(id), removed);
+        } catch (ApiException e) {
+            throw e;
+        } catch (Exception e) {
+            throw DbErrors.translate(e);
+        }
+        changed.forEach(currentUserService::evict);
+        return crewDuties(id);
+    }
+
+    /**
+     * Отменить последнюю смену начальника поезда или ПЭМ после отправления (DELETE /trips/{id}/crew-duties): строки,
+     * открытые этой сменой, удаляются, строки, закрытые ею, открываются снова; расположение вновь назначенного
+     * возвращается. Смена - всё, что записано одним временем (начальник поезда и ПЭМ вместе). Права и статус - как у
+     * {@link #saveCrewDuties}; исправить ошибочную смену - отменить и записать верную.
+     */
+    @Transactional
+    public TripCrewDuties cancelCrewDutiesChange(long id) throws Exception {
+        CurrentUser me = currentUserService.get();
+        requireTrip(id);
+        DbRec trip = tripRec(id);
+        long status = trip.getLong("trip_status_type");
+        String reason = crewDutiesReadonly(id, me, status);
+        if (reason != null) {
+            throw ApiException.forbidden(reason);
+        }
+        List<DbRec> rows = db.loadSql(TripSql.dutyRows(), Map.of("trip", id, "duties", DUTIES));
+        OffsetDateTime last = status == TripStatus.PLANNED ? null : lastChange(rows, trip);
+        if (last == null) {
+            throw ApiException.conflict("Смен начальника поезда и ПЭМ после отправления не было");
+        }
+        OffsetDateTime arrived = trip.getDateTimeTZ("arrived_dt");
+        Set<Long> changed = new HashSet<>();
+        try {
+            for (DbRec r : rows) {
+                if (r.getDateTimeTZ("dbeg") != null && r.getDateTimeTZ("dbeg").isEqual(last)) {
+                    db.deleteRec("trip_crew", r.getLong("id"));
+                    changed.add(r.getLong("usr"));
+                }
+            }
+            for (DbRec r : rows) {
+                if (r.getDateTimeTZ("dend") != null && r.getDateTimeTZ("dend").isEqual(last)) {
+                    Map<String, Object> values = new HashMap<>();
+                    values.put("id", r.getLong("id"));
+                    values.put("dend", arrived);
+                    db.updateRec("trip_crew", values);
+                    changed.add(r.getLong("usr"));
+                }
+            }
+            if (status == TripStatus.IN_PROGRESS) {
+                usrLocationJournal.undo(new ArrayList<>(changed), last);
+            }
+        } catch (Exception e) {
+            throw DbErrors.translate(e);
+        }
+        changed.forEach(currentUserService::evict);
+        return crewDuties(id);
+    }
+
+    /**
+     * Время смены позже начала дежурства сменяемого, а на свободную должность - позже окончания прежнего дежурства.
+     */
+    private static void requireAfterDuty(long duty, DbRec current, List<DbRec> rows, OffsetDateTime time) {
+        OffsetDateTime floor = null;
+        for (DbRec r : rows) {
+            if (r.getLong("crew_duty_type") != duty) {
+                continue;
+            }
+            OffsetDateTime edge = current != null && Objects.equals(r.getLong("id"), current.getLong("id"))
+                    ? r.getDateTimeTZ("dbeg") : r.getDateTimeTZ("dend");
+            if (edge != null && (floor == null || edge.isAfter(floor))) {
+                floor = edge;
+            }
+        }
+        if (floor != null && !time.isAfter(floor)) {
+            throw ApiException.badRequest("Время смены должно быть позже предыдущей смены или начала дежурства");
+        }
+    }
+
+    /** Сотрудник сейчас в бригаде рейса: есть действующая строка с любой должностью. */
+    private boolean isCurrentMember(long id, long usr, DbRec trip) throws Exception {
+        for (DbRec r : db.loadList("trip_crew", Map.of("trip", id, "usr", usr))) {
+            if (isCurrentRow(r, trip)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Сотрудник на должности duty в бригаде crew; null - должность не занята. */
@@ -439,10 +758,6 @@ public class TripService {
             changed.add(current.getLong("usr"));
         }
         if (user != null) {
-            if (!db.loadList("trip_crew", Map.of("trip", id, "usr", user)).isEmpty()) {
-                throw ApiException.conflict("Сотрудник уже в бригаде рейса");
-            }
-            requireRole(user, roleOf(duty));
             requireFree(trip, user);
             db.insertRec("trip_crew", Map.of("trip", id, "usr", user, "crew_duty_type", duty));
             removed.remove(user);
@@ -683,6 +998,12 @@ public class TripService {
             throw ApiException.badRequest("Время должно быть раньше изменения «" + change.getString("number")
                     + "» после отметки");
         }
+        if (mark == Mark.DEPART) {
+            DbRec crewChange = crewChangeAfterDeparture(id, trip);
+            if (crewChange != null && !time.isBefore(crewChange.getDateTimeTZ("dbeg"))) {
+                throw ApiException.badRequest("Время должно быть раньше смены начальника поезда или ПЭМ после отправления");
+            }
+        }
         OffsetDateTime since = trip.getDateTimeTZ(mark.time);
         for (WagonJournal.Opened opened : opened(trip, mark)) {
             wagonJournal.retime(opened, time);
@@ -701,6 +1022,9 @@ public class TripService {
         if (change != null) {
             throw ApiException.conflict("После отметки " + mark.text + " были изменения («" + change.getString("number")
                     + "»: отцепка, прицепка, порядок и нумерация вагонов, передача или смена ответственных) - сначала отмените их");
+        }
+        if (mark == Mark.DEPART && crewChangeAfterDeparture(id, trip) != null) {
+            throw ApiException.conflict("После отправления менялись начальник поезда или ПЭМ - сначала отмените эти смены");
         }
         OffsetDateTime since = trip.getDateTimeTZ(mark.time);
         if (mark == Mark.ARRIVE) {
@@ -800,6 +1124,12 @@ public class TripService {
                 "trainFact", TrainWagonKind.FACT));
     }
 
+    /** Первая смена начальника поезда или ПЭМ после отправления: строка бригады, открытая позже отправления. */
+    private DbRec crewChangeAfterDeparture(long id, DbRec trip) throws Exception {
+        return db.loadSqlRec(TripSql.crewChangeAfter(),
+                Map.of("trip", id, "since", trip.getDateTimeTZ(Mark.DEPART.time)));
+    }
+
     // --- внутреннее
 
     /** Вагоны поезда рейса: все, кто был в поезде по факту, без повторов. */
@@ -872,11 +1202,11 @@ public class TripService {
         params.put("trip", id);
         params.put("senior", ConductorCategory.SENIOR);
         params.put("arrived", trip.getArrivedDt());
-        Map<Long, TripCrew.Member> members = new LinkedHashMap<>();
+        Map<String, TripCrew.Member> members = new LinkedHashMap<>();
         for (DbRec r : db.loadSql(TripSql.crew(), params)) {
             TripCrew.Member member = DbRecMapper.toObject(r, TripCrew.Member.class);
             member.setWagons(crewWagons.getOrDefault(r.getLong("usr"), List.of()));
-            members.putIfAbsent(r.getLong("usr"), member);
+            members.putIfAbsent(r.getLong("usr") + ":" + r.getLong("crew_duty_type"), member);
         }
 
         TripCrew res = new TripCrew();
@@ -1041,7 +1371,7 @@ public class TripService {
     }
 
     boolean isChief(long trip, CurrentUser user) throws Exception {
-        return db.loadRec("trip_crew", Map.of("trip", trip, "usr", user.id(), "crew_duty_type", CrewDuty.LNP)) != null;
+        return db.loadSqlRec(TripSql.duty(), Map.of("trip", trip, "usr", user.id(), "duty", CrewDuty.LNP)) != null;
     }
 
     private void requireChief(long trip, CurrentUser user, String message) throws Exception {

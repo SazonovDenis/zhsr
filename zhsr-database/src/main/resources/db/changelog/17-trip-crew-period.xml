@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- Смена начальника поезда и ПЭМ в рейсе, который уже отправился: сменённый сотрудник остаётся строкой trip_crew
+         с dend - временем смены, новый сотрудник открывает строку с dbeg - временем смены. Сотрудник может быть в
+         бригаде рейса с несколькими должностями сразу (проводник остаётся проводником, когда его назначают начальником
+         поезда) и иметь несколько строк одной должности (снят и позже назначен снова), но периоды его строк одной
+         должности в одном рейсе не пересекаются: вместо уникальности (trip, usr) - исключающее ограничение по периоду
+         [dbeg, dend). Пустой dbeg - период без начала (строка до отправления), пустой dend - без конца. -->
+    <changeSet id="17-trip-crew-period-btree_gist" author="zhsr">
+        <sql>create extension if not exists btree_gist</sql>
+    </changeSet>
+
+    <changeSet id="17-trip-crew-period-drop-uq_trip_crew_trip_usr" author="zhsr">
+        <dropUniqueConstraint tableName="trip_crew" constraintName="uq_trip_crew_trip_usr"/>
+    </changeSet>
+
+    <changeSet id="17-trip-crew-period-ex_trip_crew_trip_usr_duty_period" author="zhsr">
+        <sql>alter table trip_crew add constraint ex_trip_crew_trip_usr_duty_period
+            exclude using gist (trip with =, usr with =, crew_duty_type with =, tstzrange(dbeg, dend) with &amp;&amp;)</sql>
+    </changeSet>
+
+</databaseChangeLog>

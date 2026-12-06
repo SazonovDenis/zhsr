@@ -235,7 +235,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                     usrWagons.computeIfAbsent(r.getLong("usr"), k -> new ArrayList<>()).add(r.getString("number"));
                 }
             }
-            Map<Long, TripCrew.Member> members = new LinkedHashMap<>();
+            Map<String, TripCrew.Member> members = new LinkedHashMap<>();
             Map<Long, String> usrNames = new HashMap<>();
             for (DbRec r : crew.getOrDefault(id, List.of())) {
                 usrNames.putIfAbsent(r.getLong("usr"), r.getString("name"));
@@ -244,7 +244,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                 m.setCrewDutyType(r.getLong("crew_duty_type"));
                 m.setSenior(r.getBoolean("senior"));
                 m.setWagons(usrWagons.getOrDefault(r.getLong("usr"), List.of()));
-                members.putIfAbsent(r.getLong("usr"), m);
+                members.putIfAbsent(r.getLong("usr") + ":" + r.getLong("crew_duty_type"), m);
             }
 
             Long train = t.getLong("train");

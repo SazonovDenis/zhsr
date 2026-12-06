@@ -317,9 +317,9 @@ public class ListService {
         return trips;
     }
 
-    /** Рейсы, в бригаде которых сотрудник записан начальником поезда. */
+    /** Рейсы, в бригаде которых сотрудник сейчас начальник поезда (сменённый в рейсе - нет). */
     private Set<Long> lnpTrips(long usr) throws Exception {
-        return db.loadList("trip_crew", Map.of("usr", usr, "crew_duty_type", CrewDuty.LNP)).stream()
+        return db.loadSql(TripSql.lnpTrips(), Map.of("usr", usr, "duty", CrewDuty.LNP)).stream()
                 .map(r -> r.getLong("trip"))
                 .collect(Collectors.toSet());
     }

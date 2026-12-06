@@ -4,6 +4,7 @@ import kz.kis.kiscore.model.DbRec;
 import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUserService;
+import kz.zhsr.app.constants.CrewDuty;
 import kz.zhsr.app.constants.TrainWagonKind;
 import kz.zhsr.app.constants.TripStatus;
 import kz.zhsr.app.dto.ref.TripRef;
@@ -67,7 +68,8 @@ public class ResponsibleService {
         if (!trips.isEmpty()) {
             for (DbRec r : db.loadSql(WagonSql.crewCandidates(), Map.of("trips", List.copyOf(trips)))) {
                 ResponsibleCandidate c = res.computeIfAbsent(r.getLong("usr"), ResponsibleCandidate::candidate);
-                if (c.getTrip() == null) {
+                // у сотрудника несколько должностей: проводник остаётся проводником - правило проводников к нему применяется
+                if (c.getTrip() == null || r.getLong("crew_duty_type") == CrewDuty.CONDUCTOR) {
                     c.setTrip(new TripRef(r.getLong("trip")));
                     c.setCrewDutyType(r.getLong("crew_duty_type"));
                 }

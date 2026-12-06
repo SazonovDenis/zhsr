@@ -94,7 +94,9 @@ export function useCheckFill(busy: Busy, code: string | null = null) {
   // бригада выбранного рейса — для проверки сотрудника
   const crew = shallowRef<CrewMember[]>([])
   const crewLoad = useLoad(async () => {
-    crew.value = trip.value === null ? [] : (await fetchTripCrew(trip.value)).crew
+    // сотрудник с несколькими должностями в рейсе — одним пунктом, со старшей должностью (ПЭМ, начальник поезда, проводник)
+    const members = trip.value === null ? [] : (await fetchTripCrew(trip.value)).crew
+    crew.value = members.filter((m) => !members.some((o) => o.usr.id === m.usr.id && o.crewDutyType > m.crewDutyType))
   })
 
   async function loadTemplates() {
