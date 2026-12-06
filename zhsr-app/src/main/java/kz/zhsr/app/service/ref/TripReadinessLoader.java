@@ -322,8 +322,8 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
             if (!members.isEmpty()) {
                 for (String code : CREW_CODES) {
                     Set<Long> checked = crewChecked.getOrDefault(id, Map.of()).getOrDefault(code, Set.of());
-                    crewNotChecked.put(code, members.keySet().stream().filter(usr -> !checked.contains(usr))
-                            .map(usrNames::get).toList());
+                    crewNotChecked.put(code, members.values().stream().map(m -> m.getUsr().getId()).distinct()
+                            .filter(usr -> !checked.contains(usr)).map(usrNames::get).toList());
                 }
             }
             rec.put("crew_not_checked", crewNotChecked);

@@ -307,13 +307,15 @@ final class ListSql {
                 """.formatted(RouteSql.DURATION), sort.orderBy(TRIP_SORT, "trip.planned_dt, trip.id"));
     }
 
-    /** Рейс, в бригаде которого сотрудник visLnp записан начальником поезда. Параметры: visLnp, visLnpDuty. */
+    /**
+     * Рейс, в бригаде которого сотрудник visLnp записан начальником поезда, в том числе сменённый в рейсе: рейс, где он
+     * был начальником поезда, остаётся ему виден. Параметры: visLnp, visLnpDuty.
+     */
     private static String lnpTrip() {
         return """
                 exists (select 1 from trip_crew
                         where trip_crew.trip = trip.id and trip_crew.usr = :visLnp
-                          and trip_crew.crew_duty_type = :visLnpDuty
-                          and (trip_crew.dend is null or trip_crew.dend = trip.arrived_dt))""";
+                          and trip_crew.crew_duty_type = :visLnpDuty)""";
     }
 
     // --- маршруты

@@ -140,6 +140,18 @@ final class TripSql {
     }
 
     /**
+     * Сотрудник записан в рейсе с должностью, в том числе сменённый (закрытая строка). Параметры: trip, usr, duty.
+     */
+    static String wasDuty() {
+        return """
+                select trip_crew.id
+                from trip_crew
+                where trip_crew.trip = :trip and trip_crew.usr = :usr and trip_crew.crew_duty_type = :duty
+                limit 1
+                """;
+    }
+
+    /**
      * Строки бригады рейса с должностью начальника поезда и ПЭМ, в том числе закрытые сменой. Поля: id, usr,
      * crew_duty_type, dbeg, dend. Параметры: trip, duties.
      */

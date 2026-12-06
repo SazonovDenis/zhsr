@@ -28,20 +28,21 @@
           />
         </GroupTitle>
         <template v-if="crew">
-          <div class="trip-panel__list trip-panel__list--crew">
+          <div class="trip-panel__list">
             <template v-for="m in crewLines" :key="m.key">
               <span :class="{ 'trip-panel__muted': !m.usr }">
                 <UserName v-if="m.usr" :user="m.usr" /><template v-else>{{ t('не назначен') }}</template>
               </span>
-              <span class="trip-panel__muted">{{ m.duty }}</span>
               <span>
-                <SoftLink
-                  v-if="m.crewDutyType !== null"
-                  text="Изменить"
-                  :disabled="!!dutyReason"
-                  :title="dutyReason || undefined"
-                  @click="editDuty(m.crewDutyType)"
-                />
+                <span class="trip-panel__muted">{{ m.duty }}</span>
+                <template v-if="m.crewDutyType !== null">
+                  {{ ' ' }}<SoftLink
+                    text="Изменить"
+                    :disabled="!!dutyReason"
+                    :title="dutyReason || undefined"
+                    @click="editDuty(m.crewDutyType)"
+                  />
+                </template>
               </span>
             </template>
           </div>
@@ -281,7 +282,7 @@ const crewReason = computed(() => {
  * администратор — в любом статусе, кроме «отменён».
  */
 const dutyReason = computed(() => {
-  if (!isChief.value && ![RoleType.ADMIN, RoleType.WAGON_PLANNER].some((r) => hasRole(currentUser.value, r)))
+  if (!isChief.value && !crew.value?.wasChief && ![RoleType.ADMIN, RoleType.WAGON_PLANNER].some((r) => hasRole(currentUser.value, r)))
     return t('Начальника поезда и ПЭМ меняют начальник поезда рейса и планировщик вагонов')
   return statusReason(TripStatus.PLANNED, TripStatus.IN_PROGRESS, TripStatus.DONE)
 })
@@ -341,11 +342,6 @@ onMounted(() => void loadCurrentUser())
   display: grid;
   grid-template-columns: minmax(0, max-content) max-content;
   gap: 0.2rem 1.2rem;
-}
-
-// бригада: ФИО, должность и «Изменить» напротив ФИО ЛНП и ПЭМ — колонкой
-.trip-panel__list--crew {
-  grid-template-columns: minmax(0, max-content) max-content max-content;
 }
 
 .trip-panel__muted {

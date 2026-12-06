@@ -549,8 +549,8 @@ public class TripService {
 
     /** Почему пользователь не может менять начальника поезда и ПЭМ; может - null. */
     private String crewDutiesReadonly(long id, CurrentUser me, long status) throws Exception {
-        if (!isWagonPlanner(me) && !isChief(id, me)) {
-            return "Начальника поезда и ПЭМ меняют начальник поезда рейса и планировщик вагонов";
+        if (!isWagonPlanner(me) && !wasChief(id, me)) {
+            return "Начальника поезда и ПЭМ меняют начальник поезда рейса, в том числе бывший, и планировщик вагонов";
         }
         if (status == TripStatus.CANCELLED) {
             return "Рейс отменён";
@@ -1220,6 +1220,7 @@ public class TripService {
             res.setCrewCheckedDt(readiness.getCrewCheckedDt());
         }
         res.setCrew(new ArrayList<>(members.values()));
+        res.setWasChief(wasChief(id, currentUserService.get()));
         res.setChanges(changes);
         res.setCancelled(trainService.tripPlans(id, TrainWagonPlanStatus.CANCELLED));
         res.setDone(trainService.tripPlans(id, TrainWagonPlanStatus.DONE));
@@ -1372,6 +1373,11 @@ public class TripService {
 
     boolean isChief(long trip, CurrentUser user) throws Exception {
         return db.loadSqlRec(TripSql.duty(), Map.of("trip", trip, "usr", user.id(), "duty", CrewDuty.LNP)) != null;
+    }
+
+    /** Сотрудник записан начальником поезда рейса: действующим или сменённым в рейсе. */
+    private boolean wasChief(long trip, CurrentUser user) throws Exception {
+        return db.loadSqlRec(TripSql.wasDuty(), Map.of("trip", trip, "usr", user.id(), "duty", CrewDuty.LNP)) != null;
     }
 
     private void requireChief(long trip, CurrentUser user, String message) throws Exception {
