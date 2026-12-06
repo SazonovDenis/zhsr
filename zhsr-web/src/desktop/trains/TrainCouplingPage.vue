@@ -8,6 +8,7 @@
     :at="at"
     :trip="trip"
     :wagon="wagon"
+    :number="kind === 'attach' ? number : undefined"
     :plan="plan === '1'"
     :back="back"
     :submit="submit"
@@ -43,7 +44,7 @@ import DetachWagonsView from './DetachWagonsView.vue'
  * Экран прицепки или отцепки вагонов поезда (/trains/:id/attach и /trains/:id/detach): загружает поезд и остановки его
  * рейсов и показывает AttachWagonsView или DetachWagonsView. Параметры запроса: trip — рейс, предложенный для плана
  * первым; at — плановое время по умолчанию, ISO; wagon — вагон, отмеченный при открытии отцепки; plan=1 — отцепка сразу
- * планом. После сохранения и по «Отмена» — возврат туда, откуда экран открыт.
+ * планом; number — номер вагона, введённый в поиск прицепки. После сохранения и по «Отмена» — возврат туда, откуда экран открыт.
  */
 const props = defineProps<{ id: string; kind: string }>()
 
@@ -54,6 +55,7 @@ const str = (v: unknown) => (typeof v === 'string' && v ? v : null)
 const trip = str(query.trip) ? Number(query.trip) : null
 const wagon = str(query.wagon) ? Number(query.wagon) : null
 const plan = str(query.plan)
+const number = str(query.number)
 const at = str(query.at) ?? isoDateTime(new Date())
 
 const view = computed(() => (props.kind === 'attach' ? AttachWagonsView : DetachWagonsView))

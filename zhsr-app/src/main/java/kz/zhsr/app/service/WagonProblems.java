@@ -725,9 +725,8 @@ public class WagonProblems {
         WagonProblem p = new WagonProblem();
         p.setWagon(new WagonRef(need.wagon()));
         p.setWagonProblemType(type);
-        // вагон в другом участке к отправлению не успеет: нужен рейс; на другой станции своего участка, в депо или парке
-        // отстоя - достаточно передачи; освобождение из поезда возможно
-        p.setReadinessLevel(type == WagonProblemType.SECTION ? ReadinessLevel.CRITICAL : ReadinessLevel.PROBLEM);
+        // любая неготовность вагона мешает рейсу отправиться: красный уровень
+        p.setReadinessLevel(ReadinessLevel.CRITICAL);
         p.setNeedDt(need.from());
         return p;
     }

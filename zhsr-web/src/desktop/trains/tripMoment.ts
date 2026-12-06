@@ -39,6 +39,8 @@ export interface ReadinessLink {
   text: string
   /** текст после ссылки: «от 25.11 14:30» */
   suffix?: string
+  /** зелёная плашка перед ссылкой (проводники по норме): «Ответственные назначены» */
+  chip?: string
   disabled?: boolean
   /** подсказка: причина недоступности или пояснение */
   title?: string
@@ -48,6 +50,8 @@ export interface ReadinessLink {
 /** Неготовность вагона состава: плашка, пояснения и действия; тексты готовые (переведены). */
 export interface ReadinessEntry {
   title: string
+  /** недостача или опись: панель вагона показывает её одним блоком со списком описей */
+  equip?: boolean
   /** константы ReadinessLevel */
   level: number
   lines: string[]

@@ -15,12 +15,12 @@
 
     <div v-if="ready" class="transfer">
       <div class="transfer__body">
-        <div class="transfer__act column no-wrap q-gutter-y-md q-px-xs">
+        <div class="transfer__act column no-wrap q-gutter-y-md q-px-sm">
           <FormField label="Участок">
             <CbList
               single
               placeholder="Выберите…"
-              :disabled="!!act"
+              :disabled="!!act || fixedPlaces"
               :model-value="node"
               :values="nodes"
               @update:model-value="setNode($event as string | null)"
@@ -36,7 +36,7 @@
             <CbList
               single
               placeholder="Выберите…"
-              :disabled="!node || !!act"
+              :disabled="!node || !!act || fixedPlaces"
               :model-value="fromCode"
               :values="fromChoices"
               :source="placesLoad"
@@ -56,7 +56,7 @@
               v-model="toCode"
               single
               placeholder="Выберите…"
-              :disabled="!node || !!act"
+              :disabled="!node || !!act || fixedPlaces"
               :values="toChoices"
               :source="placesLoad"
             >
@@ -221,7 +221,7 @@ import { TRANSFER_CHOICE } from './transferChoice'
  * участка — узел из одной станции); между участками вагоны передаются только рейсом. Акт принимающей стороны и
  * администратора проводится сразу, с указанием, кто сдал и кто принял вагоны; акт передающей стороны ждёт приёма. Запрос
  * страницы может заранее задать акт: from и to — коды расположений (shared/transferPlace.ts), wagons — номера вагонов
- * через запятую; так открывают акт кнопки панели вагона, «Вернуть на станцию» из прицепки и «Оформить перемещение» из
+ * через запятую (отмечены заранее), only — номера вагонов через запятую, которые таблица показывает одни, без отметки; так открывают акт кнопки панели вагона, «Вернуть на станцию» из прицепки и «Оформить перемещение» из
  * формирования рейса. Проверки — на сервере.
  *
  * Вид — по макету: слева поля акта, справа таблица вагонов с колонками списка вагонов и колонкой «Передача» / «Приём» —
@@ -256,6 +256,10 @@ const wagons = shallowRef<TransferWagon[]>([])
 const chosen = ref<Record<string, boolean>>(
   Object.fromEntries((query.wagons ? String(query.wagons).split(',') : []).map((n) => [n, false])),
 )
+// only: показать в таблице только эти вагоны (номера через запятую), не отмечая их
+const only = query.only ? new Set(String(query.only).split(',')) : null
+// открыто с only (из формирования рейса): участок, откуда и куда заданы и не меняются
+const fixedPlaces = only !== null
 const selected = computed(() => Object.keys(chosen.value))
 provide(TRANSFER_CHOICE, {
   chosen,
@@ -441,7 +445,7 @@ const columns = computed(() =>
     {
       field: 'pendingAct',
       title: to.value.station !== null ? 'Приём' : 'Передача',
-      width: '15rem',
+      width: '16.2rem',
       cell: CellTransferProperty,
     },
   ]),
@@ -527,6 +531,7 @@ async function loadWagons() {
   wagonsBusy.value = true
   try {
     wagons.value = await fetchTransferWagons(from.value)
+    if (only) wagons.value = wagons.value.filter((w) => only.has(w.number))
     // отметки остаются только у вагонов, которые можно передать
     const shown = new Set(wagons.value.filter((w) => !w.pendingAct).map((w) => w.number))
     chosen.value = Object.fromEntries(Object.entries(chosen.value).filter(([n]) => shown.has(n)))

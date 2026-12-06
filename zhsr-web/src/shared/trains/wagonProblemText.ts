@@ -84,10 +84,12 @@ export function wagonProblemLines(p: WagonProblem): string[] {
     station: dictManager.getValue('Station', p.needStation),
     time: formatDateTime(p.needDt),
   })
-  return [wagonCauseText(p), need]
+  // вагон просто стоит на месте — причину не пишем, остаётся «Нужен на станции …»
+  const cause = wagonCauseText(p)
+  return cause ? [cause, need] : [need]
 }
 
-/** Где вагон окажется к нужному времени, когда и за счёт чего. */
+/** Где вагон окажется к нужному времени, когда и за счёт чего; пусто — вагон остаётся на месте. */
 function wagonCauseText(p: WagonProblem): string {
   const station = (id: number | null) => (id === null ? t('не задана') : dictManager.getValue('Station', id))
   const time = p.causeDt ? formatDateTime(p.causeDt) : ''
@@ -112,24 +114,33 @@ function wagonCauseText(p: WagonProblem): string {
           station: station(p.causeStation),
         })
       : t('Окажется в рейсе: сейчас едет в рейсе {trip}', { trip })
-  return t('Сейчас стоит: {place} • {kind}; перемещения вагона до этого времени не запланированы', {
-    place: placeText(p.locationType, p.place),
-    kind: dictManager.getValue('LocationKind', p.locationType),
-  })
+  return ''
+}
+
+/**
+ * Занятость вагона в другом поезде тремя частями: «На период рейса вагон будет занят в поезде Сборный-2», рейс этого
+ * поезда (null — рейса нет) и «с 08.12 15:21 до 14.12 07:13». Рейс — отдельно, чтобы показать его ссылкой.
+ */
+export function wagonBusyParts(p: WagonProblem): { head: string; tripText: string | null; tail: string } {
+  const train = p.train!.name
+  const head = t(
+    p.fact ? 'На период рейса вагон занят в поезде {train}' : 'На период рейса вагон будет занят в поезде {train}',
+    {
+      train,
+    },
+  )
+  const from = formatDateTime(p.dbeg)
+  const tail = p.dend
+    ? t('с {from} до {to}', { from, to: formatDateTime(p.dend) })
+    : t('с {from}, отцепка не запланирована', { from })
+  return { head, tripText: p.trip ? tripRefDatedText(p.trip) : null, tail }
 }
 
 /** Подробности неготовности без номера вагона — для ячейки в строке вагона. Справочники — как у wagonProblemText. */
 export function wagonProblemDetail(p: WagonProblem): string {
   if (p.wagonProblemType === WagonProblemType.BUSY) {
-    const trip = p.trip ? `, ${t('рейс {trip}', { trip: tripRefDatedText(p.trip) })}` : ''
-    const attach = t(
-      p.fact ? 'поезд {train}, прицепка выполнена {time}' : 'поезд {train}, прицепка запланирована на {time}',
-      { train: `${p.train!.name}${trip}`, time: formatDateTime(p.dbeg) },
-    )
-    const detach = p.dend
-      ? t('отцепка запланирована на {time}', { time: formatDateTime(p.dend) })
-      : t('отцепка не запланирована')
-    return `${attach}, ${detach}`
+    const { head, tripText, tail } = wagonBusyParts(p)
+    return tripText ? `${head} (${t('рейс {trip}', { trip: tripText })}) ${tail}` : `${head} ${tail}`
   }
   const station = (id: number | null) => dictManager.getValue('Station', id)
   if (p.wagonProblemType === WagonProblemType.STATION) {

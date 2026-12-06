@@ -6,7 +6,7 @@ import { ReadinessLevel } from '@/shared/constants/ReadinessLevel'
 import { WagonProblemType } from '@/shared/constants/WagonProblemType'
 import { formatDateTime } from '@/shared/format'
 import { openRequestsText } from '@/shared/requests/openRequests'
-import { wagonProblemLines } from '@/shared/trains/wagonProblemText'
+import { wagonBusyParts, wagonProblemLines } from '@/shared/trains/wagonProblemText'
 import { PROBLEM_ICONS, ReadinessIcon, ReadinessSvg } from '@/shared/trips/readinessIcons'
 import type { WagonNorm } from '@/shared/trips/crewNorm'
 import type { ReadinessEntry, ReadinessLink, ReadyItem, WagonReadiness } from './tripMoment'
@@ -34,7 +34,7 @@ export interface ReadinessSource {
     open: (w: ReadinessWagon) => void
   }
   conductors: {
-    /** уровень невыполненной нормы: без единого проводника в бригаде — неустранимая проблема (ReadinessLevel) */
+    /** уровень невыполненной нормы: без единого проводника в бригаде — рейс отправиться не может (ReadinessLevel) */
     level: () => number
     /** норма проводников вагона; undefined — вагона нет в составе или рейс ещё грузится */
     norm: (w: ReadinessWagon) => WagonNorm | undefined
@@ -43,6 +43,14 @@ export interface ReadinessSource {
     assign: (w: ReadinessWagon) => void
     /** посмотреть ответственных за вагон и остальную бригаду — когда назначить нельзя */
     view: (w: ReadinessWagon) => void
+  }
+  busy: {
+    /** почему прицепить вагон к этому поезду нельзя; пусто — можно */
+    reason: () => string
+    /** открыть прицепку вагонов этого поезда с введённым номером вагона */
+    attach: (w: ReadinessWagon) => void
+    /** открыть поезд занявшего рейса с выделенным вагоном */
+    openTrip: (train: number, trip: number, wagon: number) => void
   }
   equip: {
     /** последние описи вагона по шаблонам; пустой список — опись не проводилась; null — ещё не загружены */
@@ -60,13 +68,19 @@ export interface ReadinessSource {
   }
 }
 
+/** Строки занятости в другом поезде: с рейсом — до ссылки на рейс (остальное выводят ссылки), без рейса — целиком. */
+function busyLines(p: WagonProblem): string[] {
+  const { head, tripText } = wagonBusyParts(p)
+  return tripText && p.train ? [t('{head}, рейс', { head })] : wagonProblemLines(p)
+}
+
 /**
  * Пункты готовности вагона состава: неготовности с пояснениями и действиями и выполненные пункты; без неготовностей —
  * один пункт «Вагон готов». У вагона вне состава
  * (ghost) есть только невыполненные к отправке планы.
  */
 export function wagonReadiness(row: ReadinessWagon & { ghost: boolean }, source: ReadinessSource): WagonReadiness {
-  const { transfer, conductors, equip, requests } = source
+  const { transfer, conductors, equip, requests, busy } = source
   const entries: ReadinessEntry[] = [...source.departure(row.wagon)]
   const ready: ReadyItem[] = []
   const links: ReadinessLink[] = []
@@ -78,11 +92,25 @@ export function wagonReadiness(row: ReadinessWagon & { ghost: boolean }, source:
       level: p.readinessLevel,
       title: t(PROBLEM_TITLES[p.wagonProblemType]!),
       icon: PROBLEM_ICONS[p.wagonProblemType],
-      lines: wagonProblemLines(p),
+      lines: p.wagonProblemType === WagonProblemType.BUSY ? busyLines(p) : wagonProblemLines(p),
       links:
         p.wagonProblemType === WagonProblemType.YARD || p.wagonProblemType === WagonProblemType.STATION
           ? [{ text: 'Оформить перемещение', disabled: !!reason, title: reason, run: () => transfer.open(row) }]
-          : [],
+          : p.wagonProblemType === WagonProblemType.BUSY
+            ? [
+                // рейс другого поезда — ссылкой на этот рейс с выделенным вагоном, за ней срок занятости
+                ...(p.trip && p.train
+                  ? [
+                      {
+                        text: wagonBusyParts(p).tripText!,
+                        suffix: wagonBusyParts(p).tail,
+                        run: () => busy.openTrip(p.train!.id, p.trip!.id, row.wagon),
+                      },
+                    ]
+                  : []),
+                { text: 'Прицепить', disabled: !!busy.reason(), title: busy.reason(), run: () => busy.attach(row) },
+              ]
+            : [],
     })
   }
   if (transfer.inPlace(row)) ready.push({ text: t('Вагон на станции'), svg: ReadinessSvg.WAGONS })
@@ -105,10 +133,12 @@ export function wagonReadiness(row: ReadinessWagon & { ghost: boolean }, source:
   // у нарушенной нормы ссылка — в самой неготовности; иначе ответственных меняют отдельной ссылкой у любого вагона
   if (!norm?.issues.length) {
     const reason = conductors.reason()
+    // у вагона есть проводники и неготовности нет — зелёная плашка перед ссылкой
+    const chip = norm?.conductors.length ? { chip: t('Ответственные назначены') } : {}
     links.push(
       reason
-        ? { text: 'Просмотреть', title: reason, run: () => conductors.view(row) }
-        : { text: 'Переназначить', run: () => conductors.assign(row) },
+        ? { text: 'Просмотреть', title: reason, run: () => conductors.view(row), ...chip }
+        : { text: 'Переназначить', run: () => conductors.assign(row), ...chip },
     )
   }
   // норма требуется только пассажирскому вагону
@@ -137,6 +167,7 @@ export function wagonReadiness(row: ReadinessWagon & { ghost: boolean }, source:
     entries.push({
       level: ReadinessLevel.PROBLEM,
       title: t('Опись не проводилась'),
+      equip: true,
       svg: ReadinessSvg.EQUIP,
       lines: [],
       links: [{ text: 'Провести', disabled: !!reason, title: reason, run: () => equip.create(row) }],
@@ -147,6 +178,7 @@ export function wagonReadiness(row: ReadinessWagon & { ghost: boolean }, source:
     entries.push({
       level: ReadinessLevel.PROBLEM,
       title: t('Недостача по {n} позициям', l.shortageCount),
+      equip: true,
       svg: ReadinessSvg.EQUIP,
       lines: [],
       links: [],

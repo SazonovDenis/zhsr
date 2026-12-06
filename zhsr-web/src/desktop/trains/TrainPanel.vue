@@ -19,9 +19,13 @@
         </template>
         <span>{{ t('По плану') }}</span>
         <span>{{ t('{n} прицепок и отцепок', { n: train.plannedCount }) }}</span>
+        <template v-if="tripsAsField">
+          <span>{{ t('Рейсы') }}</span>
+          <span>{{ tripsText }}</span>
+        </template>
       </SidePanelFields>
       <!-- рейсы — тем же блоком, что у вагона; от атрибутов — чертой во всю ширину панели -->
-      <section v-if="trips.length > 0" class="train-panel__trips q-pt-md q-px-lg">
+      <section v-if="trips.length > 0 && !tripsAsField" class="train-panel__trips q-pt-md q-px-lg">
         <TripLinks :trips="trips" :title="pastTrips ? 'Прошлые рейсы' : 'Текущий и будущие рейсы'" />
       </section>
 
@@ -96,6 +100,17 @@ const trips = computed<{ trip: TripRef; tripStatusType: number }[]>(() => {
   // выполняющийся — trip; остальные — в плане
   const status = (x: TripRef) => (tr.trip?.id === x.id ? TripStatus.IN_PROGRESS : TripStatus.PLANNED)
   return tr.trips.map((x) => ({ trip: x, tripStatusType: status(x) }))
+})
+
+/** На экране состава рейсы — атрибутом «Рейсы: 1 текущий, 2 планируемых», без блока ссылок; прошлые рейсы — блоком. */
+const tripsAsField = computed(() => props.formPage && !props.pastTrips && trips.value.length > 0)
+const tripsText = computed(() => {
+  const current = trips.value.filter((x) => x.tripStatusType === TripStatus.IN_PROGRESS).length
+  const planned = trips.value.length - current
+  return [
+    ...(current ? [t('{n} текущий', current)] : []),
+    ...(planned ? [t('{n} планируемых', planned)] : []),
+  ].join(', ')
 })
 
 // номер в поезде и колонки «Номер» и «Тип» списка вагонов: строка вагона поезда несёт их поля

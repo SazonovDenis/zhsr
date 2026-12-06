@@ -17,7 +17,6 @@
       :rows="rows"
       row-key="key"
       :selected="picked"
-      deselect
       :muted="isGhost"
       :loading="stateLoading"
       :row-menu="withMenu ? rowMenu : null"
@@ -30,7 +29,7 @@
 
 <script setup lang="ts">
 import { computed, provide, ref, shallowRef, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import type { CheckListShortage } from '@/api/checks'
 import { CheckTemplateCode, fetchCheckShortages } from '@/api/checks'
@@ -403,7 +402,7 @@ function departureEntries(wagon: number): ReadinessEntry[] {
   const r = rows.value.find((x) => x.wagon === wagon)
   if (r?.ghost && own.length && r.locationType !== null && r.locationType !== LocationType.TRIP) {
     const elsewhere = r.station !== props.trip!.departureStation
-    // другой участок - нужен рейс (красная), другая станция своего участка - передача (жёлтая)
+    // другой участок - нужен рейс, другая станция своего участка - передача; обе мешают отправлению (красная)
     const otherSection = elsewhere && !sameNode(r.station, props.trip!.departureStation)
     if (elsewhere || r.locationType !== LocationType.STATION)
       res.push({
@@ -415,7 +414,7 @@ function departureEntries(wagon: number): ReadinessEntry[] {
         icon: PROBLEM_ICONS[
           otherSection ? WagonProblemType.SECTION : elsewhere ? WagonProblemType.STATION : WagonProblemType.YARD
         ],
-        level: otherSection ? ReadinessLevel.CRITICAL : ReadinessLevel.PROBLEM,
+        level: ReadinessLevel.CRITICAL,
         lines: [
           t('На момент отправления: {place} • {kind}', {
             place: placeText(r.locationType, r.place),
@@ -432,10 +431,18 @@ function departureEntries(wagon: number): ReadinessEntry[] {
 }
 
 /**
- * Выделенный вагон (wagon.id): выбранный в таблице; выбор записи прицепки или отцепки выделяет её вагон. Escape и
- * повторный щелчок по строке выбор снимают; следующий Escape — «назад».
+ * Выделенный вагон (wagon.id): выбранный в таблице; выбор записи прицепки или отцепки выделяет её вагон. Выбор
+ * не снимается повторным щелчком. Вагон хранится в адресе страницы (?wagon=), поэтому после возврата из окон
+ * «Чек-листы» и «Перемещение» выделен тот же вагон.
  */
-const picked = ref<number | null>(null)
+const route = useRoute()
+const picked = ref<number | null>(route.query.wagon ? Number(route.query.wagon) : null)
+watch(picked, (wagon) => {
+  const query = { ...route.query }
+  if (wagon === null) delete query.wagon
+  else query.wagon = String(wagon)
+  void router.replace({ query })
+})
 watch(
   () => change.value?.wagon?.id ?? null,
   (wagon) => {
@@ -505,7 +512,7 @@ const transfer: ReadinessSource['transfer'] = {
       query: {
         from: w.locationType === LocationType.DEPOT ? `d${w.place}` : `y${w.place}`,
         to: `s${props.trip!.departureStation}`,
-        wagons: w.number,
+        only: w.number,
       },
     })
   },
@@ -651,7 +658,30 @@ const conductors: ReadinessSource['conductors'] = {
   view: (w) => void viewConductors(w),
 }
 
-const source: ReadinessSource = { departure: departureEntries, transfer, conductors, equip, requests }
+// вагон занят в другом поезде: прицепка к этому поезду с введённым номером вагона
+const busy: ReadinessSource['busy'] = {
+  reason: () => props.coupleReason,
+  attach: (w) =>
+    void router.push({
+      name: 'train-coupling',
+      params: { id: String(props.card.id), kind: 'attach' },
+      query: {
+        // как у кнопки «Прицепить вагоны»: рейс до отправления — план к отправлению рейса
+        at: props.trip && !props.trip.fact ? props.trip.at : isoDateTime(new Date()),
+        trip: String(props.trip!.id),
+        number: w.number,
+      },
+    }),
+  // рейс другого поезда: его состав на отправление рейса, вагон выделен
+  openTrip: (train, trip, wagon) =>
+    void router.push({
+      name: 'train-form',
+      params: { id: String(train) },
+      query: { trip: String(trip), wagon: String(wagon) },
+    }),
+}
+
+const source: ReadinessSource = { departure: departureEntries, transfer, conductors, busy, equip, requests }
 /** Готовность вагонов показанного состава по ключу строки; рейс не выбран — пусто. */
 const readiness = computed(
   () => new Map(withReadiness.value ? rows.value.map((r) => [r.key, wagonReadiness(r, source)]) : []),

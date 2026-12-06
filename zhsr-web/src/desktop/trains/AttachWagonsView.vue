@@ -153,6 +153,7 @@ import { stationSection } from '@/shared/section'
  * @prop at          плановое время по умолчанию и момент для расположения вагонов, ISO
  * @prop factAllowed прицепка фактом возможна
  * @prop trip        рейс, остановки которого предлагаются для плана первыми; null — вне рейса
+ * @prop number      номер вагона, введённый в поиск при открытии; null — поиск пуст
  * @prop submit      прицепить по выбору окна: поезд после прицепки; ошибку экран показывает у себя
  */
 const props = withDefaults(
@@ -163,10 +164,12 @@ const props = withDefaults(
     at: string
     factAllowed?: boolean
     trip?: number | null
+    /** номер вагона, уже введённый в поиск */
+    number?: string | null
     submit: (choice: AttachChoice) => Promise<TrainCard>
     back: () => void
   }>(),
-  { factAllowed: true, trip: null },
+  { factAllowed: true, trip: null, number: null },
 )
 
 const dataTable = useTemplateRef<{ focus: () => void }>('dataTable')
@@ -187,7 +190,7 @@ const moment = computed<string>(() => fields.value?.moment ?? props.at)
 // станция или участок станции — станция прицепки из полей экрана (выбор станции один); состояние — все, кроме
 // «Отставлен»
 const filter = reactive<WagonFilter>({
-  number: '',
+  number: props.number ?? '',
   station: null,
   section: null,
   trip: null,

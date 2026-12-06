@@ -115,8 +115,9 @@
             :trip-id="tripMoment.id"
             :crew-not-checked="tripMoment.crewNotChecked"
             :crew-checked-dt="tripMoment.crewCheckedDt"
-            class="q-pa-md"
           />
+          <!-- проверки бригады отделены от вагона чертой -->
+          <q-separator v-if="tripMoment && wagonDetails" class="q-my-md" />
           <TrainWagonDetails v-if="wagonDetails" :details="wagonDetails" @select="onSelect" @pick-trip="pickTrip" />
         </template>
         <template #bottom>
@@ -129,7 +130,7 @@
 
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import type { TrainCard, TrainRow } from '@/api/trains'
 import { fetchTrain } from '@/api/trains'
@@ -181,6 +182,7 @@ import { useTrainActions } from './useTrainActions'
 const props = withDefaults(defineProps<{ id: string; trip?: string }>(), { trip: '' })
 
 const router = useRouter()
+const route = useRoute()
 const busy = provideBusy()
 const trainId = computed(() => Number(props.id))
 const floating = ref(false)
@@ -241,7 +243,12 @@ function pickTrip(id: number | null) {
   selected.value = null
   selectedMark.value = null
   nowSelected.value = false
-  void router.replace({ name: 'train-form', params: { id: props.id }, query: id === null ? {} : { trip: String(id) } })
+  const wagon = route.query.wagon
+  void router.replace({
+    name: 'train-form',
+    params: { id: props.id },
+    query: { ...(id === null ? {} : { trip: String(id) }), ...(typeof wagon === 'string' ? { wagon } : {}) },
+  })
 }
 
 async function loadTrip() {

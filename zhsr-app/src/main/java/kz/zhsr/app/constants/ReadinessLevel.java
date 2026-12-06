@@ -8,10 +8,10 @@ public final class ReadinessLevel {
     /** Проблемы нет. */
     public static final int OK = 1;
 
-    /** Есть проблема, её можно устранить. */
+    /** Есть проблема, которая не мешает отправлению. */
     public static final int PROBLEM = 2;
 
-    /** Неустранимая проблема. */
+    /** Проблема, из-за которой рейс не может отправиться. */
     public static final int CRITICAL = 3;
 
     private ReadinessLevel() {
