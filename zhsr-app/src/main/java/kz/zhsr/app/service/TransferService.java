@@ -12,11 +12,13 @@ import kz.zhsr.app.constants.RoleType;
 import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.dto.ref.TripRef;
 import kz.zhsr.app.dto.ref.UserRef;
+import kz.zhsr.app.dto.wagon.TransferFilter;
 import kz.zhsr.app.dto.wagon.TransferUser;
 import kz.zhsr.app.dto.wagon.TransferPlace;
 import kz.zhsr.app.dto.wagon.TransferPlaceWagons;
 import kz.zhsr.app.dto.wagon.TransferRow;
 import kz.zhsr.app.dto.wagon.TransferWagon;
+import kz.zhsr.app.service.check.CheckService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,7 +42,8 @@ import java.util.stream.Collectors;
  * стороны работают только в узле своего депо. Акт передающей стороны ждёт приёма; акт принимающей стороны проводится сразу, с
  * указанием, кто сдал. Администратор может всё, его акт проводится сразу. Расположение вагонов меняется только при
  * приёме. Ответственный за вагоны назначается уже при оформлении акта; при приёме его можно сменить, отказ в приёме
- * снимает назначение.
+ * снимает назначение. Вагон, переданный без имущества, при смене расположения получает нулевые описи экипировки
+ * (имущество обнуляется); отмена приёмки и отмена акта их удаляют.
  */
 @Service
 public class TransferService {
@@ -111,12 +114,14 @@ public class TransferService {
     private final ListService listService;
     private final RefResolver refResolver;
     private final SectionService sectionService;
+    private final CheckService checkService;
 
     public TransferService(Db db, CurrentUserService currentUserService, Visibility visibility,
                            WagonJournal wagonJournal, ResponsibleService responsibleService,
                            ListService listService, RefResolver refResolver,
-                           SectionService sectionService) {
+                           SectionService sectionService, CheckService checkService) {
         this.sectionService = sectionService;
+        this.checkService = checkService;
         this.db = db;
         this.currentUserService = currentUserService;
         this.visibility = visibility;
@@ -127,27 +132,21 @@ public class TransferService {
     }
 
     /**
-     * Акты, новые первыми: все при видимости всех депо, иначе акты узла депо сотрудника.
+     * Акты, новые первыми: все при видимости всех депо, иначе акты узла депо сотрудника. Фильтр: состояния, номер
+     * вагона, период (акт сдан или принят в период).
      *
-     * @param states состояния (act_status_type); пусто - все
-     * @param sort   сортировка; поле не задано - новые сдачи первыми
+     * @param sort сортировка; поле не задано - новые сдачи первыми
      */
-    public List<TransferRow> list(List<Long> states, ListSort sort) throws Exception {
+    public List<TransferRow> list(TransferFilter filter, ListSort sort) throws Exception {
         CurrentUser me = currentUserService.get();
         Visibility.Access access = visibility.access(me, null);
         boolean all = access.byDepot() && access.depot() == null;
         if (!all && me.depotStation() == null) {
             return List.of();
         }
-        boolean byStates = states != null && !states.isEmpty();
-        Map<String, Object> params = new HashMap<>();
-        if (!all) {
-            params.put("stations", sectionService.node(me.depotStation()).stations());
-        }
-        if (byStates) {
-            params.put("states", states);
-        }
-        return rows(db.loadSql(TransferSql.acts(!all, byStates, false, sort), params, TransferRow.class), me);
+        List<Long> stations = all ? null : sectionService.node(me.depotStation()).stations();
+        SqlQuery q = TransferSql.list(filter, stations, sort);
+        return rows(db.loadSql(q.sql(), q.params(), TransferRow.class), me);
     }
 
     /**
@@ -522,14 +521,37 @@ public class TransferService {
                 row.getLong("closed_wagon_responsible"));
     }
 
-    /** Перевести вагоны акта в расположение «куда»; запись журнала, открытая приёмом, - в строке вагона акта. */
+    /**
+     * Перевести вагоны акта в расположение «куда»; запись журнала, открытая приёмом, - в строке вагона акта. Вагон без
+     * имущества получает нулевые описи экипировки временем смены расположения; автор описей - принявший акт.
+     */
     private void moveWagons(long id, OffsetDateTime time) throws Exception {
-        TransferPlace to = to(db.loadRec("transfer_act", id));
+        DbRec act = db.loadRec("transfer_act", id);
+        TransferPlace to = to(act);
         for (DbRec row : db.loadList("transfer_act_wagon", Map.of("transfer_act", id))) {
-            long opened = wagonJournal.moveLocation(row.getLong("wagon"), time, to.locationType(), to.station(),
+            long wagon = row.getLong("wagon");
+            long opened = wagonJournal.moveLocation(wagon, time, to.locationType(), to.station(),
                     to.depot(), to.yard());
             db.updateRec("transfer_act_wagon", Map.of("id", row.getLong("id"), "wagon_location", opened));
+            if (!row.getBoolean("with_property")) {
+                for (long checkList : checkService.zeroEquipment(wagon, act.getLong("received_by_usr"), time)) {
+                    db.insertRec("transfer_act_check_list",
+                            Map.of("transfer_act_wagon", row.getLong("id"), "check_list", checkList));
+                }
+            }
         }
+    }
+
+    /**
+     * Удалить нулевые описи экипировки, которыми акт обнулил имущество вагона (строка transfer_act_wagon): последней
+     * снова становится прежняя опись.
+     */
+    void deleteZeroEquipment(long actWagon) throws Exception {
+        List<DbRec> links = db.loadList("transfer_act_check_list", Map.of("transfer_act_wagon", actWagon));
+        for (DbRec link : links) {
+            db.deleteRec("transfer_act_check_list", link.getLong("id"));
+        }
+        checkService.deleteZeroEquipment(links.stream().map(r -> r.getLong("check_list")).toList());
     }
 
     /** Вагоны, которые стоят в расположении; с номером акта, который ждёт приёма по вагону. */
@@ -653,8 +675,9 @@ public class TransferService {
     }
 
     /**
-     * Отменить приёмку двухшагового акта: вагоны возвращаются в расположение «откуда», акт снова ждёт приёма, принявший
-     * и время приёма очищаются. Ответственные остаются такими, какими их назначили при приёме.
+     * Отменить приёмку двухшагового акта: вагоны возвращаются в расположение «откуда», нулевые описи вагонов без
+     * имущества удаляются, акт снова ждёт приёма, принявший и время приёма очищаются. Ответственные остаются такими,
+     * какими их назначили при приёме.
      *
      * @throws ApiException 404 - акта нет; 403 - не принимающая сторона; 409 - акт не принят в два шага или после
      *                      приёма вагоны менялись
@@ -674,6 +697,7 @@ public class TransferService {
             throw ApiException.forbidden("Приёмку отменяет принимающая сторона узла акта или администратор");
         }
         for (DbRec row : db.loadList("transfer_act_wagon", Map.of("transfer_act", id))) {
+            deleteZeroEquipment(row.getLong("id"));
             Long location = row.getLong("wagon_location");
             if (location != null) {
                 wagonJournal.undoLocation(location);
@@ -699,7 +723,7 @@ public class TransferService {
     }
 
     private TransferRow row(long id, CurrentUser me) throws Exception {
-        return rows(db.loadSql(TransferSql.acts(false, false, true, new ListSort(null, false)), Map.of("id", id), TransferRow.class), me).get(0);
+        return rows(db.loadSql(TransferSql.one(), Map.of("id", id), TransferRow.class), me).get(0);
     }
 
     private List<TransferRow> rows(List<TransferRow> acts, CurrentUser me) throws Exception {

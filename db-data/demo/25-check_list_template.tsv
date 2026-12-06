@@ -6,4 +6,4 @@ id	text_ru	text_kk	text_en	code	check_object	sort_order	disabled
 5	Проверка качества уборки	Жинау сапасын тексеру	Cleaning quality check		1	5	false
 6	Подготовка рейса	Рейсті дайындау	Trip preparation		3	6	false
 7	Экипировка (Приказ №545)	Жабдықтау (№545 бұйрық)	Equipment (Order No. 545)	trip-check:equipment	1	7	false
-8	Опись имущества	Мүлік тізімдемесі	Property inventory	trip-check:equipment	1	8	false
+8	Опись имущества	Мүлік тізімдемесі	Property inventory	transfer-act:check-list,trip-check:equipment	1	8	false

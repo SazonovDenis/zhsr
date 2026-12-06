@@ -1,6 +1,7 @@
 package kz.zhsr.app.controller;
 
 import kz.zhsr.app.dto.common.ListSort;
+import kz.zhsr.app.dto.wagon.TransferFilter;
 import kz.zhsr.app.dto.wagon.TransferUser;
 import kz.zhsr.app.dto.wagon.TransferPlace;
 import kz.zhsr.app.dto.wagon.TransferPlaceWagons;
@@ -29,9 +30,8 @@ public class TransferController {
     }
 
     @GetMapping("/transfers")
-    public List<TransferRow> list(@RequestParam(required = false) List<Long> states, ListSort sort)
-            throws Exception {
-        return transferService.list(states, sort);
+    public List<TransferRow> list(TransferFilter filter, ListSort sort) throws Exception {
+        return transferService.list(filter, sort);
     }
 
     /** Акт по номеру. */

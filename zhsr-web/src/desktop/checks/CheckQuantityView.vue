@@ -30,28 +30,40 @@
           <span>{{ detail.trip ? tripRefDatedText(detail.trip) : '—' }}</span>
           <span>{{ t('Составил') }}</span>
           <span><UserName :user="detail.createdByUsr" /></span>
-          <!-- подпись — по центру строки с кнопкой фильтра -->
-          <span class="self-center">{{ t('Нарушений') }}</span>
-          <!-- «Показать только нарушения» — в списке только позиции, которых не хватает, и сколько не хватает -->
-          <span class="quantity-view__violations">
-            <!-- нарушений нет — «нет» и без кнопки -->
-            <span v-if="detail.violationCount > 0" class="quantity-view__bad-text">{{ detail.violationCount }}</span>
-            <template v-else>{{ t('нет') }}</template>
-            <CbButton v-if="detail.violationCount > 0" v-model="filter" :values="filterChoices" />
+          <!-- опись, обнулившая имущество при передаче без имущества: вместо нарушений и заявки — пояснение; «при
+               передаче» — переход в акты перемещения этого вагона за день описи -->
+          <span v-if="detail.transferAct !== null" class="quantity-view__note">
+            <i18n-t keypath="Обнуление остатков {link} без имущества" tag="span" scope="global">
+              <template #link>
+                <SoftRouteLink v-if="actsLink" text="при передаче" :to="actsLink" />
+                <template v-else>{{ t('при передаче') }}</template>
+              </template>
+            </i18n-t>
           </span>
-          <span>{{ t('Заявка по недостаче') }}</span>
-          <span>
-            <SoftRouteLink
-              v-if="detail.repairRequest"
-              text="{number}"
-              :params="{ number: detail.repairRequest.number }"
-              :to="{
-                name: 'requests',
-                query: { request: String(detail.repairRequest.id), number: detail.repairRequest.number },
-              }"
-            />
-            <template v-else>—</template>
-          </span>
+          <template v-else>
+            <!-- подпись — по центру строки с кнопкой фильтра -->
+            <span class="self-center">{{ t('Нарушений') }}</span>
+            <!-- «Показать только нарушения» — в списке только позиции, которых не хватает, и сколько не хватает -->
+            <span class="quantity-view__violations">
+              <!-- нарушений нет — «нет» и без кнопки -->
+              <span v-if="detail.violationCount > 0" class="quantity-view__bad-text">{{ detail.violationCount }}</span>
+              <template v-else>{{ t('нет') }}</template>
+              <CbButton v-if="detail.violationCount > 0" v-model="filter" :values="filterChoices" />
+            </span>
+            <span>{{ t('Заявка по недостаче') }}</span>
+            <span>
+              <SoftRouteLink
+                v-if="detail.repairRequest"
+                text="{number}"
+                :params="{ number: detail.repairRequest.number }"
+                :to="{
+                  name: 'requests',
+                  query: { request: String(detail.repairRequest.id), number: detail.repairRequest.number },
+                }"
+              />
+              <template v-else>—</template>
+            </span>
+          </template>
         </SidePanelFields>
 
         <!-- между полями и позициями — действия владельца, например «Внести изменения» -->
@@ -128,6 +140,7 @@ import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import SoftRouteLink from '@/shared/components/form/SoftRouteLink.vue'
 import { dictManager } from '@/shared/dict/DictManager'
 import { formatDateTime } from '@/shared/format'
+import { date } from 'quasar'
 import PhotoStrip from '@/shared/requests/PhotoStrip.vue'
 import { tripRefDatedText } from '@/shared/trips/tripRefText'
 import SidePanelFields from '../frame/SidePanelFields.vue'
@@ -156,6 +169,14 @@ const shortOnly = computed(() => filter.value.includes(SHORT))
 const shortColumn = computed(() => props.shortageAlways || shortOnly.value)
 
 const values = computed(() => new Map(props.detail.values.map((v) => [v.checkListTemplateItem, v])))
+
+/** Акты перемещения вагона описи за день описи — переход из «при передаче»; вагона нет — null. */
+const actsLink = computed(() => {
+  const d = props.detail
+  if (!d.wagon) return null
+  const day = date.formatDate(d.createdDt, 'YYYY-MM-DD')
+  return { name: 'acts', query: { query: d.wagon.number, from: day, to: day } }
+})
 
 /** Сколько не хватает до требуемого; 0 — хватает или требуемое не задано. */
 function shortage(v: CheckListValue): number {
@@ -263,6 +284,11 @@ function photosOf(v: CheckListValue): RequestPhoto[] {
     padding-top: 1rem;
     background: $zs-bg-panel;
   }
+}
+
+// пояснение вместо нарушений и заявки — на обе колонки полей
+.quantity-view__note {
+  grid-column: 1 / -1;
 }
 
 .quantity-view__violations {

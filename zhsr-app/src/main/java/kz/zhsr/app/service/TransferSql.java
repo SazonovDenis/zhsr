@@ -1,7 +1,10 @@
 package kz.zhsr.app.service;
 
 import kz.zhsr.app.dto.common.ListSort;
+import kz.zhsr.app.dto.wagon.TransferFilter;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -153,16 +156,9 @@ final class TransferSql {
     );
 
     /**
-     * Акты, новые первыми. Станция акта - станция расположения «откуда». Условия - по заданным параметрам.
-     *
-     * @param station отбор по параметру stations - станции узла сотрудника: акт со станцией «откуда» в узле
-     * @param states  отбор по параметру states
-     * @param one     отбор по параметру id
-     * @param sort    сортировка: номер, участок (название участка станции акта, без участка - станции), дата сдачи,
-     *                дата приёма; по умолчанию новые сдачи первыми
+     * Акт: поля акта и станция акта - станция расположения «откуда».
      */
-    static String acts(boolean station, boolean states, boolean one, ListSort sort) {
-        return """
+    private static final String ACT_SELECT = """
                 select transfer_act.id, transfer_act.number,
                        transfer_act.from_station, transfer_act.from_depot, transfer_act.from_yard,
                        transfer_act.to_station, transfer_act.to_depot, transfer_act.to_yard, transfer_act.work_type,
@@ -176,12 +172,62 @@ final class TransferSql {
                 left join yard on yard.id = transfer_act.from_yard
                 left join station on station.id = coalesce(transfer_act.from_station, depot.station, yard.station)
                 left join section on section.id = station.section
-                where true
-                """
-                + (station ? " and coalesce(transfer_act.from_station, depot.station, yard.station) = any(:stations)" : "")
-                + (states ? " and transfer_act.act_status_type = any(:states)" : "")
-                + (one ? " and transfer_act.id = :id" : "")
-                + sort.orderBy(ACT_SORT, "transfer_act.transferred_dt desc, transfer_act.number desc") + " limit 500";
+                """;
+
+    /**
+     * Один акт. Параметр: id.
+     */
+    static String one() {
+        return ACT_SELECT + "where transfer_act.id = :id";
+    }
+
+    /**
+     * Акты по фильтру, не больше 500.
+     *
+     * @param filter   состояния; номер вагона - в акте есть вагон, номер которого содержит строку; период - акт сдан
+     *                 или принят в период
+     * @param stations станции узла сотрудника: акт со станцией «откуда» в узле; null - все акты
+     * @param sort     сортировка: номер, участок (название участка станции акта, без участка - станции), дата сдачи,
+     *                 дата приёма; по умолчанию новые сдачи первыми
+     */
+    static SqlQuery list(TransferFilter filter, List<Long> stations, ListSort sort) {
+        SqlWhere where = new SqlWhere();
+        if (stations != null) {
+            where.add("coalesce(transfer_act.from_station, depot.station, yard.station) = any(:stations)", "stations",
+                    stations);
+        }
+        where.any("transfer_act.act_status_type", "states", filter.states());
+        if (filter.query() != null && !filter.query().isBlank()) {
+            where.add("""
+                    exists (select 1 from transfer_act_wagon
+                            join wagon on wagon.id = transfer_act_wagon.wagon
+                            where transfer_act_wagon.transfer_act = transfer_act.id
+                              and strpos(wagon.number, :query) > 0)""", "query", filter.query().trim());
+        }
+        if (filter.from() != null || filter.to() != null) {
+            where.add("(" + inPeriod("transfer_act.transferred_dt", filter) + " or "
+                      + inPeriod("transfer_act.received_dt", filter) + ")");
+            if (filter.from() != null) {
+                where.param("from", filter.from());
+            }
+            if (filter.to() != null) {
+                where.param("toNext", filter.to().plusDays(1));
+            }
+        }
+        return where.query(ACT_SELECT,
+                sort.orderBy(ACT_SORT, "transfer_act.transferred_dt desc, transfer_act.number desc") + " limit 500");
+    }
+
+    /** Время column в периоде фильтра: не раньше первого дня и раньше дня после последнего. */
+    private static String inPeriod(String column, TransferFilter filter) {
+        List<String> parts = new ArrayList<>();
+        if (filter.from() != null) {
+            parts.add(column + " >= :from");
+        }
+        if (filter.to() != null) {
+            parts.add(column + " < :toNext");
+        }
+        return "(" + String.join(" and ", parts) + ")";
     }
 
     /**

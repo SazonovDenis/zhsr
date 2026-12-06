@@ -19,7 +19,7 @@ diagrams:
   transfer_act:
     title: "Передача вагонов между депо, станцией и парком отстоя"
     description: "Акт приёма-передачи вагонов между станцией, её депо и парками отстоя"
-    tables: [ wagon, transfer_act, transfer_act_wagon, act_status_type, act_cancellation, station, depot: { hide_references: [ "station" ] }, yard: { hide_references: [ "station" ] }, wagon_location: { hide_references: [ "station", "depot", "wagon", "yard" ] }, wagon_responsible: { hide_references: [ "wagon", "created_by_usr" ] } ]
+    tables: [ wagon, transfer_act, transfer_act_wagon, transfer_act_check_list, check_list, act_status_type, act_cancellation, station, depot: { hide_references: [ "station" ] }, yard: { hide_references: [ "station" ] }, wagon_location: { hide_references: [ "station", "depot", "wagon", "yard" ] }, wagon_responsible: { hide_references: [ "wagon", "created_by_usr" ] } ]
     hide_fields: [ "wagon", "act_status_type", "station", "depot", "yard", "wagon_location", "wagon_responsible" ]
     top: [ transfer_act_wagon, act_cancellation, act_status_type ]
 
@@ -971,8 +971,9 @@ tables:
   transfer_act:
     title: "Приём-передача вагонов между депо, станцией и парком отстоя"
     description: |
-      Акт приёма-передачи вагонов: откуда и куда - разные расположения одной станции (сама станция, её депо и парки
-      отстоя); со станции на станцию не передаётся.
+      Акт приёма-передачи вагонов: откуда и куда - разные расположения одного узла (станции одного участка, их депо и
+      парки отстоя) в любом сочетании: станция, депо, парк отстоя, в том числе станция - станция, депо - депо, парк
+      отстоя - парк отстоя. Узел проверяет сервер.
       Передающая сторона: со станции - приёмщик, из депо или парка отстоя - мастер депо.
       Принимающая сторона: на станцию - приёмщик, в депо или парк отстоя - мастер депо.
       Откуда - ровно одно из from_station, from_depot, from_yard; куда - ровно одно из to_station, to_depot, to_yard.
@@ -1051,6 +1052,21 @@ tables:
       closed_wagon_responsible:
         title: "Запись ответственных, закрытая актом"
         description: "Факт wagon_responsible; отмена акта и отказ открывают её снова; пусто - ответственных не было"
+
+  transfer_act_check_list:
+    title: "Нулевая опись вагона, переданного без имущества"
+    description: |
+      Когда вагон, переданный без имущества, меняет расположение по акту, Система обнуляет имущество вагона: составляет
+      по каждому включённому шаблону вагона с пометкой transfer-act:check-list чек-лист с нулевыми количествами, без заявок. Время чек-листа - время
+      смены расположения: у акта, проведённого сразу, - время акта, у двухшагового - время приёма; автор - принявший.
+      Отмена приёмки и отмена акта удаляют эти чек-листы, и последней снова становится прежняя опись. Такой чек-лист не
+      исправляется и не считается описью в аналитике (последняя опись вагона).
+    columns:
+      transfer_act_wagon:
+        title: "Вагон акта"
+      check_list:
+        title: "Нулевая опись"
+        description: "Уникальна: чек-лист связан не больше чем с одним вагоном акта"
 
   repair_request:
     title: "Заявка на ремонт"
@@ -1421,8 +1437,8 @@ tables:
       text_en:
         title: "Название на английском"
       code:
-        title: "Код"
-        description: "Строка для пометки шаблона. Не уникальна: одной пометкой можно отметить несколько шаблонов"
+        title: "Пометки"
+        description: "Пометки (теги) шаблона через запятую, например transfer-act:check-list,trip-check:equipment; пробелы вокруг запятых не учитываются. Пометка не уникальна: одной пометкой можно отметить несколько шаблонов. Система ищет пометку среди пометок, а не сравнивает строку целиком"
         constants_from: kz.zhsr.app.constants.CheckTemplateCode
       check_object:
         title: "Объект проверки"

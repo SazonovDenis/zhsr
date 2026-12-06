@@ -18,6 +18,7 @@ import kz.zhsr.app.dto.request.WagonRequestCount;
 import kz.zhsr.app.dto.train.WagonProblem;
 import kz.zhsr.app.dto.trip.TripCrew;
 import kz.zhsr.app.dto.trip.TripReadiness;
+import kz.zhsr.app.service.TagSql;
 import kz.zhsr.app.service.RouteService;
 import kz.zhsr.app.service.TrainJournalStore;
 import kz.zhsr.app.service.TripLayerSql;
@@ -173,10 +174,16 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
         Map<Long, Map<String, OffsetDateTime>> crewCheckedDt = new HashMap<>();
         for (DbRec r : db.loadSql(crewChecks(), Map.of("trips", ids, "medical", CheckTemplateCode.MEDICAL,
                 "briefing", CheckTemplateCode.BRIEFING))) {
-            crewChecked.computeIfAbsent(r.getLong("trip"), k -> new HashMap<>())
-                    .computeIfAbsent(r.getString("code"), k -> new HashSet<>()).add(r.getLong("usr"));
-            crewCheckedDt.computeIfAbsent(r.getLong("trip"), k -> new HashMap<>())
-                    .merge(r.getString("code"), r.getDateTimeTZ("dt"), (a, b) -> a.isAfter(b) ? a : b);
+            // у шаблона может быть несколько пометок: чек-лист засчитывается по каждой пометке проверки бригады
+            for (String code : CREW_CODES) {
+                if (!CheckTemplateCode.has(r.getString("code"), code)) {
+                    continue;
+                }
+                crewChecked.computeIfAbsent(r.getLong("trip"), k -> new HashMap<>())
+                        .computeIfAbsent(code, k -> new HashSet<>()).add(r.getLong("usr"));
+                crewCheckedDt.computeIfAbsent(r.getLong("trip"), k -> new HashMap<>())
+                        .merge(code, r.getDateTimeTZ("dt"), (a, b) -> a.isAfter(b) ? a : b);
+            }
         }
 
         // вагоны, у которых описей не было вовсе
@@ -488,7 +495,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                 from check_list_value
                 join check_list on check_list.id = check_list_value.check_list
                 join check_list_template on check_list_template.id = check_list.check_list_template
-                where check_list.wagon = any(:wagons) and check_list_template.code = :code
+                where check_list.wagon = any(:wagons) and """ + TagSql.has("check_list_template.code", "code") + """
                   and check_list_value.value_number is not null and check_list_value.num_min is not null
                   and check_list_value.value_number < check_list_value.num_min
                   and check_list.id = (select last.id from check_list as last
@@ -499,14 +506,19 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                 """;
     }
 
-    /** Сотрудники, у которых есть чек-лист по рейсу с шаблоном с пометкой MEDICAL или BRIEFING, и время последнего. Параметры trips, medical, briefing. */
+    /**
+     * Сотрудники, у которых есть чек-лист по рейсу с шаблоном с пометкой MEDICAL или BRIEFING, пометки шаблона (code,
+     * может быть несколько через запятую) и время последнего такого чек-листа. Параметры trips, medical, briefing.
+     */
     private static String crewChecks() {
         return """
                 select check_list.trip, check_list.usr, check_list_template.code, max(check_list.created_dt) as dt
                 from check_list
                 join check_list_template on check_list_template.id = check_list.check_list_template
                 where check_list.trip = any(:trips) and check_list.usr is not null
-                  and check_list_template.code in (:medical, :briefing)
+                  and (""" + TagSql.has("check_list_template.code", "medical") + " or "
+               + TagSql.has("check_list_template.code", "briefing") + """
+                  )
                 group by check_list.trip, check_list.usr, check_list_template.code
                 """;
     }
@@ -517,7 +529,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                 select distinct check_list.wagon
                 from check_list
                 join check_list_template on check_list_template.id = check_list.check_list_template
-                where check_list.wagon = any(:wagons) and check_list_template.code = :code
+                where check_list.wagon = any(:wagons) and """ + TagSql.has("check_list_template.code", "code") + """
                 """;
     }
 

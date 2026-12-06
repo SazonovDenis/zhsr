@@ -13,6 +13,12 @@ export function checkSubjectText(row: CheckListRow): string {
   return row.trip ? tripRefText(row.trip) : ''
 }
 
+/** Название проверки: шаблон; опись, обнулившая имущество при передаче без имущества, — «… • при передаче». */
+export function checkTitleText(row: CheckListRow): string {
+  const text = textOf(row.checkListTemplate)
+  return row.transferAct === null ? text : `${text} • ${t('при передаче')}`
+}
+
 /** Колонки списка чек-листов и описей (Ф-ЧЕК-04). */
 export const checksColumns = defineColumns<CheckListRow>([
   {
@@ -26,12 +32,12 @@ export const checksColumns = defineColumns<CheckListRow>([
     sortable: true,
     format: (v) => formatDateTime(v as string),
   },
-  // вид проверки — без сортировки
+  // вид проверки — без сортировки; опись, составленная Системой при передаче без имущества, — с пометкой
   {
     field: 'checkListTemplate',
     title: 'Чек-лист',
     width: 'minmax(14rem, 2fr)',
-    format: (_, row) => textOf(row.checkListTemplate),
+    format: (_, row) => checkTitleText(row),
   },
   {
     field: 'wagon',

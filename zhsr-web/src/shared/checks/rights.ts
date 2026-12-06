@@ -1,4 +1,4 @@
-import { CheckObject, CheckTemplateCode } from '@/api/checks'
+import { CheckObject, CheckTemplateCode, hasTag } from '@/api/checks'
 import { RoleType } from '@/shared/constants/systemDicts'
 import { roleReason } from '@/shared/roleReason'
 import { currentUser, hasRole } from '@/shared/user'
@@ -57,7 +57,7 @@ export function equipReason(): string {
  * проверки); пусто — можно.
  */
 export function checkReason(checkObject: number, code: string | null): string {
-  return code === CheckTemplateCode.EQUIPMENT ? equipReason() : objectReason(checkObject)
+  return hasTag(code, CheckTemplateCode.EQUIPMENT) ? equipReason() : objectReason(checkObject)
 }
 
 /** Почему нельзя провести ни одной проверки и составить ни одной описи; пусто — хотя бы одну можно. */
@@ -74,9 +74,14 @@ export const LIST_EDIT_PERIOD = 10 * 60 * 1000
 
 /**
  * Можно ли исправить чек-лист или опись: автор или администратор в течение 10 минут после последнего сохранения
- * (completedDt). now — текущее время, мс (useNow): кнопка «Внести изменения» исчезает сама, когда срок вышел.
+ * (completedDt). now — текущее время, мс (useNow): кнопка «Внести изменения» исчезает сама, когда срок вышел. Опись,
+ * которой передача вагона без имущества обнулила имущество (transferAct), не исправляется.
  */
-export function listEditable(list: { createdByUsr: { id: number }; completedDt: string }, now: number): boolean {
+export function listEditable(
+  list: { createdByUsr: { id: number }; completedDt: string; transferAct: number | null },
+  now: number,
+): boolean {
+  if (list.transferAct !== null) return false
   const user = currentUser.value
   if (!user || (user.id !== list.createdByUsr.id && !hasRole(user, RoleType.ADMIN))) return false
   return now < Date.parse(list.completedDt) + LIST_EDIT_PERIOD

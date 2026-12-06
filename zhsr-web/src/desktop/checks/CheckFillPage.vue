@@ -210,7 +210,7 @@ import { useRoute, useRouter } from 'vue-router'
 import UserOption from '@/shared/components/UserOption.vue'
 import UserName from '@/shared/components/UserName.vue'
 import type { CheckFormItem } from '@/api/checks'
-import { checkPhotoUrl, CheckObject, CheckTemplateCode, CheckValueKind, fetchCheckList } from '@/api/checks'
+import { checkPhotoUrl, CheckObject, CheckTemplateCode, CheckValueKind, fetchCheckList, hasTag } from '@/api/checks'
 import type { RequestPhoto } from '@/api/requests'
 import type { RequestWagon } from '@/api/wagons'
 import { t } from '@/boot/i18n'
@@ -255,7 +255,7 @@ const initialWagon = route.query.wagon
   ? { id: Number(route.query.wagon), number: String(route.query.number), wagonType: Number(route.query.wagonType) }
   : null
 /** шаблон — опись экипировки: заголовок и кнопки называют её описью */
-const isEquip = computed(() => (fill.template.value?.code ?? codeQuery) === CheckTemplateCode.EQUIPMENT)
+const isEquip = computed(() => hasTag(fill.template.value?.code ?? codeQuery, CheckTemplateCode.EQUIPMENT))
 // пункты, у которых раскрыты описание и фото
 const opened = reactive(new Set<number>())
 // id выбранного вагона: очистка в поле вагона снимает вагон проверки

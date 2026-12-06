@@ -1,6 +1,7 @@
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
 
 import type { CheckForm, CheckFormItem, CheckListDetail, CheckTemplate } from '@/api/checks'
+import { hasTag } from '@/api/checks'
 import {
   CheckObject,
   CheckValueKind,
@@ -104,7 +105,7 @@ export function useCheckFill(busy: Busy, code: string | null = null) {
     try {
       const all = await busy.run(fetchCheckTemplates())
       templates.value = all.filter(
-        (x) => checkReason(x.checkObject, x.code) === '' && (code === null || x.code === code),
+        (x) => checkReason(x.checkObject, x.code) === '' && (code === null || hasTag(x.code, code)),
       )
     } catch (e) {
       loadError.value = shownError(e)
@@ -248,7 +249,7 @@ export function useCheckFill(busy: Busy, code: string | null = null) {
         return null
       }
       if (isQuantity(item) && (n === null || Number.isNaN(n) || n < 0)) {
-        sendError.value = formError(t('Укажите количество, не меньше нуля: {item}', { item: item.textRu }))
+        sendError.value = formError(t('Указать количество: {item}', { item: item.textRu }))
         return null
       }
       const empty =

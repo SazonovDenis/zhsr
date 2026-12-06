@@ -90,8 +90,20 @@ export interface TransferDraft {
 }
 
 /** Акты. states — константы ActStatus, пусто — все; sort — поле и направление, null — новые сдачи первыми. */
-export async function fetchTransfers(states: number[], sort: TableSort | null): Promise<Transfer[]> {
-  return (await http.get<Transfer[]>('/transfers', { params: { states, sort: sort?.field, desc: sort?.desc } })).data
+/** Фильтр списка актов: даты — 'YYYY-MM-DD'. */
+export interface TransferFilter {
+  /** состояния; пусто — все */
+  states: number[]
+  /** номер вагона: в акте есть вагон, номер которого содержит строку; пусто — все */
+  query: string
+  /** период: акт сдан или принят в период; null — без границы */
+  from: string | null
+  to: string | null
+}
+
+export async function fetchTransfers(filter: TransferFilter, sort: TableSort | null): Promise<Transfer[]> {
+  const params = { ...filter, sort: sort?.field, desc: sort?.desc }
+  return (await http.get<Transfer[]>('/transfers', { params })).data
 }
 
 /** Вагоны для акта: те, что стоят в расположении «откуда». */

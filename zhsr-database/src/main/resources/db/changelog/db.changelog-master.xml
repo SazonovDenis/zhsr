@@ -70,4 +70,8 @@
 
     <include file="db/changelog/17-trip-crew-period.xml"/>
 
+    <include file="db/changelog/18-transfer-act-check-list.xml"/>
+
+    <include file="db/changelog/19-transfer-act-any-places.xml"/>
+
 </databaseChangeLog>

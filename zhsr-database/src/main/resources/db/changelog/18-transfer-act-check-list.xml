@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- Передача вагона без имущества обнуляет имущество вагона: когда вагон меняет расположение по акту, Система
+         составляет по каждому включённому шаблону описи экипировки (пометка 'trip-check:equipment') чек-лист с нулевыми
+         количествами. transfer_act_check_list связывает вагон акта с этими чек-листами: отмена приёмки и отмена акта
+         удаляют их, и последней снова становится прежняя опись. Чек-лист связан не больше чем с одним вагоном акта. -->
+    <changeSet id="18-transfer-act-check-list-table" author="zhsr">
+        <createTable tableName="transfer_act_check_list">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="transfer_act_wagon" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="check_list" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="18-transfer-act-check-list-fk_transfer_act_check_list_transfer_act_wagon" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_act_check_list" baseColumnNames="transfer_act_wagon"
+                                 constraintName="fk_transfer_act_check_list_transfer_act_wagon"
+                                 referencedTableName="transfer_act_wagon" referencedColumnNames="id"/>
+    </changeSet>
+    <changeSet id="18-transfer-act-check-list-fk_transfer_act_check_list_check_list" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_act_check_list" baseColumnNames="check_list"
+                                 constraintName="fk_transfer_act_check_list_check_list"
+                                 referencedTableName="check_list" referencedColumnNames="id"/>
+    </changeSet>
+    <changeSet id="18-transfer-act-check-list-uq_transfer_act_check_list_check_list" author="zhsr">
+        <addUniqueConstraint tableName="transfer_act_check_list" columnNames="check_list"
+                             constraintName="uq_transfer_act_check_list_check_list"/>
+    </changeSet>
+    <changeSet id="18-transfer-act-check-list-ix_transfer_act_check_list_transfer_act_wagon" author="zhsr">
+        <createIndex tableName="transfer_act_check_list" indexName="ix_transfer_act_check_list_transfer_act_wagon">
+            <column name="transfer_act_wagon"/>
+        </createIndex>
+    </changeSet>
+
+</databaseChangeLog>

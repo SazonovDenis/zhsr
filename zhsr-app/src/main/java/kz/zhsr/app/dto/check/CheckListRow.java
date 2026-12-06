@@ -31,4 +31,6 @@ public class CheckListRow {
     private int violationCount;
     /** число созданных заявок */
     private int requestCount;
+    /** акт приёма-передачи, который обнулил имущество вагона этим чек-листом; null - чек-лист составлен сотрудником */
+    private Long transferAct;
 }

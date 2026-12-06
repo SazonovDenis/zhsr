@@ -4,6 +4,7 @@ import kz.zhsr.app.dto.check.CheckListFilter;
 import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.service.SqlQuery;
 import kz.zhsr.app.service.SqlWhere;
+import kz.zhsr.app.service.TagSql;
 
 import java.util.Map;
 
@@ -28,7 +29,10 @@ final class CheckSql {
                    (select count(*) from check_list_value
                     where check_list_value.check_list = check_list.id
                       and check_list_value.repair_request is not null)
-                   + (case when check_list.repair_request is null then 0 else 1 end) as request_count
+                   + (case when check_list.repair_request is null then 0 else 1 end) as request_count,
+                   (select transfer_act_wagon.transfer_act from transfer_act_check_list
+                    join transfer_act_wagon on transfer_act_wagon.id = transfer_act_check_list.transfer_act_wagon
+                    where transfer_act_check_list.check_list = check_list.id) as transfer_act
             from check_list
             left join wagon on wagon.id = check_list.wagon
             """;
@@ -52,7 +56,7 @@ final class CheckSql {
         }
         if (filter.code() != null && !filter.code().isBlank()) {
             where.add("check_list.check_list_template in (select check_list_template.id from check_list_template"
-                      + " where check_list_template.code = :code)", "code", filter.code().trim());
+                      + " where " + TagSql.has("check_list_template.code", "code") + ")", "code", filter.code().trim());
         }
         if (filter.wagon() != null) {
             where.add("check_list.wagon = :wagon", "wagon", filter.wagon());
@@ -105,7 +109,7 @@ final class CheckSql {
                 select check_list.id
                 from check_list
                 join check_list_template on check_list_template.id = check_list.check_list_template
-                where check_list.wagon = :wagon and check_list_template.code = :code
+                where check_list.wagon = :wagon and """ + TagSql.has("check_list_template.code", "code") + """
                 order by check_list.created_dt desc, check_list.id desc
                 limit 1
                 """;
@@ -125,7 +129,7 @@ final class CheckSql {
                           and check_list_value.value_number < check_list_value.num_min) as shortage_count
                 from check_list
                 join check_list_template on check_list_template.id = check_list.check_list_template
-                where check_list.wagon = any(:wagons) and check_list_template.code = :code
+                where check_list.wagon = any(:wagons) and """ + TagSql.has("check_list_template.code", "code") + """
                   and check_list.id = (select last.id from check_list as last
                                        where last.wagon = check_list.wagon
                                          and last.check_list_template = check_list.check_list_template
@@ -135,6 +139,14 @@ final class CheckSql {
                                        limit 1)
                 order by check_list.wagon, check_list_template.sort_order, check_list_template.text_ru
                 """;
+    }
+
+    /**
+     * Включённые шаблоны с пометкой. Параметр: code. Колонка id.
+     */
+    static String enabledTemplatesWithTag() {
+        return "select check_list_template.id from check_list_template where not check_list_template.disabled and "
+               + TagSql.has("check_list_template.code", "code") + " order by check_list_template.sort_order";
     }
 
     /**

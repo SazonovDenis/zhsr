@@ -1237,7 +1237,7 @@
   "Укажите время акта": "Specify the act time",
   "Укажите время изменения": "Specify the change time",
   "Укажите время не позже текущего": "Specify a time no later than now",
-  "Укажите количество, не меньше нуля: {item}": "Enter a quantity, not less than zero: {item}",
+  "Указать количество: {item}": "Enter a quantity: {item}",
   "Укажите обозначение поезда": "Enter the train designation",
   "Укажите плановое время": "Specify the planned time",
   "Укажите причину": "State the reason",
@@ -1676,5 +1676,7 @@
   "с начала рейса": "from the start of the trip",
   "Отменить назначение": "Cancel assignment",
   "Текущий начальник поезда": "Current train chief",
-  "Текущий ПЭМ": "Current PEM"
+  "Текущий ПЭМ": "Current PEM",
+  "при передаче": "on transfer",
+  "Обнуление остатков {link} без имущества": "Stock reset {link} without property"
 }

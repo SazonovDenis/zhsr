@@ -1,5 +1,5 @@
 import type { RequestDetail } from '@/api/requests'
-import { CheckTemplateCode } from '@/api/checks'
+import { CheckTemplateCode, hasTag } from '@/api/checks'
 import { textOf } from '@/shared/checks/texts'
 
 /** Источник заявки: чек-лист или опись, по которым Система создала заявку. */
@@ -15,6 +15,6 @@ export interface RequestSource {
 export function requestSource(r: RequestDetail | null | undefined): RequestSource | null {
   if (!r) return null
   if (!r.checkList) return null
-  const equip = r.checkListTemplate?.code === CheckTemplateCode.EQUIPMENT
+  const equip = hasTag(r.checkListTemplate?.code, CheckTemplateCode.EQUIPMENT)
   return { id: r.checkList, text: equip ? 'Опись «{name}»' : 'Чек-лист «{name}»', name: textOf(r.checkListTemplate) }
 }

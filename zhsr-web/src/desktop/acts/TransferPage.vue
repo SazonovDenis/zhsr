@@ -221,8 +221,10 @@ import { TRANSFER_CHOICE } from './transferChoice'
  * участка — узел из одной станции); между участками вагоны передаются только рейсом. Акт принимающей стороны и
  * администратора проводится сразу, с указанием, кто сдал и кто принял вагоны; акт передающей стороны ждёт приёма. Запрос
  * страницы может заранее задать акт: from и to — коды расположений (shared/transferPlace.ts), wagons — номера вагонов
- * через запятую (отмечены заранее), only — номера вагонов через запятую, которые таблица показывает одни, без отметки; так открывают акт кнопки панели вагона, «Вернуть на станцию» из прицепки и «Оформить перемещение» из
- * формирования рейса. Проверки — на сервере.
+ * через запятую, которые таблица показывает одни, без отметки, пока «откуда» — из запроса (передача из меню строки
+ * списка вагонов), only — номера вагонов через запятую, которые таблица показывает одни, без отметки, а участок, откуда и
+ * куда не меняются («Вернуть на станцию» из прицепки и «Оформить перемещение» из формирования рейса). Проверки — на
+ * сервере.
  *
  * Вид — по макету: слева поля акта, справа таблица вагонов с колонками списка вагонов и колонкой «Передача» / «Приём» —
  * переключатель «с имуществом / без имущества»; выбор значения отмечает вагон. Внизу — кнопки.
@@ -252,10 +254,11 @@ const toCode = ref<string | null>(str(query.to))
 const time = ref<string | null>(date.formatDate(new Date(), 'YYYY-MM-DDTHH:mm'))
 const giver = ref<number | null>(null)
 const wagons = shallowRef<TransferWagon[]>([])
-// отмеченные вагоны: номер → с имуществом; вагоны из запроса страницы отмечены без имущества
-const chosen = ref<Record<string, boolean>>(
-  Object.fromEntries((query.wagons ? String(query.wagons).split(',') : []).map((n) => [n, false])),
-)
+// отмеченные вагоны: номер → с имуществом; с имуществом или без, пользователь выбирает сам
+const chosen = ref<Record<string, boolean>>({})
+// wagons: показать в таблице только эти вагоны (номера через запятую), не отмечая их, пока «откуда» — из запроса
+const listed = query.wagons ? new Set(String(query.wagons).split(',')) : null
+const listedFrom = fromCode.value
 // only: показать в таблице только эти вагоны (номера через запятую), не отмечая их
 const only = query.only ? new Set(String(query.only).split(',')) : null
 // открыто с only (из формирования рейса): участок, откуда и куда заданы и не меняются
@@ -532,6 +535,7 @@ async function loadWagons() {
   try {
     wagons.value = await fetchTransferWagons(from.value)
     if (only) wagons.value = wagons.value.filter((w) => only.has(w.number))
+    if (listed && fromCode.value === listedFrom) wagons.value = wagons.value.filter((w) => listed.has(w.number))
     // отметки остаются только у вагонов, которые можно передать
     const shown = new Set(wagons.value.filter((w) => !w.pendingAct).map((w) => w.number))
     chosen.value = Object.fromEntries(Object.entries(chosen.value).filter(([n]) => shown.has(n)))

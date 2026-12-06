@@ -269,6 +269,9 @@ public class CheckService {
         if (author != user.id() && !user.hasRole(RoleType.ADMIN)) {
             throw ApiException.forbidden("Исправляет чек-лист только его автор");
         }
+        if (!db.loadList("transfer_act_check_list", Map.of("check_list", id)).isEmpty()) {
+            throw ApiException.forbidden("Опись обнулена передачей вагона без имущества и не исправляется");
+        }
         if (own.getDateTimeTZ("completed_dt").plus(EDIT_PERIOD).isBefore(now)) {
             throw ApiException.forbidden("Исправить чек-лист можно в течение 10 минут после сохранения");
         }
@@ -295,6 +298,61 @@ public class CheckService {
             db.updateRec("check_list", Map.of("id", id, "repair_request", created));
         }
         return detail(id);
+    }
+
+    /**
+     * Обнулить имущество вагона (передача без имущества): по каждому включённому шаблону с пометкой {@link
+     * CheckTemplateCode#TRANSFER_ZERO} и объектом проверки «вагон» - чек-лист вагона с нулевыми количествами числовых пунктов, начатый и завершённый в момент time. Нарушения отмечаются, как в
+     * обычной описи, а заявки не создаются. Права на опись не проверяются: обнуляет Система.
+     *
+     * @param usr  автор чек-листов
+     * @param time время смены расположения вагона
+     * @return созданные чек-листы
+     */
+    public List<Long> zeroEquipment(long wagon, long usr, OffsetDateTime time) throws Exception {
+        DbRec wagonRec = db.loadRec("wagon", wagon, true);
+        List<Long> ids = db.loadSql(CheckSql.enabledTemplatesWithTag(), Map.of("code", CheckTemplateCode.TRANSFER_ZERO))
+                .stream().map(r -> r.getLong("id")).toList();
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        List<CheckTemplateRow> tpls = checkAdminService.withRules(db.loadList("check_list_template",
+                Map.of("id", ids), CheckTemplateRow.class));
+        List<Long> res = new ArrayList<>();
+        for (CheckTemplateRow tpl : tpls) {
+            if (tpl.getCheckObject() != CheckObject.WAGON) {
+                continue;
+            }
+            Map<String, Object> list = new HashMap<>();
+            list.put("check_list_template", tpl.getId());
+            list.put("wagon", wagon);
+            list.put("trip", wagonTrip(wagon));
+            list.put("created_by_usr", usr);
+            list.put("created_dt", time);
+            list.put("completed_dt", time);
+            long checkList = db.insertRec("check_list", list);
+            for (CheckFormItem item : formItems(tpl, wagonRec, 0)) {
+                if (item.getValueKind() == null || item.getValueKind() != CheckValueKind.NUMBER) {
+                    continue;
+                }
+                CheckValueDraft zero = new CheckValueDraft(item.getId(), null, BigDecimal.ZERO, null, null, null);
+                Map<String, Object> rec = valueColumns(item, zero, Map.of());
+                rec.put("check_list", checkList);
+                db.insertRec("check_list_value", rec);
+            }
+            res.add(checkList);
+        }
+        return res;
+    }
+
+    /**
+     * Удалить чек-листы обнуления имущества (zeroEquipment) со значениями: у них нет фото и заявок.
+     */
+    public void deleteZeroEquipment(List<Long> checkLists) throws Exception {
+        for (long checkList : checkLists) {
+            db.deleteRec("check_list_value", Map.of("check_list", checkList));
+            db.deleteRec("check_list", checkList);
+        }
     }
 
     // --- внутреннее
@@ -416,7 +474,7 @@ public class CheckService {
      * нарушения:»; ниже - строки нарушений.
      */
     private static String documentText(CheckTemplateRow tpl, List<String> lines) {
-        boolean equip = CheckTemplateCode.EQUIPMENT.equals(tpl.getCode());
+        boolean equip = CheckTemplateCode.has(tpl.getCode(), CheckTemplateCode.EQUIPMENT);
         return (equip ? "Опись «" : "Чек-лист «") + tpl.getTextRu() + (equip ? "», недостача:\n- " : "», нарушения:\n- ")
                + String.join("\n- ", lines);
     }
@@ -708,7 +766,7 @@ public class CheckService {
             throw ApiException.badRequest("Заполните пункт: " + item.getTextRu());
         }
         if (item.getUnit() != null && (number == null || number.signum() < 0)) {
-            throw ApiException.badRequest("Укажите количество, не меньше нуля: " + item.getTextRu());
+            throw ApiException.badRequest("Указать количество: " + item.getTextRu());
         }
         if (comment != null && !item.isAllowedComment()) {
             throw ApiException.badRequest("К пункту нельзя написать комментарий: " + item.getTextRu());

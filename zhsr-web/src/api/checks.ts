@@ -30,8 +30,13 @@ export const CheckValueKind = {
   DICT_VALUE: 3,
 } as const
 
-/** Пометки шаблонов — check_list_template.code (константы CheckTemplateCode). */
+/**
+ * Пометки (теги) шаблонов — check_list_template.code (константы CheckTemplateCode). У шаблона может быть несколько пометок
+ * через запятую: «transfer-act:check-list,trip-check:equipment»; сравнивать только через hasTag, не через ===.
+ */
 export const CheckTemplateCode = {
+  /** чек-лист, который обнуляет передача вагона без имущества */
+  TRANSFER_ZERO: 'transfer-act:check-list',
   /** опись экипировки вагона */
   EQUIPMENT: 'trip-check:equipment',
   /** медосмотр члена бригады */
@@ -39,6 +44,11 @@ export const CheckTemplateCode = {
   /** инструктаж члена бригады */
   BRIEFING: 'trip-check:briefing',
 } as const
+
+/** Есть ли среди пометок code (через запятую, пробелы не учитываются) пометка tag; code пуст — нет. */
+export function hasTag(code: string | null | undefined, tag: string): boolean {
+  return !!code && code.split(',').some((part) => part.trim() === tag)
+}
 
 /** База расчёта границ числа по вагону — check_list_item_norm.basis (константы EquipBasis). */
 export const EquipBasis = {
@@ -216,6 +226,8 @@ export interface CheckListRow {
   repairRequest: RequestRef | null
   violationCount: number
   requestCount: number
+  /** акт приёма-передачи, который обнулил имущество вагона этим чек-листом; null — чек-лист составлен сотрудником */
+  transferAct: number | null
 }
 
 /** Значение пункта проверки. */

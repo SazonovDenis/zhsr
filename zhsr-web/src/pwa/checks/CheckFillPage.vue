@@ -168,7 +168,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import UserOption from '@/shared/components/UserOption.vue'
 import type { CheckFormItem } from '@/api/checks'
-import { checkPhotoUrl, CheckObject, CheckTemplateCode, CheckValueKind, fetchCheckList } from '@/api/checks'
+import { checkPhotoUrl, CheckObject, CheckTemplateCode, CheckValueKind, fetchCheckList, hasTag } from '@/api/checks'
 import type { RequestPhoto } from '@/api/requests'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
@@ -210,7 +210,7 @@ const router = useRouter()
 const busy = provideBusy()
 const fill = useCheckFill(busy)
 /** шаблон — опись экипировки: заголовки называют её описью */
-const isEquip = computed(() => fill.template.value?.code === CheckTemplateCode.EQUIPMENT)
+const isEquip = computed(() => hasTag(fill.template.value?.code, CheckTemplateCode.EQUIPMENT))
 
 /**
  * Шаблон и вагон, выбранные в мастере начала (CheckStartPage): ?template, а у чек-листа вагона — ?wagon, ?number,

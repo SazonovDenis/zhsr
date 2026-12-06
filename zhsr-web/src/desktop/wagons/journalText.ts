@@ -1,5 +1,5 @@
 import type { WagonJournalRow, WagonPlace } from '@/api/wagons'
-import { CheckTemplateCode } from '@/api/checks'
+import { CheckTemplateCode, hasTag } from '@/api/checks'
 import { JournalBasis } from '@/api/wagons'
 import { t } from '@/boot/i18n'
 import { textOf } from '@/shared/checks/texts'
@@ -34,7 +34,7 @@ export function basisText(row: WagonJournalRow): string {
       return t('Прибытие рейса {trip}', { trip })
     case JournalBasis.CHECK:
       return t(
-        row.checkListTemplate?.code === CheckTemplateCode.EQUIPMENT
+        hasTag(row.checkListTemplate?.code, CheckTemplateCode.EQUIPMENT)
           ? 'Опись «{name}», нарушений: {n}'
           : 'Проверка «{name}», нарушений: {n}',
         {

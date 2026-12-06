@@ -17,7 +17,15 @@
     </template>
 
     <FilterBar>
-      <CbButton v-model="states" label="Состояние" :values="stateChoices" :max-button-count="4" />
+      <TextInput
+        ref="searchField"
+        v-model="filter.query"
+        placeholder="Номер вагона"
+        width="12rem"
+        @keydown.esc="searchEsc($event, filter.query, () => (filter.query = ''))"
+      />
+      <CbButton v-model="filter.states" label="Состояние" :values="stateChoices" :max-button-count="4" />
+      <PeriodPicker v-model:start-date="filter.from" v-model:end-date="filter.to" label="Период:" clearable />
       <template #right>{{ t('{n} актов', rows.length) }}</template>
     </FilterBar>
 
@@ -52,7 +60,9 @@
             <span>{{ t('Передано') }}</span>
             <span>{{ transferredText(selected) }}</span>
             <!-- состояние пишется, когда оно не видно из «Принял»: отказ и отмена -->
-            <template v-if="selected.actStatusType === ActStatus.REJECTED || selected.actStatusType === ActStatus.CANCELLED">
+            <template
+              v-if="selected.actStatusType === ActStatus.REJECTED || selected.actStatusType === ActStatus.CANCELLED"
+            >
               <span>{{ t('Состояние') }}</span>
               <span>{{ statusText(selected.actStatusType) }}</span>
             </template>
@@ -117,11 +127,11 @@
 
 <script setup lang="ts">
 import { Notify } from 'quasar'
-import { computed, ref, shallowRef, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 
 import UserName from '@/shared/components/UserName.vue'
-import type { Transfer } from '@/api/transfers'
+import type { Transfer, TransferFilter } from '@/api/transfers'
 import { fetchTransfers, transferFrom, transferTo, unacceptTransfer } from '@/api/transfers'
 import { t } from '@/boot/i18n'
 import { bus } from '@/shared/bus'
@@ -130,6 +140,10 @@ import CbButton from '@/shared/components/choice/CbButton.vue'
 import { openDialog } from '@/shared/components/dialog/openDialog'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import FilterBar from '@/shared/components/FilterBar.vue'
+import TextInput from '@/shared/components/form/TextInput.vue'
+import PeriodPicker from '@/shared/components/period/PeriodPicker.vue'
+import { useSearchFocus } from '@/shared/composables/searchFocus'
+import { searchEsc } from '@/shared/composables/searchEsc'
 import DataTable from '@/shared/components/table/DataTable.vue'
 import type { RowMenuItem, TableSort } from '@/shared/components/table/types'
 import { defineColumns } from '@/shared/components/table/types'
@@ -152,8 +166,16 @@ import ActCancelDialog from './ActCancelDialog.vue'
 import ActRejectDialog from './ActRejectDialog.vue'
 import { useKeptSelection } from '../frame/keptSelection'
 
-/** Акты приёма-передачи между депо, станцией и парком отстоя (Ф-АКТ-02): список, оформление новых, приём вагонов, отказ и отмена акта (Ф-АКТ-06). По умолчанию — ожидают приёма. */
+/**
+ * Акты приёма-передачи между депо, станцией и парком отстоя (Ф-АКТ-02): список, оформление новых, приём вагонов, отказ
+ * и отмена акта (Ф-АКТ-06). Фильтр: номер вагона, состояние (по умолчанию — ожидают приёма), период (акт сдан или
+ * принят в период; по умолчанию не задан). Переход с номером вагона и периодом (?query=номер&from=дата&to=дата) —
+ * акты вагона за период в любом состоянии.
+ */
 const router = useRouter()
+const route = useRoute()
+const searchField = useTemplateRef<InstanceType<typeof TextInput>>('searchField')
+useSearchFocus(searchField)
 // общее ожидание страницы: спиннер на таблице — на всю цепочку загрузок
 const busy = provideBusy()
 
@@ -222,7 +244,13 @@ const columns = defineColumns<Transfer>([
     // под номером плашка состояния отказанного и отменённого акта
     format: (_, row) => `${row.number}\n${badgeText(row)}`,
   },
-  { field: 'station', title: 'Участок', width: 'minmax(8rem, 1fr)', sortable: true, format: (v) => nodeName(v as number) },
+  {
+    field: 'station',
+    title: 'Участок',
+    width: 'minmax(8rem, 1fr)',
+    sortable: true,
+    format: (v) => nodeName(v as number),
+  },
   {
     field: 'fromStation',
     title: 'Передача',
@@ -239,7 +267,7 @@ const columns = defineColumns<Transfer>([
     cell: CellActLines,
     format: (_, row) => `${giverText(row)}\n${formatDateTime(row.transferredDt)}`,
   },
-    {
+  {
     field: 'actStatusType',
     title: 'Принял',
     width: 'minmax(9rem, 1.2fr)',
@@ -250,7 +278,7 @@ const columns = defineColumns<Transfer>([
   },
 ])
 
-const states = ref<number[]>([ActStatus.PENDING])
+const filter = reactive<TransferFilter>({ states: [ActStatus.PENDING], query: '', from: null, to: null })
 // сортировка таблицы; null — новые сдачи первыми
 const sort = ref<TableSort | null>(null)
 const rows = shallowRef<Transfer[]>([])
@@ -325,7 +353,7 @@ async function load() {
   try {
     await busy.run(async () => {
       const [list] = await Promise.all([
-        fetchTransfers(states.value, sort.value),
+        fetchTransfers(filter, sort.value),
         dictManager.prepareDicts('Station', 'Section', 'Depot', 'Yard', 'LocationKind'),
         loadCurrentUser(),
       ])
@@ -336,7 +364,17 @@ async function load() {
     loadError.value = shownError(e)
   }
 }
-watch([states, sort], load, { deep: true })
+/** Переход с номером вагона и периодом (?query=номер&from=дата&to=дата): акты вагона за период в любом состоянии. */
+function applyRouteQuery() {
+  const { query, from, to } = route.query
+  if (typeof query !== 'string' || typeof from !== 'string' || typeof to !== 'string') return
+  Object.assign(filter, { states: [], query, from, to })
+  void router.replace({ name: 'acts' })
+}
+applyRouteQuery()
+watch(() => route.query.query, applyRouteQuery)
+
+watch([filter, sort], load, { deep: true })
 void load()
 
 function newAct() {

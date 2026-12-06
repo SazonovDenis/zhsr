@@ -65,6 +65,7 @@ import { shownError } from '@/shared/errors'
 import { nextOrder, openSpecDialog, ORDER_FIELDS, TEXT_FIELDS, textValues } from '../shared/spec'
 import { canMoveIn, orderSort, provideSortOrder } from '../shared/sortOrder'
 import { textColumns } from './textColumns'
+import CellTags from './CellTags.vue'
 import { useKeptSelection } from '@/desktop/frame/keptSelection'
 import { useAdminEdit } from '../shared/adminEdit'
 
@@ -85,6 +86,19 @@ const selected = computed(() => rows.value.find((r) => r.id === selectedId.value
 
 const columns: Column<CheckTemplate>[] = [
   ...textColumns<CheckTemplate>().slice(0, 2),
+  // пометки шаблона (check_list_template.code): серыми плашками, каждая без переноса; нет — пусто
+  {
+    field: 'code',
+    title: 'Код',
+    width: 'minmax(10rem, 1fr)',
+    cell: CellTags,
+    format: (v) =>
+      ((v as string | null) ?? '')
+        .split(',')
+        .map((tag) => tag.trim())
+        .filter(Boolean)
+        .join(', '),
+  },
   { field: 'checkObject', title: 'Объект проверки', width: '10rem', format: (v) => checkObjectText(v as number) },
   ...textColumns<CheckTemplate>().slice(2),
 ]
@@ -129,7 +143,7 @@ async function edit(tpl: CheckTemplate | null) {
     okText: tpl ? 'Сохранить' : 'Создать',
     fields: [
       ...TEXT_FIELDS,
-      { name: 'code', label: 'Пометка шаблона', kind: 'text', wide: true },
+      { name: 'code', label: 'Пометки шаблона (через запятую)', kind: 'text', wide: true },
       { name: 'checkObject', label: 'Объект проверки', kind: 'single', required: true, choices: CHECK_OBJECTS },
       {
         name: 'faultType',

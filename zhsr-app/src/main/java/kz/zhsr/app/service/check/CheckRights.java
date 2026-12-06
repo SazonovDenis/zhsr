@@ -44,7 +44,7 @@ public final class CheckRights {
      * @throws ApiException 403 - сотрудник не проводит такую проверку
      */
     public static void checkCheck(CurrentUser user, String code, int checkObject) {
-        if (CheckTemplateCode.EQUIPMENT.equals(code)) {
+        if (CheckTemplateCode.has(code, CheckTemplateCode.EQUIPMENT)) {
             if (!hasAny(user, EQUIP)) {
                 throw ApiException.forbidden("Вы не составляете опись экипировки");
             }

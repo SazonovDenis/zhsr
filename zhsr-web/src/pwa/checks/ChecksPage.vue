@@ -138,7 +138,9 @@ const rows = computed<Row[]>(() =>
     .map((r) => ({
       key: `check-${r.id}`,
       to: { name: 'pwa-check-list', params: { id: String(r.id) } },
-      title: textOf(r.checkListTemplate),
+      // опись, обнулившая имущество при передаче без имущества, — с пометкой
+      title:
+        r.transferAct === null ? textOf(r.checkListTemplate) : `${textOf(r.checkListTemplate)} • ${t('при передаче')}`,
       subject: checkSubject(r),
       isWagon: !!r.wagon,
       usr: r.wagon ? null : r.usr,
