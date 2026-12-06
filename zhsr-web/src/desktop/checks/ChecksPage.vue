@@ -36,17 +36,6 @@
           ✕
         </button>
       </span>
-      <span v-if="filter.trip" class="list-wagon q-py-xs q-pl-sm q-pr-xs">
-        {{ t('Проверки рейса') }}
-        <button
-          type="button"
-          class="list-wagon__clear q-pa-none"
-          :title="t('Снять фильтр')"
-          @click="filter.trip = null"
-        >
-          ✕
-        </button>
-      </span>
       <span v-if="filter.code" class="list-wagon q-py-xs q-pl-sm q-pr-xs">
         {{ t(CODE_FILTER_LABELS[filter.code] ?? 'Только этот вид') }}
         <button
@@ -77,6 +66,21 @@
         :source="templateLoad"
         style="width: 16rem"
       />
+      <TripCbList
+        v-model="tripChoice"
+        placeholder="Рейс"
+        :values="tripChoices"
+        :source="tripLoad"
+        style="width: 20rem"
+      />
+      <CbList
+        v-model="usrChoice"
+        single
+        placeholder="Сотрудник"
+        :values="usrChoices"
+        :source="usrLoad"
+        style="width: 16rem"
+      />
       <PeriodPicker v-model:start-date="filter.from" v-model:end-date="filter.to" label="Период:" clearable />
       <template #right>{{ t('{n} проверок', rows.length) }}</template>
     </FilterBar>
@@ -103,10 +107,13 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { date } from 'quasar'
 import { useRoute, useRouter } from 'vue-router'
 
 import type { CheckListFilter, CheckListRow, CheckTemplate } from '@/api/checks'
-import { fetchCheckLists, fetchCheckTemplates } from '@/api/checks'
+import type { UserRef } from '@/api/requests'
+import { fetchCheckList, fetchCheckLists, fetchCheckTemplates, fetchCheckTrips, fetchCheckUsrs } from '@/api/checks'
+import type { TripRef } from '@/api/wagons'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
 import { CODE_FILTER_LABELS } from '@/shared/checks/labels'
@@ -125,7 +132,9 @@ import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
 import { useLoad } from '@/shared/loadable'
 import { wagonRequestsPeriod } from '@/shared/requests/requestView'
-import { loadCurrentUser } from '@/shared/user'
+import { formatDateTime } from '@/shared/format'
+import TripCbList from '@/shared/trips/TripCbList.vue'
+import { loadCurrentUser, userName } from '@/shared/user'
 import DesktopFrame from '../frame/DesktopFrame.vue'
 import { useSidePanel } from '../frame/useSidePanel'
 import CheckListPanel from './CheckListPanel.vue'
@@ -133,7 +142,8 @@ import { checksColumns } from './checksColumns'
 import { useKeptSelection } from '../frame/keptSelection'
 
 /**
- * Список чек-листов и описей (Ф-ЧЕК-04): поиск по номеру вагона, шаблон, период начала (по умолчанию — месяц).
+ * Список чек-листов и описей (Ф-ЧЕК-04): поиск по номеру вагона, шаблон, проверяемый сотрудник, период начала (по
+ * умолчанию — месяц).
  * Пользователь видит свои проверки; администратор, руководитель, инструктор, мастер депо и приёмщик — все. Справа —
  * карточка проверки. «Новая проверка» — проведение проверки (Ф-ЧЕК-03).
  */
@@ -148,6 +158,7 @@ const filter = reactive<CheckListFilter>({
   template: null,
   wagon: null,
   trip: null,
+  usr: null,
   wagons: [],
   query: '',
   ...wagonRequestsPeriod(),
@@ -178,12 +189,53 @@ const templateChoice = computed({
   set: (v: ChoiceModel) => (filter.template = typeof v === 'number' ? v : null),
 })
 
+// рейсы проверок — варианты фильтра «Рейс»: своя загрузка, список её не ждёт. Выбранный переходом рейс без
+// чек-листов тоже вариант: иначе поле его не покажет — варианты загружаются заново
+const trips = shallowRef<TripRef[]>([])
+const tripLoad = useLoad(async () => {
+  const trip = filter.trip ?? null
+  const list = await fetchCheckTrips(trip)
+  // ответ загрузки, начатой до смены рейса, без нового рейса — не показывается
+  if (trip === (filter.trip ?? null) || list.some((x) => x.id === filter.trip)) trips.value = list
+})
+void tripLoad.run()
+watch(
+  () => filter.trip,
+  (id) => {
+    if (id && !trips.value.some((x) => x.id === id)) void tripLoad.run()
+  },
+)
+const tripChoices = computed<ChoiceItem[]>(() =>
+  trips.value.map((x) => ({ id: x.id, text: `${x.trainNumber} • ${x.name} • ${formatDateTime(x.plannedDt)}` })),
+)
+const tripChoice = computed({
+  get: () => filter.trip ?? null,
+  set: (v: ChoiceModel) => (filter.trip = typeof v === 'number' ? v : null),
+})
+
+// проверяемые сотрудники — варианты фильтра «Сотрудник»: своя загрузка, список её не ждёт
+const usrs = shallowRef<UserRef[]>([])
+const usrLoad = useLoad(async () => {
+  usrs.value = await fetchCheckUsrs()
+})
+void usrLoad.run()
+const usrChoices = computed<ChoiceItem[]>(() => usrs.value.map((u) => ({ id: u.id, text: userName(u) })))
+const usrChoice = computed({
+  get: () => filter.usr ?? null,
+  set: (v: ChoiceModel) => (filter.usr = typeof v === 'number' ? v : null),
+})
+
+// номер последней загрузки: ответ более ранней загрузки (фильтр успел смениться, например переходом) не показывается
+let loadSeq = 0
+
 async function load() {
+  const seq = ++loadSeq
   loadError.value = null
   try {
     const [list] = await busy.run(Promise.all([fetchCheckLists(filter, sort.value), loadCurrentUser()]))
-    rows.value = list
+    if (seq === loadSeq) rows.value = list
   } catch (e) {
+    if (seq !== loadSeq) return
     rows.value = []
     loadError.value = shownError(e)
   }
@@ -215,11 +267,14 @@ function applySearchQuery() {
 }
 applySearchQuery()
 
-/** Переход из панели рейса: проверки вида по рейсу (?trip=id&code=пометка), без периода. */
+/** Переход «Просмотреть» проверок бригады: все проверки рейса (?trip=id; &code=пометка — только этого вида), без периода. */
 function applyTripQuery() {
   const { trip, code } = route.query
   if (typeof trip !== 'string') return
+  wagonFilter.value = null
   Object.assign(filter, {
+    template: null,
+    usr: null,
     trip: Number(trip),
     code: typeof code === 'string' ? code : null,
     query: '',
@@ -230,6 +285,36 @@ function applyTripQuery() {
   void router.replace({ name: 'checks' })
 }
 applyTripQuery()
+
+/**
+ * Переход к проверке члена бригады из панели рейса (?check=id): фильтры — чек-лист, проверяемый сотрудник и день
+ * проверки, остальные сброшены; проверка выделена.
+ */
+async function applyCheckQuery() {
+  const id = Number(route.query.check)
+  if (!id) return
+  void router.replace({ name: 'checks' })
+  try {
+    const c = await busy.run(fetchCheckList(id))
+    const day = date.formatDate(new Date(c.createdDt), 'YYYY-MM-DD')
+    wagonFilter.value = null
+    Object.assign(filter, {
+      template: c.checkListTemplate.id,
+      usr: c.usr?.id ?? null,
+      code: null,
+      trip: null,
+      wagons: [],
+      query: '',
+      from: day,
+      to: day,
+    })
+    selectedId.value = id
+  } catch (e) {
+    loadError.value = shownError(e)
+  }
+}
+void applyCheckQuery()
+watch(() => route.query.check, applyCheckQuery)
 watch(() => route.query.trip, applyTripQuery)
 watch(() => route.query.query, applySearchQuery)
 watch(() => route.query.wagons, applySearchQuery)

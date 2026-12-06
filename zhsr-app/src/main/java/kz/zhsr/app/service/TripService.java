@@ -7,6 +7,7 @@ import kz.kis.kisdbtools.repository.Db;
 import kz.kis.kisdbtools.repository.DbRecMapper;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
+import kz.zhsr.app.constants.CheckTemplateCode;
 import kz.zhsr.app.constants.ConductorCategory;
 import kz.zhsr.app.constants.CrewDuty;
 import kz.zhsr.app.constants.LocationType;
@@ -1202,10 +1203,21 @@ public class TripService {
         params.put("trip", id);
         params.put("senior", ConductorCategory.SENIOR);
         params.put("arrived", trip.getArrivedDt());
+        // проверки сотрудников по рейсу: сотрудник -> пометка -> последний чек-лист (запрос - по времени, позже перекрывает)
+        Map<Long, Map<String, Long>> checkLists = new HashMap<>();
+        for (DbRec r : db.loadSql(TripSql.crewCheckLists(), Map.of("trip", id, "medical", CheckTemplateCode.MEDICAL,
+                "briefing", CheckTemplateCode.BRIEFING))) {
+            for (String code : List.of(CheckTemplateCode.MEDICAL, CheckTemplateCode.BRIEFING)) {
+                if (CheckTemplateCode.has(r.getString("code"), code)) {
+                    checkLists.computeIfAbsent(r.getLong("usr"), k -> new HashMap<>()).put(code, r.getLong("id"));
+                }
+            }
+        }
         Map<String, TripCrew.Member> members = new LinkedHashMap<>();
         for (DbRec r : db.loadSql(TripSql.crew(), params)) {
             TripCrew.Member member = DbRecMapper.toObject(r, TripCrew.Member.class);
             member.setWagons(crewWagons.getOrDefault(r.getLong("usr"), List.of()));
+            member.setCheckLists(checkLists.getOrDefault(r.getLong("usr"), Map.of()));
             members.putIfAbsent(r.getLong("usr") + ":" + r.getLong("crew_duty_type"), member);
         }
 

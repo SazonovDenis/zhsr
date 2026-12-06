@@ -64,6 +64,9 @@ final class CheckSql {
         if (filter.trip() != null) {
             where.add("check_list.trip = :trip", "trip", filter.trip());
         }
+        if (filter.usr() != null) {
+            where.add("check_list.usr = :usr", "usr", filter.usr());
+        }
         if (filter.wagons() != null && !filter.wagons().isEmpty()) {
             where.add("check_list.wagon = any(:wagons)", "wagons", filter.wagons());
         }
@@ -77,6 +80,32 @@ final class CheckSql {
             where.add("check_list.created_dt < :toNext", "toNext", filter.to().plusDays(1));
         }
         return where.query(SELECT, sort.orderBy(SORT, "check_list.created_dt desc, check_list.id desc"));
+    }
+
+    /**
+     * Проверяемые сотрудники: у кого есть чек-листы, по ФИО. Колонка id.
+     */
+    static String usrs() {
+        return """
+                select usr.id
+                from usr
+                where usr.id in (select check_list.usr from check_list where check_list.usr is not null)
+                order by usr.full_name, usr.login
+                """;
+    }
+
+    /**
+     * Рейсы, у которых есть чек-листы, и рейс trip (выбранный в фильтре; 0 - нет), сначала поздние по плановому
+     * отправлению. Параметр trip. Колонка id.
+     */
+    static String trips() {
+        return """
+                select trip.id
+                from trip
+                where trip.id in (select check_list.trip from check_list where check_list.trip is not null)
+                   or trip.id = :trip
+                order by trip.planned_dt desc
+                """;
     }
 
     /**

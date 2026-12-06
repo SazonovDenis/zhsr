@@ -93,6 +93,23 @@ final class TripSql {
     }
 
     /**
+     * Чек-листы проверки сотрудников по рейсу с шаблоном с пометкой MEDICAL или BRIEFING: сотрудник, пометки шаблона
+     * (code, может быть несколько через запятую), по времени начала. Параметры: trip, medical, briefing.
+     */
+    static String crewCheckLists() {
+        return """
+                select check_list.id, check_list.usr, check_list_template.code
+                from check_list
+                join check_list_template on check_list_template.id = check_list.check_list_template
+                where check_list.trip = :trip and check_list.usr is not null
+                  and (""" + TagSql.has("check_list_template.code", "medical") + " or "
+               + TagSql.has("check_list_template.code", "briefing") + """
+                  )
+                order by check_list.created_dt, check_list.id
+                """;
+    }
+
+    /**
      * Проводники узла станции отправления и уже назначенные в рейс. Параметры: trip, staff - сотрудники узла
      * ({@link SectionService#staff}), duty - должность «проводник», role - роль «проводник», senior.
      */

@@ -15,76 +15,81 @@
       />
       <ErrorBox v-if="error" :error="error" :retry="load" class="q-mt-md" />
 
-      <!-- поездная бригада: ЛНП, ПЭМ, проводники; «Изменить» у заголовка — диалог «Поездная бригада» (планировщики до
-           отправления), «Изменить» напротив ФИО ЛНП и ПЭМ — диалог смены этой должности -->
-      <div class="trip-panel__section q-mt-md">
-        <GroupTitle>
-          <span>{{ t('Поездная бригада') }}</span>
-          <SoftLink
-            text="Изменить"
-            :disabled="!!crewReason || !crew"
-            :title="crewReason || undefined"
-            @click="editCrew"
-          />
-        </GroupTitle>
-        <template v-if="crew">
-          <div class="trip-panel__list">
-            <template v-for="m in crewLines" :key="m.key">
-              <span :class="{ 'trip-panel__muted': !m.usr }">
-                <UserName v-if="m.usr" :user="m.usr" /><template v-else>{{ t('не назначен') }}</template>
-              </span>
-              <span>
-                <span class="trip-panel__muted">{{ m.duty }}</span>
-                <template v-if="m.crewDutyType !== null">
-                  {{ ' ' }}<SoftLink
-                    text="Изменить"
-                    :disabled="!!dutyReason"
-                    :title="dutyReason || undefined"
-                    @click="editDuty(m.crewDutyType)"
-                  />
-                </template>
-              </span>
-            </template>
-          </div>
-        </template>
-      </div>
-
-      <!-- проверки бригады: медосмотр и инструктаж, ссылка в список проверок рейса -->
-      <TripCrewChecks
-        v-if="crew && trip"
-        :trip-id="trip.id"
-        :crew-not-checked="crew.crewNotChecked"
-        :crew-checked-dt="crew.crewCheckedDt"
-        class="trip-panel__section q-mt-md"
-      />
-
-      <!-- ответственные за вагоны: на рейс или после рейса; «Изменить» — диалог ответственных -->
-      <div class="trip-panel__section q-mt-md">
-        <GroupTitle>
-          <span>{{ t('Ответственные') }}</span>
-          <SoftLink
-            text="Изменить"
-            :disabled="!!respReason"
-            :title="respReason || undefined"
-            @click="editResponsibles"
-          />
-        </GroupTitle>
-        <!-- переключатель «На рейс» / «После рейса» — строкой ниже подписи -->
-        <div>
-          <CbSegment v-model="layer" single required :values="layers" />
+      <!-- бригада, проверки бригады, ответственные — одной группой: промежуток между ними меньше, чем у панели -->
+      <div class="trip-panel__sections">
+        <!-- поездная бригада: ЛНП, ПЭМ, проводники; «Изменить» у заголовка — диалог «Поездная бригада» (планировщики до
+             отправления), «Изменить» напротив ФИО ЛНП и ПЭМ — диалог смены этой должности -->
+        <div class="trip-panel__section">
+          <GroupTitle>
+            <span>{{ t('Поездная бригада') }}</span>
+            <SoftLink
+              text="Изменить"
+              :disabled="!!crewReason || !crew"
+              :title="crewReason || undefined"
+              @click="editCrew"
+            />
+          </GroupTitle>
+          <template v-if="crew">
+            <div class="trip-panel__list trip-panel__list--crew">
+              <template v-for="m in crewLines" :key="m.key">
+                <span :class="{ 'trip-panel__muted': !m.usr }">
+                  <UserName v-if="m.usr" :user="m.usr" /><template v-else>{{ t('не назначен') }}</template>
+                </span>
+                <!-- должность и «Изменить» (ЛНП и ПЭМ) одним блоком, с переносом -->
+                <span>
+                  <span class="trip-panel__muted">{{ m.duty }}</span>
+                  <template v-if="m.crewDutyType !== null">
+                    {{ ' ' }}<SoftLink
+                      text="Изменить"
+                      :disabled="!!dutyReason"
+                      :title="dutyReason || undefined"
+                      @click="editDuty(m.crewDutyType)"
+                    />
+                  </template>
+                </span>
+              </template>
+            </div>
+          </template>
         </div>
-        <template v-if="resp">
-          <div class="trip-panel__muted">{{ respCaption }}</div>
-          <div class="trip-panel__list">
-            <template v-for="r in respLines" :key="r.key">
-              <span :class="{ 'trip-panel__muted': !r.usr }">
-                <UserName v-if="r.usr" :user="r.usr" /><template v-else>{{ r.empty }}</template>
-              </span>
-              <span>{{ t('вагон {n}', { n: r.number }) }}</span>
-            </template>
+
+        <!-- проверки бригады: медосмотр и инструктаж, ссылка в список проверок рейса -->
+        <TripCrewChecks
+          v-if="crew && trip"
+          :trip-id="trip.id"
+          :crew-not-checked="crew.crewNotChecked"
+          :crew="crew.crew"
+          :trip-status-type="crew.trip.tripStatusType"
+          class="trip-panel__section"
+        />
+
+        <!-- ответственные за вагоны: на рейс или после рейса; «Изменить» — диалог ответственных -->
+        <div class="trip-panel__section">
+          <GroupTitle>
+            <span>{{ t('Ответственные по вагонам') }}</span>
+            <SoftLink
+              text="Изменить"
+              :disabled="!!respReason"
+              :title="respReason || undefined"
+              @click="editResponsibles"
+            />
+          </GroupTitle>
+          <!-- переключатель «На рейс» / «После рейса» — строкой ниже подписи, в той же строке — «с …» -->
+          <div class="row items-center q-gutter-x-md">
+            <CbSegment v-model="layer" single required :values="layers" />
+            <span v-if="resp" class="trip-panel__muted">{{ respCaption }}</span>
           </div>
-          <div v-if="respLines.length === 0" class="trip-panel__muted">{{ t('В поезде рейса нет вагонов') }}</div>
-        </template>
+          <template v-if="resp">
+            <div class="trip-panel__list">
+              <template v-for="r in respLines" :key="r.key">
+                <span :class="{ 'trip-panel__muted': !r.usr }">
+                  <UserName v-if="r.usr" :user="r.usr" /><template v-else>{{ r.empty }}</template>
+                </span>
+                <span>{{ t('вагон {n}', { n: r.number }) }}</span>
+              </template>
+            </div>
+            <div v-if="respLines.length === 0" class="trip-panel__muted">{{ t('В поезде рейса нет вагонов') }}</div>
+          </template>
+        </div>
       </div>
     </template>
   </SidePanel>
@@ -123,8 +128,8 @@ import TripResponsiblesDialog from './TripResponsiblesDialog.vue'
 /**
  * Правая панель списка рейсов: заголовок — маршрут, атрибуты рейса (TripFields), карандаш «Редактировать» после заголовка; у поезда —
  * ссылка «Формирование поезда». Ниже — «Поездная бригада» — сотрудники с должностью; «Изменить» —
- * диалог «Поездная бригада» (CrewPickDialog). Затем «Ответственные»: подпись и «Изменить», строкой ниже —
- * переключатель «На рейс» / «После рейса», под ним подпись «Ответственные с …» и строки «ФИО — вагон N», номера
+ * диалог «Поездная бригада» (CrewPickDialog). Затем «Ответственные по вагонам»: подпись и «Изменить», строкой ниже —
+ * переключатель «На рейс» / «После рейса» и в той же строке подпись «с …», под ними строки «ФИО — вагон N», номера
  * вагонов — колонкой; «Изменить» — диалог ответственных (TripResponsiblesDialog). Готовность к отправлению — колонкой таблицы. Событие changed — рейс изменился.
  */
 const props = defineProps<{ trip: TripRow | null }>()
@@ -199,12 +204,12 @@ watch(layer, async () => {
   }
 })
 
-/** Подпись: «Ответственные с …» — с начала самых поздних показанных ответственных; ответственных нет — без даты. */
+/** Подпись после переключателя: «с …» — с начала самых поздних показанных ответственных; ответственных нет — без даты. */
 const respCaption = computed(() => {
   const starts = (resp.value?.wagons ?? []).map((w) => w.dbeg).filter((d): d is string => !!d)
-  if (starts.length === 0) return t(layer.value === 'after' ? 'Плана после рейса нет' : 'Ответственные не назначены')
+  if (starts.length === 0) return t(layer.value === 'after' ? 'Плана после рейса нет' : 'не назначены')
   const last = starts.reduce((a, b) => (new Date(b) > new Date(a) ? b : a))
-  return t('Ответственные с {at}', { at: formatDateTime(last) })
+  return t('с {at}', { at: formatDateTime(last) })
 })
 
 /** Строки ответственных: каждый сотрудник вагона — своей строкой; вагон без ответственных — одной строкой. */
@@ -330,6 +335,12 @@ onMounted(() => void loadCurrentUser())
 </script>
 
 <style scoped lang="scss">
+.trip-panel__sections {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2rem;
+}
+
 .trip-panel__section {
   display: flex;
   flex-direction: column;
@@ -342,6 +353,11 @@ onMounted(() => void loadCurrentUser())
   display: grid;
   grid-template-columns: minmax(0, max-content) max-content;
   gap: 0.2rem 1.2rem;
+
+  // бригада: ФИО — по содержимому, должность со ссылками — на остаток ширины, с переносом
+  &--crew {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
 }
 
 .trip-panel__muted {

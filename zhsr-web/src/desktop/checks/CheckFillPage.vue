@@ -240,7 +240,8 @@ import RequestWagonField from '../requests/RequestWagonField.vue'
  * Проведение проверки по чек-листу (Ф-ЧЕК-03) на десктопе: чек-лист, объект проверки (вагон; рейс и член бригады;
  * рейс), пункты по разделам. Описание нарушения и фото — у нарушенного пункта или по «Описание и фото». «Проверка
  * окончена» отправляет чек-лист: Система создаёт заявки по нарушениям; открывается список проверок с выделенным
- * чек-листом. ?edit=<id> — исправление чек-листа автором в течение 10 минут: шаблон и объект проверки — из чек-листа,
+ * чек-листом. ?trip=<id>&usr=<id> — проверка члена бригады из панели рейса: рейс и сотрудник заданы, «назад» и
+ * окончание проверки возвращают туда, откуда пришли (список рейсов, экран поезда). ?edit=<id> — исправление чек-листа автором в течение 10 минут: шаблон и объект проверки — из чек-листа,
  * значения, описания и фото — сохранённые.
  */
 
@@ -266,9 +267,22 @@ const wagonId = computed({
   },
 })
 
+/** рейс и член бригады из перехода «Провести медосмотр» и «Провести инструктаж» панели рейса (?trip=id&usr=id); нет — null */
+const initialCrew =
+  route.query.trip && route.query.usr ? { trip: Number(route.query.trip), usr: Number(route.query.usr) } : null
+
 /** исправляемый чек-лист (?edit); null — новый чек-лист */
 const editId = route.query.edit ? Number(route.query.edit) : null
-const back = () => void router.push({ name: 'checks', query: editId !== null ? { id: String(editId) } : {} })
+/**
+ * Назад: из проверок бригады (?trip&usr) — на страницу, откуда пришли (список рейсов или экран поезда, выбор там
+ * запомнен); адрес открыт напрямую — список рейсов. Иначе — список проверок.
+ */
+function back() {
+  if (!initialCrew)
+    void router.push({ name: 'checks', query: editId !== null ? { id: String(editId) } : {} })
+  else if (window.history.state?.back) router.back()
+  else void router.push({ name: 'trips' })
+}
 
 const templateChoices = computed<ChoiceItem[]>(() => fill.templates.value.map((x) => ({ id: x.id, text: textOf(x) })))
 const templateChoice = computed({
@@ -339,10 +353,12 @@ function onWagon(w: RequestWagon) {
   fill.wagon.value = { id: w.id, number: w.number, wagonType: w.wagonType }
 }
 
-// чек-лист сохранён — список проверок с выделенным чек-листом
+// чек-лист сохранён — список проверок с выделенным чек-листом; из проверок бригады — назад, откуда пришли
 async function finish() {
   const res = await fill.submit()
-  if (res) await router.push({ name: 'checks', query: { id: String(res.id) } })
+  if (!res) return
+  if (initialCrew) back()
+  else await router.push({ name: 'checks', query: { id: String(res.id) } })
 }
 
 function retry() {
@@ -361,6 +377,7 @@ async function init() {
   await fill.loadTemplates()
   if (editId === null) {
     if (initialWagon) fill.wagon.value = initialWagon
+    if (initialCrew) fill.startFor(initialCrew.trip, initialCrew.usr)
     return
   }
   try {

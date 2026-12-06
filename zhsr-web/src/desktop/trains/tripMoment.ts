@@ -27,10 +27,6 @@ export interface TripMoment {
   problems: WagonProblem[]
   /** бригада рейса */
   crew: CrewMember[]
-  /** проверки бригады по пометке шаблона: ФИО членов бригады без чек-листа по этому рейсу */
-  crewNotChecked: Record<string, string[]>
-  /** время начала последнего чек-листа проверки бригады по пометке шаблона, ISO */
-  crewCheckedDt: Record<string, string>
 }
 
 /** Действие пункта неготовности — мягкая ссылка. */

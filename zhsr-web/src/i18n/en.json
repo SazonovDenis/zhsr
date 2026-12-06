@@ -1678,5 +1678,12 @@
   "Текущий начальник поезда": "Current train chief",
   "Текущий ПЭМ": "Current PEM",
   "при передаче": "on transfer",
-  "Обнуление остатков {link} без имущества": "Stock reset {link} without property"
+  "Обнуление остатков {link} без имущества": "Stock reset {link} without property",
+  "Медосмотр": "Medical check",
+  "Инструктаж": "Briefing",
+  "Провести медосмотр": "Conduct medical check",
+  "Провести инструктаж": "Conduct briefing",
+  "Ответственные по вагонам": "Wagon responsibles",
+  "с {at}": "since {at}",
+  "не назначены": "not assigned"
 }

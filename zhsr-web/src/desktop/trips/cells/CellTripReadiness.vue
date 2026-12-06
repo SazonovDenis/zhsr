@@ -28,7 +28,9 @@ import { WagonProblemType } from '@/shared/constants/WagonProblemType'
 import { formatWagons } from '@/shared/format'
 import { openRequestsText } from '@/shared/requests/openRequests'
 import { wagonProblemText } from '@/shared/trains/wagonProblemText'
+import { crewCheckCodes } from '@/shared/trips/crewCheckCodes'
 import { PROBLEM_ICONS, ReadinessIcon, ReadinessSvg } from '@/shared/trips/readinessIcons'
+import { currentUser } from '@/shared/user'
 
 /**
  * Готовность рейса к отправлению: пункты цветными чипами трёх уровней (ReadinessLevel) — выполнен (зелёный), проблема
@@ -37,6 +39,8 @@ import { PROBLEM_ICONS, ReadinessIcon, ReadinessSvg } from '@/shared/trips/readi
  * Данные пунктов присылает сервер (TripReadiness) у рейсов в статусе «План» и «Выполняется», тексты строит ячейка: у
  * выполняющегося рейса пункта о том, где вагоны, нет, из неготовностей вагонов — только занятость в другом поезде. У
  * рейсов в других статусах ячейка пустая. Справочники Station, Depot, Yard и LocationKind готовит владелец таблицы.
+ * Медику и инструктору (без других ролей) — только пункты бригады: ПЭМ и ЛНП, проводники и своя проверка бригады
+ * (медику — медосмотр, инструктору — инструктаж).
  */
 const props = defineProps<CellProps<TripRow>>()
 
@@ -52,6 +56,9 @@ const CREW_CHECKS = [
   { code: CheckTemplateCode.MEDICAL, notDone: 'Медосмотр не пройден: {n}', done: 'Медосмотр пройден' },
   { code: CheckTemplateCode.BRIEFING, notDone: 'Инструктаж не пройден: {n}', done: 'Инструктаж пройден' },
 ] as const
+
+/** Пункты бригады — их видят медик и инструктор (с проверками бригады своей роли). */
+const CREW_KEYS = ['chief', 'pem', 'lnp', 'norm']
 
 /** Значок плашки слева по ключу пункта: material-иконка (icon) или иконка приложения (svg). */
 const ICONS: Record<string, { icon?: string; svg?: IconName }> = {
@@ -147,7 +154,8 @@ const items = computed<Item[]>(() => {
     // незакрытые заявки едущих вагонов
     add('requests', r.requestOpen ? PROBLEM : OK, openRequestsText(r.requestOpen, r.requestCritical))
   }
-  return res
+  const { codes, restricted } = crewCheckCodes(currentUser.value)
+  return restricted ? res.filter((x) => CREW_KEYS.includes(x.key) || codes.includes(x.key)) : res
 })
 </script>
 

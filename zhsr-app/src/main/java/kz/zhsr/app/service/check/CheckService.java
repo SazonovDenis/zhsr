@@ -26,6 +26,8 @@ import kz.zhsr.app.dto.check.CheckListValueRow;
 import kz.zhsr.app.dto.check.CheckNormRow;
 import kz.zhsr.app.dto.check.CheckTemplateRow;
 import kz.zhsr.app.dto.check.CheckValueDraft;
+import kz.zhsr.app.dto.ref.TripRef;
+import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.service.ApiException;
 import kz.zhsr.app.service.SqlQuery;
@@ -133,6 +135,35 @@ public class CheckService {
         currentUserService.get();
         SqlQuery q = CheckSql.list(filter, sort);
         List<CheckListRow> res = db.loadSql(q.sql(), q.params(), CheckListRow.class);
+        refResolver.resolve(res);
+        return res;
+    }
+
+    /**
+     * Проверяемые сотрудники - варианты фильтра списка проверок: у кого есть чек-листы, по ФИО.
+     */
+    public List<UserRef> usrs() throws Exception {
+        currentUserService.get();
+        List<UserRef> res = new ArrayList<>();
+        for (DbRec r : db.loadSql(CheckSql.usrs(), Map.of())) {
+            res.add(new UserRef(r.getLong("id")));
+        }
+        refResolver.resolve(res);
+        return res;
+    }
+
+    /**
+     * Рейсы проверок - варианты фильтра списка проверок: у которых есть чек-листы, и выбранный в фильтре рейс, даже без
+     * чек-листов; сначала поздние.
+     *
+     * @param trip выбранный рейс; null - нет
+     */
+    public List<TripRef> trips(Long trip) throws Exception {
+        currentUserService.get();
+        List<TripRef> res = new ArrayList<>();
+        for (DbRec r : db.loadSql(CheckSql.trips(), Map.of("trip", trip == null ? 0L : trip))) {
+            res.add(new TripRef(r.getLong("id")));
+        }
         refResolver.resolve(res);
         return res;
     }

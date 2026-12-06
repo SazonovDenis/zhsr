@@ -62,6 +62,8 @@ export function useCheckFill(busy: Busy, code: string | null = null) {
   const wagon = shallowRef<CheckFillWagon | null>(null)
   const trip = ref<number | null>(null)
   const usr = ref<number | null>(null)
+  /** сотрудник, заданный вместе с рейсом переходом (startFor): смена рейса его не сбрасывает; null — нет */
+  let presetUsr: number | null = null
   /** исправляемый чек-лист; null — новый чек-лист */
   const editing = shallowRef<CheckListDetail | null>(null)
   const form = shallowRef<CheckForm | null>(null)
@@ -166,7 +168,10 @@ export function useCheckFill(busy: Busy, code: string | null = null) {
   })
   watch(trip, () => {
     // исправление: сотрудник задан вместе с рейсом — не сбрасывается
-    if (!editing.value || editing.value.trip?.id !== trip.value) usr.value = null
+    if (presetUsr !== null) {
+      usr.value = presetUsr
+      presetUsr = null
+    } else if (!editing.value || editing.value.trip?.id !== trip.value) usr.value = null
     if (checkObject.value === CheckObject.USR) void crewLoad.run()
   })
 
@@ -182,6 +187,18 @@ export function useCheckFill(busy: Busy, code: string | null = null) {
     }
   }
   watch([templateId, () => wagon.value?.id, trip, usr], loadForm)
+
+  /**
+   * Новая проверка члена бригады из перехода: рейс и сотрудник заданы, единственный шаблон (по пометке) выбран сразу.
+   * Вызывать после loadTemplates.
+   */
+  function startFor(tripId: number, usrId: number) {
+    if (templates.value.length === 1) templateId.value = templates.value[0]!.id
+    presetUsr = usrId
+    trip.value = tripId
+    // шаблон не выбран — бригаду рейса не загрузит смена рейса: варианты сотрудника нужны и без шаблона
+    if (checkObject.value !== CheckObject.USR) void crewLoad.run()
+  }
 
   /** Пункт — количество: число с единицей измерения. */
   function isQuantity(item: CheckFormItem): boolean {
@@ -309,6 +326,7 @@ export function useCheckFill(busy: Busy, code: string | null = null) {
     usr,
     editing,
     startEdit,
+    startFor,
     trips,
     tripLoad,
     crew,

@@ -110,14 +110,6 @@
       >
         <!-- условие — внутри слота: с v-if на самом слоте панель успевает отрисовать его уже без вагона -->
         <template #details>
-          <TripCrewChecks
-            v-if="tripMoment"
-            :trip-id="tripMoment.id"
-            :crew-not-checked="tripMoment.crewNotChecked"
-            :crew-checked-dt="tripMoment.crewCheckedDt"
-          />
-          <!-- проверки бригады отделены от вагона чертой -->
-          <q-separator v-if="tripMoment && wagonDetails" class="q-my-md" />
           <TrainWagonDetails v-if="wagonDetails" :details="wagonDetails" @select="onSelect" @pick-trip="pickTrip" />
         </template>
         <template #bottom>
@@ -165,7 +157,6 @@ import TrainNameDialog from './TrainNameDialog.vue'
 import TrainPanel from './TrainPanel.vue'
 import TrainWagonDetails from './TrainWagonDetails.vue'
 import type { MomentWagonDetails, TripMoment } from './tripMoment'
-import TripCrewChecks from './TripCrewChecks.vue'
 import { useTrainActions } from './useTrainActions'
 
 /**
@@ -287,8 +278,6 @@ const tripMoment = computed<TripMoment | null>(() => {
     departureStation: c.trip.departureStation,
     problems: c.problems,
     crew: c.crew,
-    crewNotChecked: c.crewNotChecked,
-    crewCheckedDt: c.crewCheckedDt,
   }
 })
 

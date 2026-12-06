@@ -181,6 +181,8 @@ export interface CrewMember {
    * по номеру; пусто — сотрудник не распределён
    */
   wagons: string[]
+  /** проверки сотрудника по рейсу: пометка шаблона (CheckTemplateCode.MEDICAL, BRIEFING) — id последнего чек-листа */
+  checkLists: Record<string, number>
 }
 
 /** Вагон поезда рейса: до отправления — по ожидаемому составу, после — по факту. */

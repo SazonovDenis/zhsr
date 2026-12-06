@@ -264,6 +264,8 @@ export interface CheckListFilter {
   wagon: number | null
   /** рейс — id рейса; не задан — все рейсы */
   trip?: number | null
+  /** проверяемый сотрудник — id; null — все */
+  usr?: number | null
   /** набор вагонов — id вагонов; пусто — все вагоны */
   wagons?: number[]
   query: string
@@ -275,6 +277,19 @@ export interface CheckListFilter {
 
 export async function fetchCheckTemplates(): Promise<CheckTemplate[]> {
   return (await http.get<CheckTemplate[]>('/check-templates')).data
+}
+
+/**
+ * Рейсы проверок — варианты фильтра списка проверок: у которых есть чек-листы, и выбранный рейс trip, даже без
+ * чек-листов; сначала поздние.
+ */
+export async function fetchCheckTrips(trip: number | null): Promise<TripRef[]> {
+  return (await http.get<TripRef[]>('/check-lists/trips', { params: { trip } })).data
+}
+
+/** Проверяемые сотрудники — варианты фильтра списка проверок: у кого есть чек-листы, по ФИО. */
+export async function fetchCheckUsrs(): Promise<UserRef[]> {
+  return (await http.get<UserRef[]>('/check-lists/usrs')).data
 }
 
 /** Чек-лист для заполнения; wagon — при проверке вагона; exclude — исправляемый чек-лист: «было» — из чек-листа до него. */
