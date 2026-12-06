@@ -394,6 +394,20 @@ async function load() {
   }
 }
 void load()
+// другой поезд в том же экране (ссылка на поезд из панели): всё, что относится к прежнему поезду, сбрасывается
+watch(
+  () => props.id,
+  () => {
+    card.value = null
+    tripCrew.value = null
+    wagonDetails.value = null
+    selected.value = null
+    selectedMark.value = null
+    nowSelected.value = false
+    pastFrom.value = null
+    void load()
+  },
+)
 
 /** Состав изменился: ответ сервера — поезд после изменения; null — перечитать. Выбранной записи может не стать. */
 async function changed(next: TrainCard | null) {

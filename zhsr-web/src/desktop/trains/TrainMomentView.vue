@@ -672,12 +672,12 @@ const busy: ReadinessSource['busy'] = {
         number: w.number,
       },
     }),
-  // рейс другого поезда: его состав на отправление рейса, вагон выделен
+  // другой поезд: с рейсом — его состав на отправление рейса, без — текущий состав; вагон выделен
   openTrip: (train, trip, wagon) =>
     void router.push({
       name: 'train-form',
       params: { id: String(train) },
-      query: { trip: String(trip), wagon: String(wagon) },
+      query: { ...(trip === null ? {} : { trip: String(trip) }), wagon: String(wagon) },
     }),
 }
 

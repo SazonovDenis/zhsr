@@ -49,8 +49,8 @@ export interface ReadinessSource {
     reason: () => string
     /** открыть прицепку вагонов этого поезда с введённым номером вагона */
     attach: (w: ReadinessWagon) => void
-    /** открыть поезд занявшего рейса с выделенным вагоном */
-    openTrip: (train: number, trip: number, wagon: number) => void
+    /** открыть поезд, в котором занят вагон (с его рейсом, если есть), с выделенным вагоном */
+    openTrip: (train: number, trip: number | null, wagon: number) => void
   }
   equip: {
     /** последние описи вагона по шаблонам; пустой список — опись не проводилась; null — ещё не загружены */
@@ -70,8 +70,9 @@ export interface ReadinessSource {
 
 /** Строки занятости в другом поезде: с рейсом — до ссылки на рейс (остальное выводят ссылки), без рейса — целиком. */
 function busyLines(p: WagonProblem): string[] {
-  const { head, tripText } = wagonBusyParts(p)
-  return tripText && p.train ? [t('{head}, рейс', { head })] : wagonProblemLines(p)
+  const { prefix, head, tripText } = wagonBusyParts(p)
+  // с рейсом — до ссылки на рейс; без рейса — до ссылки на поезд
+  return [tripText ? t('{head}, рейс', { head }) : prefix]
 }
 
 /**
@@ -98,16 +99,23 @@ export function wagonReadiness(row: ReadinessWagon & { ghost: boolean }, source:
           ? [{ text: 'Оформить перемещение', disabled: !!reason, title: reason, run: () => transfer.open(row) }]
           : p.wagonProblemType === WagonProblemType.BUSY
             ? [
-                // рейс другого поезда — ссылкой на этот рейс с выделенным вагоном, за ней срок занятости
-                ...(p.trip && p.train
+                // рейс другого поезда: ссылка — только номер рейса, за ней остальное название и срок занятости; рейса
+                // нет — ссылка на поезд с выделенным вагоном: из него вагон можно отцепить
+                ...(p.trip
                   ? [
                       {
-                        text: wagonBusyParts(p).tripText!,
-                        suffix: wagonBusyParts(p).tail,
+                        text: p.trip.trainNumber,
+                        suffix: `${wagonBusyParts(p).tripText!.slice(p.trip.trainNumber.length)} ${wagonBusyParts(p).tail}`,
                         run: () => busy.openTrip(p.train!.id, p.trip!.id, row.wagon),
                       },
                     ]
-                  : []),
+                  : [
+                      {
+                        text: p.train!.name,
+                        suffix: wagonBusyParts(p).tail,
+                        run: () => busy.openTrip(p.train!.id, null, row.wagon),
+                      },
+                    ]),
                 { text: 'Прицепить', disabled: !!busy.reason(), title: busy.reason(), run: () => busy.attach(row) },
               ]
             : [],

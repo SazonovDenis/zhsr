@@ -121,19 +121,18 @@ function wagonCauseText(p: WagonProblem): string {
  * Занятость вагона в другом поезде тремя частями: «На период рейса вагон будет занят в поезде Сборный-2», рейс этого
  * поезда (null — рейса нет) и «с 08.12 15:21 до 14.12 07:13». Рейс — отдельно, чтобы показать его ссылкой.
  */
-export function wagonBusyParts(p: WagonProblem): { head: string; tripText: string | null; tail: string } {
-  const train = p.train!.name
-  const head = t(
-    p.fact ? 'На период рейса вагон занят в поезде {train}' : 'На период рейса вагон будет занят в поезде {train}',
-    {
-      train,
-    },
-  )
+export function wagonBusyParts(p: WagonProblem): {
+  prefix: string
+  head: string
+  tripText: string | null
+  tail: string
+} {
+  const prefix = t(p.fact ? 'На период рейса вагон занят в поезде' : 'На период рейса вагон будет занят в поезде')
   const from = formatDateTime(p.dbeg)
   const tail = p.dend
     ? t('с {from} до {to}', { from, to: formatDateTime(p.dend) })
     : t('с {from}, отцепка не запланирована', { from })
-  return { head, tripText: p.trip ? tripRefDatedText(p.trip) : null, tail }
+  return { prefix, head: `${prefix} ${p.train!.name}`, tripText: p.trip ? tripRefDatedText(p.trip) : null, tail }
 }
 
 /** Подробности неготовности без номера вагона — для ячейки в строке вагона. Справочники — как у wagonProblemText. */

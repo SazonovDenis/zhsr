@@ -357,9 +357,20 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
         ref.setNormNotOk((List<String>) rec.get("norm_not_ok"));
     }
 
+    /** Конец потребности вагона: прибытие рейса или плановая отцепка вагона после from, если она раньше. */
+    private static OffsetDateTime untilDetach(List<DbRec> detaches, long wagon, OffsetDateTime from,
+                                              OffsetDateTime arrival) {
+        return detaches.stream()
+                .filter(d -> d.getLong("wagon") == wagon)
+                .map(d -> d.getDateTimeTZ("dt"))
+                .filter(dt -> dt.isAfter(from) && dt.isBefore(arrival))
+                .min(Comparator.naturalOrder())
+                .orElse(arrival);
+    }
+
     /**
      * Неготовность вагонов рейсов. Вагон нужен от отправления (у выполняющегося рейса - с этого момента) до прибытия по
-     * расписанию: едущий на отправлении - на станции отправления (в пути расположение не проверяется), прицепляемый
+     * расписанию или до плановой отцепки в пути: едущий на отправлении - на станции отправления (в пути расположение не проверяется), прицепляемый
      * планом на остановке - с планового времени прицепки на станции остановки.
      */
     private Map<Long, List<WagonProblem>> problems(List<DbRec> trips, Map<Long, List<DbRec>> stations,
@@ -369,6 +380,11 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
         Map<Long, List<DbRec>> attaches = trains.isEmpty() ? Map.of() : UtDb.collectGroupBy_records(
                 journalStore.wagonChanges(Map.of("train", trains, "kind", TrainWagonKind.PLAN,
                         "plan_status", TrainWagonPlanStatus.WAITING, "change_type", TrainWagonChangeType.ATTACH)),
+                "train");
+        // плановые отцепки: отцепка в пути - штатно, дальше вагон рейсу не нужен
+        Map<Long, List<DbRec>> detaches = trains.isEmpty() ? Map.of() : UtDb.collectGroupBy_records(
+                journalStore.wagonChanges(Map.of("train", trains, "kind", TrainWagonKind.PLAN,
+                        "plan_status", TrainWagonPlanStatus.WAITING, "change_type", TrainWagonChangeType.DETACH)),
                 "train");
         OffsetDateTime now = OffsetDateTime.now();
         List<WagonProblems.Need> needs = new ArrayList<>();
@@ -390,7 +406,8 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
             OffsetDateTime to = arrival.isAfter(from) ? arrival : from.plusMinutes(1);
             Long departure = inTrip ? null : first.getLong("station");
             for (DbRec r : riding.getOrDefault(id, List.of())) {
-                needs.add(new WagonProblems.Need(r.getLong("wagon"), train, departure, from, to));
+                needs.add(new WagonProblems.Need(r.getLong("wagon"), train, departure, from,
+                        untilDetach(detaches.getOrDefault(train, List.of()), r.getLong("wagon"), from, to)));
                 needTrips.add(id);
             }
             for (DbRec c : attaches.getOrDefault(train, List.of())) {
@@ -401,7 +418,8 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                 }
                 OffsetDateTime dt = c.getDateTimeTZ("dt");
                 needs.add(new WagonProblems.Need(c.getLong("wagon"), train, c.getLong("station"), dt,
-                        to.isAfter(dt) ? to : dt.plusMinutes(1)));
+                        untilDetach(detaches.getOrDefault(train, List.of()), c.getLong("wagon"), dt,
+                                to.isAfter(dt) ? to : dt.plusMinutes(1))));
                 needTrips.add(id);
             }
         }

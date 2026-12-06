@@ -454,7 +454,9 @@ public class WagonProblems {
                 OffsetDateTime beg = trip.getDateTimeTZ("beg");
                 OffsetDateTime fin = trip.getDateTimeTZ("fin");
                 OffsetDateTime departure = inProgress || beg.isBefore(now) ? now : beg;
-                OffsetDateTime to = fin.isAfter(departure) ? fin : departure.plusMinutes(1);
+                // отцепка в пути (плановая отцепка до прибытия рейса) - штатно: дальше вагон рейсу не нужен
+                OffsetDateTime last = stay.end != null && stay.end.isBefore(fin) ? stay.end : fin;
+                OffsetDateTime to = last.isAfter(departure) ? last : departure.plusMinutes(1);
                 if (!stay.beg.isAfter(departure) && (stay.end == null || stay.end.isAfter(departure))) {
                     Long station = inProgress ? null : trip.getLong("departure_station");
                     res.add(new PlanNeed(new Need(wagon, stay.train, station, departure, to), beg,
