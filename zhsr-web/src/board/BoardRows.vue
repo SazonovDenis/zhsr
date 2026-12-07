@@ -105,6 +105,8 @@ function whenLine(row: BoardRow): string {
   z-index: 1;
   display: grid;
   grid-template-columns: 7.5rem minmax(0, 1fr);
+  // «Время отправления» в две строки: остальные заголовки — по её середине
+  align-items: center;
   gap: 1.4rem;
   border-bottom: 0.1rem solid $zs-border-row;
   background: #fff;
@@ -124,7 +126,7 @@ function whenLine(row: BoardRow): string {
 
 .board-rows__day {
   border-bottom: 0.1rem solid $zs-border-row;
-  color: $primary;
+  color: $zs-text-muted;
   font-size: 0.8rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -164,13 +166,9 @@ function whenLine(row: BoardRow): string {
   text-decoration: line-through;
 }
 
-// время — цветом только по опозданию: с опозданием или нет
+// время — цветом только при опоздании; вовремя — обычным цветом
 .board-row--late .board-row__time b:not(.board-row__plan) {
   color: var(--board-late);
-}
-
-.board-row--ok .board-row__time b:not(.board-row__plan) {
-  color: var(--board-green);
 }
 
 .board-row--cancel .board-row__time b,

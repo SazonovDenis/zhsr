@@ -91,7 +91,7 @@ function whenLine(row: BoardRow): string {
 <style scoped lang="scss">
 .mrows__day {
   padding: 0.8rem 1.1rem 0.3rem;
-  color: var(--board-blue);
+  color: $zs-text-muted;
   font-size: 0.8rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -124,13 +124,9 @@ function whenLine(row: BoardRow): string {
   text-decoration: line-through;
 }
 
-// время — цветом только по опозданию: с опозданием или нет
+// время — цветом только при опоздании; вовремя — обычным цветом
 .mrow--late .mrow__time b:not(.mrow__plan) {
   color: var(--board-amber);
-}
-
-.mrow--ok .mrow__time b:not(.mrow__plan) {
-  color: var(--board-green);
 }
 
 .mrow--cancel .mrow__time b,

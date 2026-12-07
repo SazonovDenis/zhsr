@@ -23,6 +23,9 @@ public final class BoardState {
     /** Поезд прибывает на транзитную станцию: до неё ещё не дошёл. */
     public static final int ARRIVING = 6;
 
+    /** Поезд оборотного рейса уже отправился с этой станции и вернётся на неё. */
+    public static final int RETURNING = 7;
+
     /** За сколько минут до отправления с начальной станции начинается посадка. */
     public static final int BOARDING_MIN = 30;
 

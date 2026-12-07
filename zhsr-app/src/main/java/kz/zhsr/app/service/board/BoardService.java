@@ -411,9 +411,26 @@ public class BoardService {
         return i == run.stops.size() - 1 || run.departed[i] != null ? BoardState.DONE : BoardState.PRESENT;
     }
 
-    /** Поезд ещё не на станции: к транзитной станции он прибывает, на начальной - ожидается. */
+    /**
+     * Поезд ещё не на станции: на начальной он ожидается; к транзитной прибывает, а если уже отправился с неё раньше
+     * по маршруту (оборотный рейс) - вернётся.
+     */
     private static int waiting(TripRun run, int i) {
-        return i > 0 ? BoardState.ARRIVING : BoardState.SCHEDULED;
+        if (i == 0) {
+            return BoardState.SCHEDULED;
+        }
+        return left(run, i) >= 0 ? BoardState.RETURNING : BoardState.ARRIVING;
+    }
+
+    /** Остановка той же станции раньше по маршруту, с которой поезд уже отправился; -1 - такой нет. */
+    private static int left(TripRun run, int i) {
+        long station = run.stops.get(i).getLong("station");
+        for (int j = i - 1; j >= 0; j--) {
+            if (run.stops.get(j).getLong("station") == station && run.departed[j] != null) {
+                return j;
+            }
+        }
+        return -1;
     }
 
     /** Станция, на которой стоит поезд; null - поезд между станциями или его место неизвестно. */

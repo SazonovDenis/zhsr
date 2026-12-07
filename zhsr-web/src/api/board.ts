@@ -7,7 +7,15 @@ import { http } from './http'
 export const BoardKind = { DEPARTURE: 1, ARRIVAL: 2 } as const
 
 /** Состояние поезда в строке табло (BoardState на сервере). */
-export const BoardState = { SCHEDULED: 1, BOARDING: 2, PRESENT: 3, DONE: 4, CANCELLED: 5, ARRIVING: 6 } as const
+export const BoardState = {
+  SCHEDULED: 1,
+  BOARDING: 2,
+  PRESENT: 3,
+  DONE: 4,
+  CANCELLED: 5,
+  ARRIVING: 6,
+  RETURNING: 7,
+} as const
 
 /** Состояние поезда для цвета (BoardTrainStatus на сервере): чёрный, синий, оранжевый, тёмно-зелёный. */
 export const BoardTrainStatus = { WAITING: 1, BOARDING: 2, LATE: 3, ON_TIME: 4 } as const

@@ -71,7 +71,7 @@ export function rowWord(row: { state: number; delayMin: number }): RowWord {
 
 /**
  * Плашка события на станции. boarding — яркая «Посадка», arriving — «Прибывает», wait — «Ожидается»,
- * arrived — «Прибыл», gone — «Отправился».
+ * arrived — «Прибыл», gone — «Отправился». Оборотный рейс, уже ушедший со станции, — «Вернётся» (как arriving).
  */
 export interface RowBadge {
   text: string
@@ -85,6 +85,7 @@ export function rowBadge(row: BoardRow, kind: number): RowBadge | null {
   if (row.state === BoardState.DONE)
     return dep ? { text: t('Отправился'), tone: 'gone' } : { text: t('Прибыл'), tone: 'arrived' }
   if (row.state === BoardState.ARRIVING) return { text: t('Прибывает'), tone: 'arriving' }
+  if (row.state === BoardState.RETURNING) return { text: t('Вернётся'), tone: 'arriving' }
   if (row.state === BoardState.SCHEDULED) return { text: t('Ожидается'), tone: 'wait' }
   return null
 }

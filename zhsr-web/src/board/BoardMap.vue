@@ -22,7 +22,8 @@ import { isLate, stopTrainStatus, trainTone } from './boardText'
 /**
  * Карта табло. Рейс открыт (trip) — линия маршрута, остановки и поезд; иначе — поезда в пути (trains) и станция табло.
  * Станции — кружки с подписью, как на других картах. Поезд — своё оформление: крупный синий кружок с обводкой,
- * подпись «№ 2/1» полужирным на белой плашке; опаздывающий — оранжевый; поезд открытого рейса пульсирует.
+ * подпись «№ 2/1» и название рейса полужирным на белой плашке; опаздывающий — оранжевый; поезд открытого рейса
+ * пульсирует.
  */
 const props = defineProps<{
   trip: BoardTrip | null
@@ -72,6 +73,11 @@ const stations = computed<PointMark[]>(() => {
   return props.station?.point ? [{ id: props.station.id, point: props.station.point, text: props.station.name }] : []
 })
 
+/** Подпись поезда: номер и название рейса. */
+function trainText(trainNumber: string, routeName: string): string {
+  return `${t('№ {n}', { n: trainNumber })} ${routeName}`
+}
+
 /** Поезд открытого рейса: на ходу — по GPS, не отправился — на начальной станции. */
 const own = computed<TrainMark | null>(() => {
   const trip = props.trip
@@ -83,7 +89,7 @@ const own = computed<TrainMark | null>(() => {
   return {
     id: trip.id,
     point,
-    text: t('№ {n}', { n: trip.trainNumber }),
+    text: trainText(trip.trainNumber, trip.routeName),
     status,
     open: true,
     route: [],
@@ -100,7 +106,7 @@ const trains = computed<TrainMark[]>(() => {
     .map((train) => ({
       id: train.trip,
       point: train.point,
-      text: t('№ {n}', { n: train.trainNumber }),
+      text: trainText(train.trainNumber, train.routeName),
       status: train.status,
       open: false,
       route: train.route,
@@ -307,6 +313,52 @@ function allBounds(): LatLngBounds | null {
   return points.length === 0 ? null : latLngBounds(points.map((p) => [p.y, p.x]))
 }
 
+/** Зазор от подписи до края карты, rem. */
+const LABEL_GAP_REM = 0.5
+/** Сколько раз карта уточняет поля под подписи: после каждого вписывания подписи встают по-новому. */
+const LABEL_PASSES = 3
+
+/**
+ * Подписи станций и поездов не выходят за край карты: карта вписывается заново с полями на ширину вылезших подписей.
+ * Подписи рисуются при перемещении карты (moveend → draw), поэтому их размеры известны сразу после вписывания.
+ */
+function fitLabels(m: LeafletMap, full: LatLngBounds) {
+  const el = mapEl.value
+  if (!el) return
+  const gap = LABEL_GAP_REM * parseFloat(getComputedStyle(document.documentElement).fontSize)
+  const pad = { left: 0, top: 0, right: 0, bottom: 0 }
+  for (let pass = 0; pass < LABEL_PASSES; pass++) {
+    const box = el.getBoundingClientRect()
+    const over = { left: 0, top: 0, right: 0, bottom: 0 }
+    for (const lab of el.querySelectorAll('.board-station__lab, .board-train__lab')) {
+      const r = lab.getBoundingClientRect()
+      over.left = Math.max(over.left, box.left + gap - r.left)
+      over.top = Math.max(over.top, box.top + gap - r.top)
+      over.right = Math.max(over.right, r.right - box.right + gap)
+      over.bottom = Math.max(over.bottom, r.bottom - box.bottom + gap)
+    }
+    if (over.left <= 0 && over.top <= 0 && over.right <= 0 && over.bottom <= 0) return
+    pad.left += Math.max(0, over.left)
+    pad.top += Math.max(0, over.top)
+    pad.right += Math.max(0, over.right)
+    pad.bottom += Math.max(0, over.bottom)
+    // поля не съедают карту: на маршрут остаётся не меньше трети по каждой стороне
+    const size = m.getSize()
+    const shrinkX = Math.min(1, (size.x * 2) / 3 / (pad.left + pad.right || 1))
+    const shrinkY = Math.min(1, (size.y * 2) / 3 / (pad.top + pad.bottom || 1))
+    pad.left *= shrinkX
+    pad.right *= shrinkX
+    pad.top *= shrinkY
+    pad.bottom *= shrinkY
+    m.fitBounds(full, {
+      maxZoom: MAX_ZOOM,
+      animate: false,
+      paddingTopLeft: [pad.left, pad.top],
+      paddingBottomRight: [pad.right, pad.bottom],
+    })
+  }
+}
+
 function applyFit() {
   const m = leaflet
   if (!m || !pending) return
@@ -317,6 +369,7 @@ function applyFit() {
   const full = bounds.pad(0.1)
   // не крупнее масштаба города (MAX_ZOOM): короткий маршрут не растягивается до улиц
   m.fitBounds(full, { maxZoom: MAX_ZOOM, animate: false })
+  fitLabels(m, full)
   // остаток маршрута занимает не меньше REST_PART карты: иначе карта приближается к остатку (но не крупнее города)
   const rest = props.trip ? ride.value?.rest : null
   if (!rest || rest.length < 2) return
@@ -545,11 +598,11 @@ watch(
   transform-origin: 50% 50%;
 }
 
-// подпись — плашка с полужирным шрифтом
+// подпись — плашка с полужирным шрифтом слева от поезда: подписи станций стоят справа и не закрываются
 .board-train__lab {
   position: absolute;
   top: -0.8rem;
-  left: 1.2rem;
+  right: 1.2rem;
   padding: 0.1rem 0.5rem;
   border: 0.1rem solid var(--train);
   border-radius: 0.4rem;
