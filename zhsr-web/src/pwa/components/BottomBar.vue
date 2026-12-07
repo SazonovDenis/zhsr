@@ -10,7 +10,7 @@
         no-caps
         :outline="(a.kind ?? 'secondary') === 'secondary'"
         :color="a.kind === 'primary' ? 'primary' : a.kind === 'danger' ? 'danger' : 'ink'"
-        class="zs-pwa-btn zs-pwa-btn--lg"
+        class="zs-pwa-btn"
         :class="{ 'zs-soft-border': (a.kind ?? 'secondary') === 'secondary', 'bottom-bar__btn--stretch': stretched(a) }"
         :disable="a.disabled || a.loading"
         :loading="a.loading"
@@ -25,7 +25,7 @@
         no-caps
         :outline="(a.kind ?? 'secondary') === 'secondary'"
         :color="a.kind === 'primary' ? 'primary' : a.kind === 'danger' ? 'danger' : 'ink'"
-        class="zs-pwa-btn zs-pwa-btn--lg"
+        class="zs-pwa-btn"
         :class="{ 'zs-soft-border': (a.kind ?? 'secondary') === 'secondary', 'bottom-bar__btn--stretch': stretched(a) }"
         :disable="a.disabled || a.loading"
         :loading="a.loading"
@@ -100,7 +100,7 @@ const right = computed(() => props.actions.filter((a) => a.align !== 'left'))
   }
 }
 
-// кнопки — q-btn размера zs-pwa-btn--lg; здесь только растяжка в ряду
+// кнопки — q-btn размера; здесь только растяжка в ряду
 .bottom-bar__btn--stretch {
   flex: 1;
 }

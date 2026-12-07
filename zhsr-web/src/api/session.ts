@@ -108,6 +108,7 @@ export const DEMO_LOGINS = [
   { login: 'pem', name: 'Касымов Д. Е.', password: DEMO_PASSWORD },
   { login: 'master', name: 'Оспанова М. Т.', password: DEMO_PASSWORD },
   { login: 'recv', name: 'Омарова С. К.', password: DEMO_PASSWORD },
+  { login: 'equip', name: 'Бекова А. Н.', password: DEMO_PASSWORD },
   { login: 'instr', name: 'Сейткали Р. А.', password: DEMO_PASSWORD },
   { login: 'medic', name: 'Нурланова А. Б.', password: DEMO_PASSWORD },
   { login: 'admin', name: 'Администратор', password: DEMO_PASSWORD },

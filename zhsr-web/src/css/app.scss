@@ -116,18 +116,17 @@ button {
   background: #fff !important;
 }
 
-// Кнопки телефона (PWA) — q-btn под палец, двух размеров: zs-pwa-btn — высотой поля телефона (кнопки листов выбора
-// и окон), zs-pwa-btn--lg — главное действие внизу экрана и в карточке
+// Кнопки телефона (PWA) — однострочные кнопки действий под палец, одной высоты везде: на страницах, в карточках,
+// листах выбора и окнах. Высота — в переменной --zs-pwa-btn-height (её берут и ссылки, оформленные кнопкой)
+:root {
+  --zs-pwa-btn-height: 2.9rem;
+}
+
 .q-btn.zs-pwa-btn {
-  min-height: var(--zs-control-height);
+  min-height: var(--zs-pwa-btn-height);
   border-radius: 0.4rem;
   font-size: 1rem;
   font-weight: 600;
-}
-
-.q-btn.zs-pwa-btn--lg {
-  min-height: 3.5rem;
-  font-weight: 700;
 }
 
 // Отступ под подписью группы (GroupTitle) на странице телефона: «Все за период» в чек-листах, «Язык интерфейса» в

@@ -14,6 +14,7 @@ import kz.zhsr.app.constants.LocationType;
 import kz.zhsr.app.constants.RoleType;
 import kz.zhsr.app.constants.TrainWagonKind;
 import kz.zhsr.app.constants.TrainWagonPlanStatus;
+import kz.zhsr.app.constants.TripReadyRole;
 import kz.zhsr.app.constants.TripResponsibleLayer;
 import kz.zhsr.app.constants.WagonResponsibleTripPoint;
 import kz.zhsr.app.constants.TripStatus;
@@ -55,7 +56,7 @@ import java.util.Set;
 
 /**
  * Рейс: создание (Ф-РЕЙ-01), правка (Ф-РЕЙ-07), отмена (Ф-РЕЙ-05), вагоны поезда и бригада (Ф-РЕЙ-02, Ф-РЕЙ-06),
- * отправление (Ф-РЕЙ-03) и прибытие (Ф-РЕЙ-04).
+ * отправление (Ф-РЕЙ-03) и прибытие (Ф-РЕЙ-04), готовность рейса по ролям (Ф-РЕЙ-09, {@link TripReadyService}).
  * <p>
  * Права: рейс создают, исправляют и отменяют планировщик вагонов и администратор. В рейсе в статусе «план»
  * начальника поезда и ПЭМ меняют планировщик вагонов и администратор, список проводников - планировщик проводников и
@@ -134,6 +135,15 @@ public class TripService {
                                    List<TripResponsibleService.WagonUsrs> wagons) {
     }
 
+    /**
+     * Отметка готовности рейса ролью.
+     *
+     * @param role  роль (role_type) - одна из TripReadyRole.ORDER
+     * @param ready true - отметить готовность, false - отменить отметку
+     */
+    public record ReadyBody(long role, boolean ready) {
+    }
+
     private final Db db;
     private final CurrentUserService currentUserService;
     private final Visibility visibility;
@@ -147,14 +157,16 @@ public class TripService {
     private final RefResolver refResolver;
     private final SectionService sectionService;
     private final UsrLocationJournal usrLocationJournal;
+    private final TripReadyService tripReadyService;
 
     public TripService(Db db, CurrentUserService currentUserService, Visibility visibility, RouteService routeService,
                        ListService listService, WagonJournal wagonJournal,
                        TripResponsibleService tripResponsibleService,
                        WagonRun wagonRun, TrainService trainService, TrainJournal trainJournal,
                        RefResolver refResolver, SectionService sectionService,
-                       UsrLocationJournal usrLocationJournal) {
+                       UsrLocationJournal usrLocationJournal, TripReadyService tripReadyService) {
         this.db = db;
+        this.tripReadyService = tripReadyService;
         this.currentUserService = currentUserService;
         this.visibility = visibility;
         this.routeService = routeService;
@@ -1177,6 +1189,40 @@ public class TripService {
         if (!r.isLnp() || !r.isPem()) {
             throw ApiException.conflict("Не назначены начальник поезда и ПЭМ");
         }
+        if (!r.getReadyRoles().contains(RoleType.LNP)) {
+            throw ApiException.conflict("ЛНП не отметил готовность рейса");
+        }
+    }
+
+    /**
+     * Отметить готовность рейса ролью или отменить отметку: у рейса в статусе «План». Отмечает сотрудник с этой ролью
+     * (роль ЛНП - начальник поезда этого рейса) и администратор - за любую роль. Порядок ролей отметку не
+     * ограничивает.
+     */
+    @Transactional
+    public TripCrew markReady(long id, ReadyBody body) throws Exception {
+        CurrentUser me = currentUserService.get();
+        DbRec trip = requireTrip(id);
+        if (!TripReadyRole.ORDER.contains(body.role())) {
+            throw ApiException.badRequest("Эта роль не отмечает готовность рейса");
+        }
+        boolean allowed = me.hasRole(RoleType.ADMIN) || (me.hasRole(body.role())
+                && (body.role() != RoleType.LNP || isChief(id, me)));
+        if (!allowed) {
+            throw ApiException.forbidden(body.role() == RoleType.LNP
+                    ? "Готовность за ЛНП отмечает начальник поезда этого рейса"
+                    : "Готовность отмечает сотрудник с этой ролью");
+        }
+        if (trip.getLong("trip_status_type") != TripStatus.PLANNED) {
+            throw ApiException.conflict("Готовность отмечается только у рейса в статусе «План»");
+        }
+        boolean current = tripReadyService.current(id).stream()
+                .anyMatch(r -> r.getRoleType() == body.role() && r.isReady());
+        if (current == body.ready()) {
+            throw ApiException.conflict(body.ready() ? "Готовность уже отмечена" : "Готовность не отмечена");
+        }
+        tripReadyService.save(id, body.role(), me.id(), body.ready());
+        return load(id);
     }
 
     TripCrew load(long id) throws Exception {
@@ -1232,6 +1278,7 @@ public class TripService {
             res.setCrewCheckedDt(readiness.getCrewCheckedDt());
         }
         res.setCrew(new ArrayList<>(members.values()));
+        res.setReady(tripReadyService.current(id));
         res.setWasChief(wasChief(id, currentUserService.get()));
         res.setChanges(changes);
         res.setCancelled(trainService.tripPlans(id, TrainWagonPlanStatus.CANCELLED));

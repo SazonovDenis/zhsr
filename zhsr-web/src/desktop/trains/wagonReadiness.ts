@@ -158,7 +158,7 @@ export function wagonReadiness(row: ReadinessWagon & { ghost: boolean }, source:
     entries.push({
       level: ReadinessLevel.PROBLEM,
       title: openRequestsText(open.open, open.critical),
-      icon: ReadinessIcon.REQUESTS,
+      svg: ReadinessSvg.REQUESTS,
       panelTitle: t('Не закрыто:'),
       linkJoin: t('из них'),
       lines: [],
@@ -167,7 +167,7 @@ export function wagonReadiness(row: ReadinessWagon & { ghost: boolean }, source:
         ...(open.critical ? [{ text: t('{n} критических', open.critical), run: () => requests.open(row, true) }] : []),
       ],
     })
-  } else if (open) ready.push({ text: openRequestsText(0, 0), icon: ReadinessIcon.REQUESTS })
+  } else if (open) ready.push({ text: openRequestsText(0, 0), svg: ReadinessSvg.REQUESTS })
   // описи ещё не загружены — пунктов экипировки нет
   const lists = equip.lists(row.wagon)
   if (lists?.length === 0) {

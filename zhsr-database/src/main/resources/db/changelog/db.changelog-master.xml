@@ -74,4 +74,6 @@
 
     <include file="db/changelog/19-transfer-act-any-places.xml"/>
 
+    <include file="db/changelog/20-trip-ready.xml"/>
+
 </databaseChangeLog>

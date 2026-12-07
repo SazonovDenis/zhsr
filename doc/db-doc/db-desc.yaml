@@ -34,6 +34,12 @@ diagrams:
     hide_fields: [ "crew_duty_type", "usr", route, train ]
     top: [ crew_duty_type, usr ]
 
+  trip_ready:
+    title: "Готовность рейса по ролям"
+    tables: [ trip, trip_ready, usr, role_type, route, train ]
+    hide_fields: [ "role_type", "usr", route, train ]
+    top: [ role_type, usr ]
+
   geo_location:
     title: "Положение поездов, вагонов и сотрудников на местности"
     tables: [ train_geo_location, usr_geo_location, wagon_geo_location, train, usr, wagon ]
@@ -954,6 +960,29 @@ tables:
       dend:
         title: "Окончание дежурства"
         description: "Прибытие рейса; пусто - на дежурстве"
+
+  trip_ready:
+    title: "Готовность рейса"
+    description: |
+      Отметка готовности рейса с точки зрения роли (Ф-РЕЙ-09). Запись действует с dbeg по dend (не включая); dend
+      пуст - текущая запись. Отметка и отмена закрывают текущую запись роли и открывают новую. Нет записи - роль
+      рейс не отметила. Роли и их порядок заданы в приложении (TripReadyRole).
+    columns:
+      trip:
+        title: "Рейс"
+      role_type:
+        title: "Роль"
+        constants_from: zhsr-database/src/main/resources/db/dict/role_type.tsv
+      usr:
+        title: "Кто отметил"
+      ready:
+        title: "Готов"
+        description: "false - отметка отменена"
+      dbeg:
+        title: "Начало периода"
+      dend:
+        title: "Конец периода"
+        description: "Пусто - текущая запись"
 
   act_cancellation:
     title: "Акт отмены"

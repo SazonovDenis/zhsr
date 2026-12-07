@@ -11,9 +11,11 @@ import { dictManager } from '@/shared/dict/DictManager'
 import { notifyError } from '@/shared/errors'
 import { currentUser, hasRole, loadCurrentUser } from '@/shared/user'
 import { markEditable, useNow } from '@/shared/trips/tripTimes'
+import { myReadyRoles, READY_RIGHTS_REASON } from '@/shared/trips/tripReady'
 import TripCancelDialog from './TripCancelDialog.vue'
 import TripMarkDialog from './TripMarkDialog.vue'
 import TripNewDialog from './TripNewDialog.vue'
+import TripReadyDialog from './TripReadyDialog.vue'
 import TripResponsiblesDialog from './TripResponsiblesDialog.vue'
 import { openTripTrain } from './openTripTrain'
 
@@ -22,6 +24,8 @@ export const TRIP_ACTION_LABELS = [
   'Формирование поезда',
   'Ответственные за вагоны',
   'Редактировать',
+  'Отметить готовность рейса',
+  'Отменить готовность рейса',
   'Отметить отправление',
   'Отметить прибытие',
   'Исправить отправление',
@@ -53,7 +57,7 @@ export function createTripReason(): string {
 }
 
 /**
- * Действия с рейсом — общие для панели рейса и меню строки списка рейсов: формирование, правка, отметки отправления
+ * Действия с рейсом — общие для панели рейса и меню строки списка рейсов: формирование, правка, готовность, отметки отправления
  * и прибытия и их исправление, отмена. Видны все; недоступное — с причиной. Вызывается в setup.
  *
  * @param changed рейс изменился — список загружается заново
@@ -73,6 +77,11 @@ export function useTripActions(changed: () => void) {
     const fixDeparture = markEditable(trip.departureMarkedDt, now.value)
     const fixArrival = markEditable(trip.arrivalMarkedDt, now.value)
     const status = (...allowed: number[]) => statusReason(trip, ...allowed)
+    // готовность: роли пользователя, отметившие и не отметившие рейс готовым
+    const myRoles = myReadyRoles(u, trip.myLnp)
+    const readyRoles = trip.readiness?.readyRoles ?? []
+    const toMark = myRoles.filter((r) => !readyRoles.includes(r))
+    const toCancel = myRoles.filter((r) => readyRoles.includes(r))
     return [
       // состав поезда рейса: экран поезда с этим рейсом; без поезда — недоступно
       { label: 'Формирование поезда', reason: trip.train ? '' : t(NO_TRAIN_REASON), run: () => openForm(trip) },
@@ -86,6 +95,24 @@ export function useTripActions(changed: () => void) {
         label: 'Редактировать',
         reason: why(isPlanner, PLANNER_REASON, status(TripStatus.PLANNED)),
         run: () => void edit(trip),
+      },
+      {
+        label: 'Отметить готовность рейса',
+        reason: why(
+          myRoles.length > 0,
+          READY_RIGHTS_REASON,
+          status(TripStatus.PLANNED) || (toMark.length > 0 ? '' : t('Готовность уже отмечена')),
+        ),
+        run: () => void markReady(trip, toMark, true),
+      },
+      {
+        label: 'Отменить готовность рейса',
+        reason: why(
+          myRoles.length > 0,
+          READY_RIGHTS_REASON,
+          status(TripStatus.PLANNED) || (toCancel.length > 0 ? '' : t('Готовность не отмечена')),
+        ),
+        run: () => void markReady(trip, toCancel, false),
       },
       {
         label: 'Отметить отправление',
@@ -132,6 +159,17 @@ export function useTripActions(changed: () => void) {
   async function edit(trip: TripRow) {
     const saved = await openDialog<TripRow>(TripNewDialog, {
       trip: { id: trip.id, route: trip.route, plannedDt: trip.plannedDt, train: trip.train?.id ?? null },
+    })
+    if (saved) changed()
+  }
+
+  // готовность рейса: отметить или отменить за роли пользователя — после подтверждения
+  async function markReady(trip: TripRow, roles: number[], ready: boolean) {
+    const saved = await openDialog<TripCrew>(TripReadyDialog, {
+      tripId: trip.id,
+      tripName: `${trip.trainNumber} • ${trip.name}`,
+      roles,
+      ready,
     })
     if (saved) changed()
   }

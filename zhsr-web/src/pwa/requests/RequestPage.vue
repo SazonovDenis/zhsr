@@ -102,7 +102,7 @@
             no-caps
             :outline="a.kind === 'secondary'"
             :color="a.kind === 'primary' ? 'primary' : a.kind === 'danger' ? 'danger' : 'ink'"
-            class="card__btn zs-pwa-btn zs-pwa-btn--lg"
+            class="card__btn zs-pwa-btn"
             :class="{ 'zs-soft-border': a.kind === 'secondary' }"
             :disable="card.blocked.value"
             :label="a.title"
@@ -148,7 +148,7 @@
         outline
         no-caps
         color="ink"
-        class="card__btn zs-pwa-btn zs-pwa-btn--lg zs-soft-border"
+        class="card__btn zs-pwa-btn zs-soft-border"
         :label="t(card.pendingDef.value?.sheet?.cancelText ?? 'Отмена')"
         @click="card.cancel"
       />
@@ -156,7 +156,7 @@
         unelevated
         no-caps
         :color="card.pendingDef.value?.kind === 'danger' ? 'danger' : 'primary'"
-        class="card__btn card__btn--grow zs-pwa-btn zs-pwa-btn--lg"
+        class="card__btn card__btn--grow zs-pwa-btn"
         :disable="!card.comment.value.trim() || card.blocked.value"
         :label="t(card.pendingDef.value?.sheet?.okText ?? 'Подтвердить')"
         @click="card.confirm"
@@ -175,7 +175,7 @@
         outline
         no-caps
         color="ink"
-        class="card__btn zs-pwa-btn zs-pwa-btn--lg zs-soft-border"
+        class="card__btn zs-pwa-btn zs-soft-border"
         :label="t('Отмена')"
         @click="takeOpen = false"
       />
@@ -183,7 +183,7 @@
         unelevated
         no-caps
         color="primary"
-        class="card__btn card__btn--grow zs-pwa-btn zs-pwa-btn--lg"
+        class="card__btn card__btn--grow zs-pwa-btn"
         :label="t('Взять в работу')"
         @click="confirmTake"
       />
@@ -223,7 +223,7 @@
         outline
         no-caps
         color="ink"
-        class="card__btn zs-pwa-btn zs-pwa-btn--lg zs-soft-border"
+        class="card__btn zs-pwa-btn zs-soft-border"
         :label="t('Отмена')"
         @click="closeNote"
       />
@@ -231,7 +231,7 @@
         unelevated
         no-caps
         color="primary"
-        class="card__btn card__btn--grow zs-pwa-btn zs-pwa-btn--lg"
+        class="card__btn card__btn--grow zs-pwa-btn"
         :disable="(!noteText.trim() && notePhotos.length === 0) || card.noteBlocked.value"
         :label="t('Добавить')"
         @click="saveNote"
@@ -252,7 +252,7 @@
         outline
         no-caps
         color="ink"
-        class="card__btn zs-pwa-btn zs-pwa-btn--lg zs-soft-border"
+        class="card__btn zs-pwa-btn zs-soft-border"
         :label="t('Отмена')"
         @click="closeEditNote"
       />
@@ -260,7 +260,7 @@
         unelevated
         no-caps
         color="primary"
-        class="card__btn card__btn--grow zs-pwa-btn zs-pwa-btn--lg"
+        class="card__btn card__btn--grow zs-pwa-btn"
         :disable="!editNoteText.trim() || card.running.value"
         :label="t('Сохранить')"
         @click="saveEditNote"
@@ -569,7 +569,7 @@ function goBack() {
   gap: 0.5rem;
 }
 
-// кнопки карточки — q-btn с размером zs-pwa-btn--lg; здесь только раскладка в ряду
+// кнопки карточки — q-btn с размером; здесь только раскладка в ряду
 .card__btn {
   flex: 1 1 40%;
 

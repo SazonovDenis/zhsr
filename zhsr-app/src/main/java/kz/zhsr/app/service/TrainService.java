@@ -766,10 +766,11 @@ public class TrainService {
         Place place = place(train, plan.getLong("trip"), plan.getLong("route_station"),
                 plan.getLong("station"));
         boolean reorder = TrainJournalStore.isSeq(plan);
-        if (!canMark(me, place)) {
+        if (!canMark(me, place) && !isChiefBefore(me, plan)) {
             String what = reorder ? "Порядок и нумерацию вагонов" : "Прицепку и отцепку";
             throw ApiException.forbidden(place.trip() == null
-                    ? what + " вне рейса отмечает планировщик вагонов"
+                    ? what + " вне рейса отмечает планировщик вагонов или начальник поезда рейса, отправлению "
+                            + "которого план мешает"
                     : what + " рейса отмечает начальник поезда рейса");
         }
         if (place.trip() != null && !place.inProgress() && place.stopIndex() != 0) {
@@ -929,7 +930,7 @@ public class TrainService {
         long train = plan.getLong("train");
         Place place = place(train, plan.getLong("trip"), plan.getLong("route_station"),
                 plan.getLong("station"));
-        if (!canCancelPlan(me, place)) {
+        if (!canCancelPlan(me, place) && !isChiefBefore(me, plan)) {
             throw ApiException.forbidden("План отменяет планировщик вагонов или начальник поезда рейса");
         }
         try {
@@ -1931,6 +1932,19 @@ public class TrainService {
         return isChief(place.trip().getLong("id"), me) || (place.inProgress() && isMaster(place.trip(), me));
     }
 
+    /**
+     * Начальник поезда рейса, отправлению которого мешает ожидающий план вне рейса (plan - запись журнала): рейс того же
+     * поезда в статусе «план», плановое отправление не раньше времени плана. Такой план он отмечает и отменяет.
+     */
+    private boolean isChiefBefore(CurrentUser me, DbRec plan) throws Exception {
+        if (plan.getLong("trip") != null || plan.getInt("kind") != TrainWagonKind.PLAN
+                || plan.getInt("plan_status") != TrainWagonPlanStatus.WAITING) {
+            return false;
+        }
+        return db.loadSqlRec(TrainSql.chiefBefore(), Map.of("train", plan.getLong("train"), "usr", me.id(),
+                "duty", CrewDuty.LNP, "planned", TripStatus.PLANNED, "dt", plan.getDateTimeTZ("dt"))) != null;
+    }
+
     /** Может ли сотрудник отменить план: кто может отметить его, и планировщик вагонов - и в рейсе. */
     private boolean canCancelPlan(CurrentUser me, Place place) throws Exception {
         return canMark(me, place) || isPlanner(me);
@@ -2008,11 +2022,14 @@ public class TrainService {
             Long trip = rec.getLong("trip");
             Place place = trip == null ? new Place(null, false, null, c.getStation(), -1, 0, null)
                     : placeOf(trip, c.getRouteStation(), tripsById);
-            c.setCanMark(waiting && canMark(me, place));
-            c.setCanCancel(waiting && canCancelPlan(me, place));
+            // план вне рейса, мешающий отправлению рейса, - ещё начальник поезда этого рейса: отметить и отменить
+            boolean chiefBefore = waiting && trip == null && isChiefBefore(me, rec);
+            c.setCanMark(waiting && (canMark(me, place) || chiefBefore));
+            c.setCanCancel(waiting && (canCancelPlan(me, place) || chiefBefore));
             c.setCanUndo(c.getKind() == TrainWagonKind.FACT && canUndo(me, place));
-            // исправить: ожидающий план - кто может его отменить, факт (только основания) - кто может его удалить
-            c.setCanEdit(waiting ? c.isCanCancel() : c.isCanUndo());
+            // исправить: ожидающий план - кто может его отменить (без права начальника поезда на план вне рейса),
+            // факт (только основания) - кто может его удалить
+            c.setCanEdit(waiting ? canCancelPlan(me, place) : c.isCanUndo());
             boolean cancelled = c.getKind() == TrainWagonKind.PLAN && c.getPlanStatus() != null
                     && c.getPlanStatus() == TrainWagonPlanStatus.CANCELLED;
             // вернуть можно только план с плановым временем в будущем

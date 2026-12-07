@@ -11,7 +11,7 @@
           outline
           no-caps
           color="ink"
-          class="calendar-dialog__btn zs-pwa-btn zs-pwa-btn--lg zs-soft-border"
+          class="calendar-dialog__btn zs-pwa-btn zs-soft-border"
           :label="t('Отмена')"
           @click="show = false"
         />
@@ -19,7 +19,7 @@
           unelevated
           no-caps
           color="primary"
-          class="calendar-dialog__btn zs-pwa-btn zs-pwa-btn--lg"
+          class="calendar-dialog__btn zs-pwa-btn"
           :disable="!model || running"
           :label="t(okText)"
           @click="emit('confirm')"
@@ -98,7 +98,7 @@ onBeforeUnmount(() => dialogHistory.forget(historyEntry))
   border-top: 0.0625rem solid $zs-border;
 }
 
-// кнопки — q-btn размера zs-pwa-btn--lg; здесь только раскладка в ряду
+// кнопки — q-btn размера; здесь только раскладка в ряду
 .calendar-dialog__btn {
   flex: 1;
 }

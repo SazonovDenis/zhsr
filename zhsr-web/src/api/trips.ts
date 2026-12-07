@@ -47,6 +47,8 @@ export interface TripReadiness {
   requestOpen: number
   /** из них критических */
   requestCritical: number
+  /** роли (RoleType), отметившие рейс готовым: без отметки ЛНП рейс не отправляется */
+  readyRoles: number[]
 }
 
 /** Строка таблицы рейсов: вариант выбора рейса и поля таблицы. */
@@ -277,6 +279,8 @@ export interface TripCrew {
   /** вагоны поезда на время рейса: до отправления — ожидаемый состав, после — факт; сначала едущие, по позиции */
   wagons: CrewWagon[]
   crew: CrewMember[]
+  /** текущие отметки готовности рейса ролями, по времени */
+  ready: TripReady[]
   /** прицепки и отцепки рейса: факты и ожидающие планы, по времени */
   changes: TrainChange[]
   /** ожидающие планы, которые надо отметить или отменить до отправления: на станции отправления и вне рейса раньше */
@@ -493,6 +497,23 @@ export async function markArrival(
 /** Исправить время отправления (10 минут после отметки). time — ISO с часовым поясом. */
 export async function retimeDeparture(tripId: number, time: string): Promise<TripCrew> {
   return (await http.put<TripCrew>(`/trips/${tripId}/depart`, { time })).data
+}
+
+/** Текущая отметка готовности рейса ролью. */
+export interface TripReady {
+  /** роль (RoleType) — одна из TRIP_READY_ROLES */
+  roleType: number
+  /** кто поставил отметку */
+  usr: UserRef
+  /** true — рейс готов, false — отметка отменена */
+  ready: boolean
+  /** когда поставлена отметка, ISO */
+  dbeg: string
+}
+
+/** Отметить готовность рейса ролью (ready = true) или отменить отметку (ready = false). */
+export async function markTripReady(tripId: number, role: number, ready: boolean): Promise<TripCrew> {
+  return (await http.post<TripCrew>(`/trips/${tripId}/ready`, { role, ready })).data
 }
 
 /** Отменить отправление (10 минут после отметки): рейс снова «план». */

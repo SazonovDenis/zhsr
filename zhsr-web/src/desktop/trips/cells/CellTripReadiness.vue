@@ -62,7 +62,7 @@ const CREW_KEYS = ['chief', 'pem', 'lnp', 'norm']
 
 /** Значок плашки слева по ключу пункта: material-иконка (icon) или иконка приложения (svg). */
 const ICONS: Record<string, { icon?: string; svg?: IconName }> = {
-  train: { icon: ReadinessIcon.TRAIN },
+  train: { svg: ReadinessSvg.TRAIN },
   pending: { icon: ReadinessIcon.PLAN_PENDING },
   done: { svg: ReadinessSvg.WAGONS },
   wagons: { svg: ReadinessSvg.WAGONS },
@@ -72,10 +72,10 @@ const ICONS: Record<string, { icon?: string; svg?: IconName }> = {
   lnp: { svg: ReadinessSvg.CHIEF },
   norm: { svg: ReadinessSvg.CONDUCTORS },
   [CheckTemplateCode.MEDICAL]: { svg: ReadinessSvg.MEDICAL },
-  [CheckTemplateCode.BRIEFING]: { icon: ReadinessIcon.BRIEFING },
+  [CheckTemplateCode.BRIEFING]: { svg: ReadinessSvg.BRIEFING },
   equipNoList: { svg: ReadinessSvg.EQUIP },
   equip: { svg: ReadinessSvg.EQUIP },
-  requests: { icon: ReadinessIcon.REQUESTS },
+  requests: { svg: ReadinessSvg.REQUESTS },
 }
 
 interface Item {

@@ -36,10 +36,12 @@ public class SessionService {
     private final SecurityContextRepository securityContextRepository;
     private final RequestService requestService;
     private final TransferService transferService;
+    private final TripReadyService tripReadyService;
 
     public SessionService(Db db, PasswordEncoder passwordEncoder, CurrentUserService currentUserService,
                           DictService dictService, SecurityContextRepository securityContextRepository,
-                          RequestService requestService, TransferService transferService) {
+                          RequestService requestService, TransferService transferService,
+                          TripReadyService tripReadyService) {
         this.db = db;
         this.passwordEncoder = passwordEncoder;
         this.currentUserService = currentUserService;
@@ -47,6 +49,7 @@ public class SessionService {
         this.securityContextRepository = securityContextRepository;
         this.requestService = requestService;
         this.transferService = transferService;
+        this.tripReadyService = tripReadyService;
     }
 
     /**
@@ -157,12 +160,14 @@ public class SessionService {
 
     /**
      * Сводка для сотрудника - счётчики пунктов меню (id из menu.json): requests - заявки, которые ждут его действия;
-     * requestsUnassigned - не назначенные заявки (только у ЛНП); acts - акты приёма-передачи, которые ждут его приёма.
+     * requestsUnassigned - не назначенные заявки (только у ЛНП); acts - акты приёма-передачи, которые ждут его приёма;
+     * trips - рейсы, которые ждут его отметки готовности ({@link TripReadyService#todoCount}).
      */
     public CurrentState state() throws Exception {
         currentUserService.get();
         return new CurrentState(Map.of("requests", requestService.todoCount(),
-                "requestsUnassigned", requestService.unassignedCount(), "acts", transferService.pendingCount()));
+                "requestsUnassigned", requestService.unassignedCount(), "acts", transferService.pendingCount(),
+                "trips", tripReadyService.todoCount()));
     }
 
     /**

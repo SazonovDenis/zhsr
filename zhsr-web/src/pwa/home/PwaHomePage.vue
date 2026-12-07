@@ -49,6 +49,26 @@
               </div>
               <div class="today__trip-badges"><DictBadge :id="trip.tripStatusType" dict="TripState" /></div>
             </div>
+            <!-- ЛНП рейса в плане: «Отметить готовность рейса» — над отправлением; пока готовность не отмечена,
+                 отправление не отмечается; отмена отметки — ссылкой -->
+            <template v-if="readyShown">
+              <q-btn
+                v-if="!lnpReady"
+                unelevated
+                no-caps
+                color="primary"
+                class="zs-pwa-btn"
+                :disable="markRunning"
+                :label="t('Отметить готовность рейса')"
+                @click="readyAsk = true"
+              />
+              <SoftLink
+                v-else
+                text="Отменить готовность рейса"
+                class="today__switch today__ready-undo"
+                @click="readyAsk = false"
+              />
+            </template>
             <div class="today__tiles">
               <div v-if="trip.crewDutyType === CrewDuty.CONDUCTOR && trip.wagons.length > 0" class="today__tile">
                 <span class="today__tile-key">{{ t('Мой вагон') }}</span>
@@ -115,7 +135,7 @@
                     outline
                     no-caps
                     :color="undoLast(c) ? 'primary' : 'grey-6'"
-                    class="zs-soft-border"
+                    class="zs-pwa-btn zs-soft-border"
                     :disable="markRunning"
                     :label="t('Отменить')"
                     @click="undoing = c"
@@ -126,7 +146,7 @@
                     outline
                     no-caps
                     color="primary"
-                    class="zs-soft-border"
+                    class="zs-pwa-btn zs-soft-border"
                     :disable="markRunning"
                     :label="t('Вернуть план')"
                     @click="restorePlan(c)"
@@ -137,6 +157,7 @@
                       unelevated
                       no-caps
                       color="primary"
+                      class="zs-pwa-btn"
                       :label="t('Подтвердить')"
                       @click="router.push({ name: 'pwa-trip-mark', params: { id: trip.id, change: c.id } })"
                     />
@@ -145,7 +166,7 @@
                       outline
                       no-caps
                       color="primary"
-                      class="zs-soft-border"
+                      class="zs-pwa-btn zs-soft-border"
                       :disable="markRunning"
                       :label="t('Отменить план')"
                       @click="cancelling = c"
@@ -155,10 +176,10 @@
               </div>
             </div>
             <div v-if="canArrive" class="today__coupling q-pt-md">
-              <router-link :to="couplingLink(trip.id, 'detach')" class="today__coupling-link q-py-sm q-px-md">{{
+              <router-link :to="couplingLink(trip.id, 'detach')" class="today__coupling-link q-px-md">{{
                 t('Отцепка')
               }}</router-link>
-              <router-link :to="couplingLink(trip.id, 'attach')" class="today__coupling-link q-py-sm q-px-md">{{
+              <router-link :to="couplingLink(trip.id, 'attach')" class="today__coupling-link q-px-md">{{
                 t('Прицепка')
               }}</router-link>
             </div>
@@ -169,7 +190,7 @@
               outline
               no-caps
               color="error"
-              class="bg-white text-weight-bold q-py-sm q-px-md"
+              class="zs-pwa-btn bg-white q-px-md"
               :disable="markRunning"
               :label="fixDeparture ? t('Отменить отметку об отправлении') : t('Отменить отметку о прибытии')"
               @click="cancelMark(fixDeparture)"
@@ -287,7 +308,7 @@
               >
                 <router-link
                   :to="{ name: 'pwa-trip-responsibles', params: { id: trip.id }, query: { after: '1' } }"
-                  class="today__coupling-link q-py-sm q-px-md"
+                  class="today__coupling-link q-px-md"
                   >{{ t('Ответственные после рейса') }}</router-link
                 >
               </div>
@@ -301,10 +322,10 @@
     <div v-for="tr in depotTrips" :key="tr.id" class="today__trip q-pa-md">
       <div class="today__trip-name">{{ tr.trainNumber }} • {{ tr.name }}</div>
       <div class="today__coupling q-pt-md">
-        <router-link :to="couplingLink(tr.id, 'detach')" class="today__coupling-link q-py-sm q-px-md">{{
+        <router-link :to="couplingLink(tr.id, 'detach')" class="today__coupling-link q-px-md">{{
           t('Отцепка')
         }}</router-link>
-        <router-link :to="couplingLink(tr.id, 'attach')" class="today__coupling-link q-py-sm q-px-md">{{
+        <router-link :to="couplingLink(tr.id, 'attach')" class="today__coupling-link q-px-md">{{
           t('Прицепка')
         }}</router-link>
       </div>
@@ -324,6 +345,42 @@
       @update:show="(v) => !v && (marking = null)"
       @confirm="confirmMark"
     />
+    <!-- отметка готовности рейса за ЛНП и её отмена — с подтверждением -->
+    <BottomSheet
+      :show="readyAsk !== null"
+      :title="readyAsk ? t('Отметить готовность рейса?') : t('Отменить готовность рейса?')"
+      @update:show="(v) => !v && (readyAsk = null)"
+    >
+      <div class="today__sheet-text">
+        <span>{{
+          readyAsk
+            ? t('После отметки готовности можно отметить отправление.')
+            : t('Пока готовность не отмечена, отправление не отмечается.')
+        }}</span>
+      </div>
+      <template #buttons>
+        <q-btn
+          unelevated
+          outline
+          no-caps
+          color="ink"
+          no-wrap
+          class="today__sheet-btn zs-pwa-btn zs-soft-border"
+          :label="t('Отмена')"
+          @click="readyAsk = null"
+        />
+        <q-btn
+          unelevated
+          no-caps
+          color="primary"
+          no-wrap
+          class="today__sheet-btn zs-pwa-btn"
+          :loading="markRunning"
+          :label="readyAsk ? t('Отметить готовность') : t('Отменить готовность')"
+          @click="confirmReady"
+        />
+      </template>
+    </BottomSheet>
     <!-- отмена плана — с подтверждением -->
     <BottomSheet
       :show="cancelling !== null"
@@ -346,7 +403,7 @@
           no-caps
           color="ink"
           no-wrap
-          class="today__sheet-btn zs-pwa-btn zs-pwa-btn--lg zs-soft-border"
+          class="today__sheet-btn zs-pwa-btn zs-soft-border"
           :label="t('Не отменять')"
           @click="cancelling = null"
         />
@@ -355,7 +412,7 @@
           no-caps
           color="primary"
           no-wrap
-          class="today__sheet-btn zs-pwa-btn zs-pwa-btn--lg"
+          class="today__sheet-btn zs-pwa-btn"
           :loading="markRunning"
           :label="t('Отменить план')"
           @click="confirmCancel"
@@ -377,7 +434,7 @@
           no-caps
           color="ink"
           no-wrap
-          class="today__sheet-btn zs-pwa-btn zs-pwa-btn--lg zs-soft-border"
+          class="today__sheet-btn zs-pwa-btn zs-soft-border"
           :label="t('Не возвращать')"
           @click="restoring = null"
         />
@@ -386,7 +443,7 @@
           no-caps
           color="primary"
           no-wrap
-          class="today__sheet-btn zs-pwa-btn zs-pwa-btn--lg"
+          class="today__sheet-btn zs-pwa-btn"
           :loading="markRunning"
           :label="t('Вернуть план')"
           @click="confirmRestore"
@@ -421,7 +478,7 @@
           no-caps
           color="primary"
           no-wrap
-          class="today__sheet-btn zs-pwa-btn zs-pwa-btn--lg"
+          class="today__sheet-btn zs-pwa-btn"
           :label="t('Понятно')"
           @click="undoing = null"
         />
@@ -432,7 +489,7 @@
             no-caps
             color="ink"
             no-wrap
-            class="today__sheet-btn zs-pwa-btn zs-pwa-btn--lg zs-soft-border"
+            class="today__sheet-btn zs-pwa-btn zs-soft-border"
             :label="t('Не отменять')"
             @click="undoing = null"
           />
@@ -441,7 +498,7 @@
             no-caps
             color="primary"
             no-wrap
-            class="today__sheet-btn zs-pwa-btn zs-pwa-btn--lg"
+            class="today__sheet-btn zs-pwa-btn"
             :loading="markRunning"
             :label="t('Отменить')"
             @click="confirmUndo"
@@ -470,6 +527,7 @@ import {
   fetchTrips,
   markArrival,
   markDeparture,
+  markTripReady,
   retimeArrival,
   retimeDeparture,
 } from '@/api/trips'
@@ -505,6 +563,8 @@ import { lnpTripId, lnpTrips, showOtherTrip } from './homeState'
 /**
  * Главный экран мобильной части «Рейс»: текущий рейс пользователя — без заявок (они на вкладке «Заявки»):
  * - у начальника поезда — листы: выполняющийся рейс (нет его — последний выполненный) и все запланированные;
+ * - у начальника поезда в карточке рейса в плане — «Отметить готовность рейса» над отправлением (до отметки отправление
+ *   не отмечается), отмена — ссылкой;
  * - у начальника поезда в карточке рейса — плановые прицепки и отцепки, клики по отправлению и прибытию отмечают их,
  *   ниже — карточка бригады с ответственными и составом;
  * - мастер депо и администратор — рейсы в пути с переходом к отцепке и прицепке.
@@ -589,7 +649,22 @@ const member = (duty: number) => crew.value?.crew.find((x) => x.crewDutyType ===
 const isChief = computed(
   () => (trip.value?.crewDutyType === CrewDuty.LNP || hasRole(user.value, RoleType.ADMIN)) && isOnline.value,
 )
-const canDepart = computed(() => isChief.value && trip.value?.tripStatusType === TripStatus.PLANNED)
+// ЛНП отметил готовность рейса; формирование не загружено (не ЛНП рейса) — неизвестно, проверяет сервер
+const lnpReady = computed(() =>
+  crew.value ? crew.value.ready.some((r) => r.roleType === RoleType.LNP && r.ready) : null,
+)
+// готовность за ЛНП отмечает начальник поезда рейса в плане; нужна связь
+const readyShown = computed(
+  () =>
+    trip.value?.crewDutyType === CrewDuty.LNP &&
+    trip.value.tripStatusType === TripStatus.PLANNED &&
+    !!crew.value &&
+    isOnline.value,
+)
+// отправление — после отметки готовности ЛНП
+const canDepart = computed(
+  () => isChief.value && trip.value?.tripStatusType === TripStatus.PLANNED && lnpReady.value !== false,
+)
 const canArrive = computed(() => isChief.value && trip.value?.tripStatusType === TripStatus.IN_PROGRESS)
 
 // отметку можно исправить или отменить 10 минут после неё; выполненный рейс остаётся текущим, пока нет нового
@@ -642,6 +717,7 @@ function markBlock(depart: boolean): string {
     .map((w) => w.number)
   if (away.length > 0) return t('Вагоны не на станции отправления: {list}', { list: away.join(', ') })
   if (!member(CrewDuty.LNP) || !member(CrewDuty.PEM)) return t('Не назначены начальник поезда и ПЭМ')
+  if (lnpReady.value === false) return t('ЛНП не отметил готовность рейса')
   return ''
 }
 
@@ -675,6 +751,11 @@ function timeBlock(): string {
 
 // ожидающие планы рейса ЛНП: из формирования рейса
 const plannedChanges = computed(() => (crew.value?.changes ?? []).filter(isWaiting))
+/** Ожидающие планы до отправления, которых нет среди планов рейса: вне рейса раньше отправления — строками плана. */
+const pendingChanges = computed(() => {
+  const own = new Set(plannedChanges.value.map(changeKey))
+  return (crew.value?.pending ?? []).filter((c) => !own.has(changeKey(c)))
+})
 
 // отменённые планы рейса — строками с кнопкой «Вернуть план»
 const isCancelled = (c: TrainChange) => c.planStatus === TrainWagonPlanStatus.CANCELLED
@@ -737,12 +818,14 @@ function planButtons(c: TrainChange): boolean {
 const shownDone = computed(() => new Set((crew.value?.done ?? []).map(changeKey)))
 
 /**
- * Строки: ожидающие, подтверждённые и отменённые планы рейса и выполненные прицепки и отцепки рейса — факты без
- * плана или с планом не этого рейса (факт плана рейса показан строкой своего плана) — по времени.
+ * Строки: ожидающие, подтверждённые и отменённые планы рейса, ожидающие планы до отправления (вне рейса) и выполненные
+ * прицепки и отцепки рейса — факты без плана или с планом не этого рейса (факт плана рейса показан строкой своего
+ * плана) — по времени.
  */
 const planRows = computed(() =>
   [
     ...plannedChanges.value,
+    ...pendingChanges.value,
     ...(crew.value?.done ?? []),
     ...(crew.value?.cancelled ?? []),
     ...(crew.value?.changes ?? []).filter(
@@ -894,6 +977,27 @@ function openFix(depart: boolean) {
   markError.value = null
   fixing.value = true
   marking.value = depart
+}
+
+// готовность рейса за ЛНП: true — отметить, false — отменить, null — лист закрыт
+const readyAsk = ref<boolean | null>(null)
+
+/** Подтверждённая отметка или отмена готовности: лист закрывается; ошибка — всплывашкой. */
+async function confirmReady() {
+  const current = trip.value
+  const ready = readyAsk.value
+  if (!current || ready === null) return
+  markRunning.value = true
+  try {
+    await markTripReady(current.id, RoleType.LNP, ready)
+    readyAsk.value = null
+    bus.emit('state-refresh')
+    await load()
+  } catch (e) {
+    notifyError(e)
+  } finally {
+    markRunning.value = false
+  }
 }
 
 // отменить отметку — кнопкой под панелью рейса, без окна; ошибка — всплывашкой
@@ -1080,12 +1184,17 @@ void load()
   border-top: 0.0625rem solid $zs-border;
 }
 
+// ссылка, оформленная кнопкой: высотой и шрифтом — как кнопки телефона (zs-pwa-btn)
 .today__coupling-link {
+  display: flex;
   flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--zs-pwa-btn-height);
   border: 0.0625rem solid $primary;
-  border-radius: 0.3rem;
+  border-radius: 0.4rem;
   color: $primary;
-  font-size: 0.9rem;
+  font-size: 1rem;
   font-weight: 600;
   text-align: center;
   text-decoration: none;
@@ -1151,6 +1260,11 @@ void load()
 
 .today__switch {
   align-self: flex-end;
+}
+
+// «Отменить готовность рейса» — вплотную к плашке состояния над ней: промежуток карточки (0.8rem) снят
+.today__ready-undo {
+  margin-top: -0.8rem;
 }
 
 // над планами — разделитель, как над «Отцепка» / «Прицепка»
@@ -1224,9 +1338,5 @@ void load()
   flex-direction: column;
   align-items: stretch;
   gap: 0.4rem;
-
-  .q-btn {
-    border-radius: 0.3rem;
-  }
 }
 </style>

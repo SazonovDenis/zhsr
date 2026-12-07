@@ -26,13 +26,13 @@
 
       <ErrorBox v-if="error" :error="error" class="login-page__error q-py-sm q-px-md" />
 
-      <!-- синяя стандартная: на телефоне — как кнопки страниц телефона (zs-pwa-btn--lg) -->
+      <!-- синяя стандартная: на телефоне — как кнопки страниц телефона (zs-pwa-btn) -->
       <q-btn
         type="submit"
         unelevated
         no-caps
         color="primary"
-        :class="{ 'zs-pwa-btn zs-pwa-btn--lg': isMobile }"
+        :class="{ 'zs-pwa-btn': isMobile }"
         :label="t('Войти')"
         :loading="running"
       />

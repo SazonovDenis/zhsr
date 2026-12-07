@@ -253,6 +253,21 @@ final class TrainSql {
     /**
      * Рейс с маршрутом: поезд, статус, плановое и фактическое время. Параметр id.
      */
+    /**
+     * Рейс поезда в статусе «план» с плановым отправлением не раньше времени, в котором сотрудник - на должности.
+     * Параметры: train, usr, duty, planned (статус «план»), dt.
+     */
+    static String chiefBefore() {
+        return """
+                select trip.id
+                from trip
+                join trip_crew on trip_crew.trip = trip.id
+                where trip.train = :train and trip.trip_status_type = :planned and trip.planned_dt >= :dt
+                  and trip_crew.usr = :usr and trip_crew.crew_duty_type = :duty and trip_crew.dend is null
+                limit 1
+                """;
+    }
+
     static String trip() {
         return """
                 select trip.id, trip.route, trip.train, trip.trip_status_type, trip.planned_dt, trip.departed_dt,

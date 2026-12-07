@@ -23,6 +23,7 @@ import kz.zhsr.app.service.RouteService;
 import kz.zhsr.app.service.TrainJournalStore;
 import kz.zhsr.app.service.TripLayerSql;
 import kz.zhsr.app.service.TripNorm;
+import kz.zhsr.app.service.TripReadyService;
 import kz.zhsr.app.service.TripService;
 import kz.zhsr.app.service.WagonProblems;
 import kz.zhsr.app.service.request.WagonRequests;
@@ -63,9 +64,12 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
     private final WagonProblems wagonProblems;
     private final TrainJournalStore journalStore;
     private final WagonRequests wagonRequests;
+    private final TripReadyService tripReadyService;
 
     TripReadinessLoader(Db db, RouteService routeService, WagonProblems wagonProblems,
-                        TrainJournalStore journalStore, WagonRequests wagonRequests) {
+                        TrainJournalStore journalStore, WagonRequests wagonRequests,
+                        TripReadyService tripReadyService) {
+        this.tripReadyService = tripReadyService;
         this.journalStore = journalStore;
         this.wagonRequests = wagonRequests;
         this.db = db;
@@ -81,6 +85,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
     @Override
     protected List<DbRec> loadBlock(List<Long> ids) throws Exception {
         List<DbRec> trips = db.loadList("trip", Map.of("id", ids));
+        Map<Long, Set<Long>> readyRoles = tripReadyService.readyRoles(ids);
         List<Long> trains = trips.stream().map(t -> t.getLong("train")).filter(Objects::nonNull).distinct()
                 .toList();
         Map<Long, List<DbRec>> stations = routeService.stations(UtDb.<Long>uniqueValues(trips, "route"));
@@ -338,6 +343,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
             rec.put("equip_no_list", composition.stream().filter(w -> !listed.contains(w.getWagon()))
                     .map(TripCrew.Wagon::getNumber).toList());
             rec.put("norm_not_ok", TripNorm.notOk(composition, new ArrayList<>(members.values())));
+            rec.put("ready_roles", List.copyOf(readyRoles.getOrDefault(id, Set.of())));
             res.add(rec);
         }
         return res;
@@ -362,6 +368,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
         ref.setRequestOpen(rec.getInt("request_open"));
         ref.setRequestCritical(rec.getInt("request_critical"));
         ref.setNormNotOk((List<String>) rec.get("norm_not_ok"));
+        ref.setReadyRoles((List<Long>) rec.get("ready_roles"));
     }
 
     /** Конец потребности вагона: прибытие рейса или плановая отцепка вагона после from, если она раньше. */

@@ -13,6 +13,14 @@
         :wagon-types="wagonTypes"
         @form="formAction?.run()"
       />
+      <!-- готовность рейса с точки зрения ролей — под атрибутами, с заголовком, как у бригады; плашки — клик —
+           подтверждение отметки или отмены -->
+      <div v-if="crew" class="trip-panel__section">
+        <GroupTitle>
+          <span>{{ t('Отметка готовности') }}</span>
+        </GroupTitle>
+        <TripReadyMarks :ready="crew.ready" :reason-of="readyReason" @pick="pickReady" />
+      </div>
       <ErrorBox v-if="error" :error="error" :retry="load" class="q-mt-md" />
 
       <!-- бригада, проверки бригады, ответственные — одной группой: промежуток между ними меньше, чем у панели -->
@@ -125,11 +133,15 @@ import CrewPickDialog from './CrewPickDialog.vue'
 import { useTripActions } from './tripActions'
 import TripCrewChecks from '../trains/TripCrewChecks.vue'
 import TripFields from './TripFields.vue'
+import TripReadyDialog from './TripReadyDialog.vue'
+import TripReadyMarks from './TripReadyMarks.vue'
 import TripResponsiblesDialog from './TripResponsiblesDialog.vue'
+import { readyRoleReason } from '@/shared/trips/tripReady'
 
 /**
  * Правая панель списка рейсов: заголовок — маршрут, атрибуты рейса (TripFields), карандаш «Редактировать» после заголовка; у поезда —
- * ссылка «Формирование поезда». Ниже — «Поездная бригада» — сотрудники с должностью; «Изменить» —
+ * ссылка «Формирование поезда». Под атрибутами — плашки готовности рейса ролями (TripReadyMarks): клик —
+ * подтверждение отметки или отмены (TripReadyDialog). Ниже — «Поездная бригада» — сотрудники с должностью; «Изменить» —
  * диалог «Поездная бригада» (CrewPickDialog). Затем «Ответственные по вагонам»: подпись и «Изменить», строкой ниже —
  * переключатель «На рейс» / «После рейса» и в той же строке подпись «с …», под ними строки «ФИО — вагон N», номера
  * вагонов — колонкой; «Изменить» — диалог ответственных (TripResponsiblesDialog). Готовность к отправлению — колонкой таблицы. Событие changed — рейс изменился.
@@ -182,7 +194,7 @@ async function loadCrew() {
 async function load() {
   error.value = null
   try {
-    await Promise.all([loadCrew(), loadResp(), dictManager.prepareDicts('Station', 'WagonType')])
+    await Promise.all([loadCrew(), loadResp(), dictManager.prepareDicts('Station', 'WagonType', 'Role')])
   } catch (e) {
     error.value = shownError(e)
   }
@@ -298,6 +310,25 @@ const dutyReason = computed(() => {
     return t('Начальника поезда и ПЭМ меняют начальник поезда рейса и планировщик вагонов')
   return statusReason(TripStatus.PLANNED, TripStatus.IN_PROGRESS, TripStatus.DONE)
 })
+
+/** Почему пользователь не отмечает готовность за роль: нет прав или рейс не в статусе «План»; пусто — отмечает. */
+const readyReason = (role: number) =>
+  readyRoleReason(role, currentUser.value, isChief.value) || statusReason(TripStatus.PLANNED)
+
+/** Отметить готовность за роль или отменить отметку — после подтверждения; список перечитывается (счётчик, меню). */
+async function pickReady(role: number, ready: boolean) {
+  const c = crew.value
+  if (!c) return
+  const saved = await openDialog<TripCrew>(TripReadyDialog, {
+    tripId: c.trip.id,
+    tripName: tripRefDatedText(c.trip),
+    roles: [role],
+    ready,
+  })
+  if (!saved) return
+  if (props.trip?.id === saved.trip.id) crew.value = saved
+  emit('changed')
+}
 
 async function editResponsibles() {
   const trip = props.trip

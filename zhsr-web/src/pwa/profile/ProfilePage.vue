@@ -38,7 +38,7 @@
         </div>
       </div>
 
-      <!-- кнопки страницы телефона — как везде на страницах (zs-pwa-btn--lg), друг под другом внизу: пароль — белая с
+      <!-- кнопки страницы телефона — как везде на страницах (zs-pwa-btn), друг под другом внизу: пароль — белая с
            рамкой, выход — синяя -->
       <div class="profile__actions">
         <q-btn
@@ -46,7 +46,7 @@
           outline
           no-caps
           color="ink"
-          class="zs-pwa-btn zs-pwa-btn--lg zs-soft-border"
+          class="zs-pwa-btn zs-soft-border"
           icon="lock"
           :label="t('Сменить пароль')"
           @click="openDialog(ChangePasswordDialog)"
@@ -55,7 +55,7 @@
           unelevated
           no-caps
           color="primary"
-          class="zs-pwa-btn zs-pwa-btn--lg"
+          class="zs-pwa-btn"
           :label="t('Выход')"
           @click="bus.emit('pwa-logout')"
         />

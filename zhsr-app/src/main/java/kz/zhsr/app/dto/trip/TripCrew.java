@@ -25,6 +25,8 @@ public class TripCrew {
      * «выполнен» и «отменён» пусто */
     private List<WagonProblem> problems = List.of();
     private List<Member> crew = List.of();
+    /** текущие отметки готовности рейса ролями (trip_ready), по времени - вычисляемое */
+    private List<TripReady> ready = List.of();
     /** вошедший сотрудник записан начальником поезда рейса: действующим или сменённым в рейсе */
     private boolean wasChief;
     /** проверки бригады по пометкам шаблонов (как TripReadiness.crewNotChecked); у рейса не в статусе «план» и

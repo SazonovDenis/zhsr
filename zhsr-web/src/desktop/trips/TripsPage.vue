@@ -49,14 +49,16 @@
         :max-button-count="4"
         @update:model-value="onStates($event as number[])"
       />
-      <template #right>{{ t('{n} рейсов', rows.length) }}</template>
+      <!-- рейсы, которые ждут отметки готовности пользователя; фильтрует загруженный список; таких нет — не виден -->
+      <CbButton v-if="awaitingRows.length > 0" v-model="attention" :values="attentionChoices" />
+      <template #right>{{ t('{n} рейсов', shownRows.length) }}</template>
     </FilterBar>
 
     <DataTable
       ref="dataTable"
       v-model:selected="selectedId"
       :columns="tripsColumns"
-      :rows="rows"
+      :rows="shownRows"
       :error="loadError"
       :retry="init"
       row-key="id"
@@ -99,7 +101,10 @@ import TextInput from '@/shared/components/form/TextInput.vue'
 import { dictChoices, dictSource } from '@/shared/dict/dictChoices'
 import { dictManager } from '@/shared/dict/DictManager'
 import { provideBusy } from '@/shared/busy'
-import { loadCurrentUser } from '@/shared/user'
+import { currentUser, loadCurrentUser } from '@/shared/user'
+import type { ChoiceId, ChoiceItem } from '@/shared/components/choice/choice'
+import { tripAwaitsMe } from '@/shared/trips/tripReady'
+import { TripStatus } from '@/shared/constants/systemDicts'
 import RouteSelect from '../routes/RouteSelect.vue'
 import DesktopFrame from '../frame/DesktopFrame.vue'
 import { useSidePanel } from '../frame/useSidePanel'
@@ -207,6 +212,27 @@ const rowMenu: RowMenuItem<TripRow>[] = [
 ]
 
 const rows = shallowRef<TripRow[]>([])
+
+// «Требует вашей отметки готовности»: только рейсы, которые ждут отметки готовности пользователя (как счётчик пункта меню «Рейсы»)
+const ATTENTION = 1
+const attentionChoices: ChoiceItem[] = [{ id: ATTENTION, text: 'Требует вашей отметки готовности' }]
+const attention = ref<ChoiceId[]>([])
+const awaitingRows = computed(() =>
+  rows.value.filter(
+    (row) =>
+      row.tripStatusType === TripStatus.PLANNED &&
+      !!row.readiness &&
+      tripAwaitsMe(currentUser.value, row.readiness.readyRoles, row.myLnp),
+  ),
+)
+const shownRows = computed(() => (attention.value.includes(ATTENTION) ? awaitingRows.value : rows.value))
+// таких рейсов в списке нет — переключателя нет, а включённый выключается: иначе список пуст без видимой причины
+watch(
+  () => awaitingRows.value.length,
+  (n) => {
+    if (n === 0) attention.value = []
+  },
+)
 // общее ожидание страницы: спиннер на таблице — на всю цепочку загрузок (справочники, фильтры, список)
 const busy = provideBusy()
 // выбранная строка остаётся при возврате на страницу
@@ -220,7 +246,7 @@ usePageSearchEsc(
 const panel = useSidePanel(selectedId)
 // по умолчанию — по плановому отправлению
 const sort = ref<TableSort | null>({ field: 'plannedDt', desc: false })
-const selected = computed(() => rows.value.find((row) => row.id === selectedId.value) ?? null)
+const selected = computed(() => shownRows.value.find((row) => row.id === selectedId.value) ?? null)
 
 // ошибка загрузки показывается на месте строк таблицы
 const loadError = ref<ShownError | null>(null)

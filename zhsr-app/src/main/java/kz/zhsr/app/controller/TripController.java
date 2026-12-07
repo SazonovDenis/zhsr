@@ -84,6 +84,11 @@ public class TripController {
         return tripService.setCrew(id, body);
     }
 
+    @PostMapping("/trips/{id}/ready")
+    public TripCrew markReady(@PathVariable long id, @RequestBody TripService.ReadyBody body) throws Exception {
+        return tripService.markReady(id, body);
+    }
+
     @PostMapping("/trips/{id}/depart")
     public TripCrew depart(@PathVariable long id, @RequestBody TripService.MarkBody body) throws Exception {
         return tripService.depart(id, body);

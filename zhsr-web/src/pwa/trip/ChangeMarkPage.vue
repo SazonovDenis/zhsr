@@ -101,7 +101,9 @@ const busy = provideBusy()
 
 const crew = shallowRef<TripCrew | null>(null)
 const change = computed<TrainChange | null>(
-  () => crew.value?.changes.find((c) => c.id === Number(props.change)) ?? null,
+  () =>
+    [...(crew.value?.changes ?? []), ...(crew.value?.pending ?? [])].find((c) => c.id === Number(props.change)) ??
+    null,
 )
 const seq = computed(() => !!change.value && isSeq(change.value))
 const attach = computed(() => !!change.value && isAttach(change.value))

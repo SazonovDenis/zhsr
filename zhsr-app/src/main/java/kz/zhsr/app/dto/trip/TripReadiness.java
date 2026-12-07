@@ -58,6 +58,9 @@ public class TripReadiness extends Ref {
     /** из них критических */
     private int requestCritical;
 
+    /** роли (role_type), отметившие рейс готовым (trip_ready): без отметки ЛНП рейс не отправляется */
+    private List<Long> readyRoles = List.of();
+
     public TripReadiness() {
     }
 

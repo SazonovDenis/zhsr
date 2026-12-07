@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- Готовность рейса с точки зрения роли: сотрудник usr с ролью role_type отмечает рейс готовым (ready = true) или
+         отменяет отметку (ready = false). Запись действует с dbeg по dend (не включая); dend пуст - текущая запись.
+         Новая отметка закрывает текущую запись роли и открывает новую. Нет записи - рейс ролью не отмечен. -->
+    <changeSet id="20-trip-ready-trip_ready" author="zhsr">
+        <createTable tableName="trip_ready">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="trip" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="role_type" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="usr" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="ready" type="boolean">
+                <constraints nullable="false"/>
+            </column>
+            <column name="dbeg" type="timestamptz">
+                <constraints nullable="false"/>
+            </column>
+            <column name="dend" type="timestamptz"/>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="20-trip-ready-fk_trip_ready_trip" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_ready" baseColumnNames="trip" constraintName="fk_trip_ready_trip"
+                                 referencedTableName="trip" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="20-trip-ready-fk_trip_ready_role_type" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_ready" baseColumnNames="role_type" constraintName="fk_trip_ready_role_type"
+                                 referencedTableName="role_type" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="20-trip-ready-fk_trip_ready_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_ready" baseColumnNames="usr" constraintName="fk_trip_ready_usr"
+                                 referencedTableName="usr" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="20-trip-ready-ix_trip_ready_usr" author="zhsr">
+        <createIndex tableName="trip_ready" indexName="ix_trip_ready_usr">
+            <column name="usr"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="20-trip-ready-ck_trip_ready_period" author="zhsr">
+        <sql>alter table trip_ready add constraint ck_trip_ready_period check (dend is null or dend &gt; dbeg)</sql>
+    </changeSet>
+
+    <!-- у роли в рейсе одна текущая запись -->
+    <changeSet id="20-trip-ready-ux_trip_ready_current" author="zhsr">
+        <sql>create unique index ux_trip_ready_current on trip_ready (trip, role_type) where dend is null</sql>
+    </changeSet>
+
+    <!-- периоды роли в рейсе не пересекаются; индекс исключения служит и поиску по рейсу -->
+    <changeSet id="20-trip-ready-ex_trip_ready_overlap" author="zhsr">
+        <sql>alter table trip_ready add constraint ex_trip_ready_overlap
+            exclude using gist (trip with =, role_type with =, tstzrange(dbeg, dend) with &amp;&amp;)</sql>
+    </changeSet>
+
+</databaseChangeLog>
