@@ -1,6 +1,23 @@
 // Конфигурация Quasar CLI: https://v2.quasar.dev/quasar-cli-vite/quasar-config-file
 
+import { execSync } from 'node:child_process'
+
 import { defineConfig } from '#q-app'
+
+/**
+ * Сведения о сборке фронта — те же, что сервер пишет в лог при старте (zhsr-app: BuildInfoConfig): ветка, время
+ * сборки, время и id коммита. Попадают в код как import.meta.env.ZHSR_BUILD_* (build.defineEnv ниже), показываются на
+ * странице входа и в левом меню администратора (src/shared/components/BuildInfo.vue). Время — ISO с часовым поясом.
+ */
+function makeBuildEnv() {
+  const git = (args: string) => execSync('git ' + args, { encoding: 'utf8' }).trim()
+  return {
+    ZHSR_BUILD_BRANCH: git('rev-parse --abbrev-ref HEAD'),
+    ZHSR_BUILD_DATE: new Date().toISOString(),
+    ZHSR_BUILD_COMMIT_DATE: git('log -1 --format=%cI'),
+    ZHSR_BUILD_COMMIT_ID: git('rev-parse --short HEAD'),
+  }
+}
 
 export default defineConfig((ctx) => {
   return {
@@ -21,6 +38,9 @@ export default defineConfig((ctx) => {
       },
 
       vueRouterMode: 'history',
+
+      // сведения о сборке (makeBuildEnv), в коде — import.meta.env.ZHSR_BUILD_*
+      defineEnv: makeBuildEnv(),
 
       vitePlugins: [
         [

@@ -3,6 +3,12 @@
   <div class="user-block q-py-xs" :class="{ 'user-block--collapsed': collapsed }" @click.stop>
     <!-- блок внизу панели: подменю раскрывается вверх, над пользователем -->
     <div v-if="open" class="user-block__submenu">
+      <!-- сведения о сборке сервера и клиента: не пункт, а справка над языками — только администратору, в развёрнутом
+           меню -->
+      <template v-if="!collapsed && hasRole(user, RoleType.ADMIN)">
+        <BuildInfo class="user-block__build q-py-xs q-pr-md q-pl-lg" />
+        <div class="user-block__separator q-my-xs q-mr-md q-ml-lg" />
+      </template>
       <button
         v-for="option in LOCALES"
         :key="option.value"
@@ -64,18 +70,20 @@ import type { CurrentUser } from '@/api/session'
 import ChangePasswordDialog from '@/auth/ChangePasswordDialog.vue'
 import type { MessageLanguages } from '@/boot/i18n'
 import { i18n, t } from '@/boot/i18n'
+import BuildInfo from '@/shared/components/BuildInfo.vue'
 import { openDialog } from '@/shared/components/dialog/openDialog'
+import { RoleType } from '@/shared/constants/systemDicts'
 import SvgIcon from '@/shared/icons/SvgIcon.vue'
 import { compareText } from '@/shared/format'
 import { dictManager } from '@/shared/dict/DictManager'
 import { LOCALES, setLocale } from '@/shared/locale'
 import { isOnline } from '@/shared/network'
-import { logoutUser } from '@/shared/user'
+import { hasRole, logoutUser } from '@/shared/user'
 import { menuState, USER_MENU_GROUP } from './menuState'
 
 /**
  * Текущий пользователь внизу левого меню: иконка, фамилия и роль. Клик по пользователю разворачивает подменю прямо
- * в панели, как у «Администрирования»: языки, смена пароля и выход. Выход завершает сеанс на сервере и переводит на
+ * в панели, как у «Администрирования»: языки, смена пароля и выход; администратору над языками — сведения о сборке. Выход завершает сеанс на сервере и переводит на
  * страницу входа. В свёрнутом меню — иконка пользователя (подсказка — фамилия и роль); подменю разворачивается так же,
  * с кодами языков и иконками смены пароля и выхода.
  */
@@ -210,6 +218,10 @@ function onChangePassword() {
     width: 2.8rem;
     padding: 0;
   }
+}
+
+.user-block__build {
+  color: $zs-menu-fg-muted;
 }
 
 .user-block__separator {

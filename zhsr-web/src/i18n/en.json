@@ -1686,5 +1686,10 @@
   "Провести инструктаж": "Conduct briefing",
   "Ответственные по вагонам": "Wagon responsibles",
   "с {at}": "since {at}",
-  "не назначены": "not assigned"
+  "не назначены": "not assigned",
+  "Сервер": "Server",
+  "Клиент": "Client",
+  "недоступен": "unavailable",
+  "сборка": "build",
+  "коммит": "commit"
 }

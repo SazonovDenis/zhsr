@@ -12,4 +12,10 @@
  *   readonly MY_OTHER_VAR: string;
  * }
  */
-interface ImportMetaEnv {}
+interface ImportMetaEnv {
+  // сведения о сборке фронта: quasar.config.ts > makeBuildEnv
+  readonly ZHSR_BUILD_BRANCH: string
+  readonly ZHSR_BUILD_DATE: string
+  readonly ZHSR_BUILD_COMMIT_DATE: string
+  readonly ZHSR_BUILD_COMMIT_ID: string
+}

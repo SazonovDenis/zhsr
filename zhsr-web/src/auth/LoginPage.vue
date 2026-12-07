@@ -39,18 +39,23 @@
       <SoftRouteLink class="self-center q-mt-md" text="Электронное табло" :to="{ name: 'time-table' }" />
     </form>
 
-    <!-- быстрый вход демо-пользователями — только если БД сервера с демо-данными: клик заполняет логин и пароль -->
-    <div v-if="demo" class="login-page__dev q-py-sm q-px-md">
-      <span class="login-page__dev-title">{{ t('Демо вход') }}:</span>
-      <button
-        v-for="u in DEMO_LOGINS"
-        :key="u.login"
-        type="button"
-        class="login-page__dev-user q-py-xs q-px-sm"
-        @click="fillDemo(u.login, u.password)"
-      >
-        <b>{{ u.login }}</b> {{ u.name }}
-      </button>
+    <!-- низ окна: сведения о сборке — бледно, справа; под ними панель быстрого входа -->
+    <div class="login-page__bottom">
+      <BuildInfo class="login-page__build q-pa-sm" />
+
+      <!-- быстрый вход демо-пользователями — только если БД сервера с демо-данными: клик заполняет логин и пароль -->
+      <div v-if="demo" class="login-page__dev q-py-sm q-px-md">
+        <span class="login-page__dev-title">{{ t('Демо вход') }}:</span>
+        <button
+          v-for="u in DEMO_LOGINS"
+          :key="u.login"
+          type="button"
+          class="login-page__dev-user q-py-xs q-px-sm"
+          @click="fillDemo(u.login, u.password)"
+        >
+          <b>{{ u.login }}</b> {{ u.name }}
+        </button>
+      </div>
     </div>
   </q-page>
 </template>
@@ -62,6 +67,7 @@ import { useRouter } from 'vue-router'
 import { isPasswordChangeRequired } from '@/api/http'
 import { DEMO_LOGINS, fetchDemo, login } from '@/api/session'
 import { t } from '@/boot/i18n'
+import BuildInfo from '@/shared/components/BuildInfo.vue'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import { openDialog } from '@/shared/components/dialog/openDialog'
 import type { ShownError } from '@/shared/errors'
@@ -241,11 +247,23 @@ async function submit() {
   font-size: 0.8rem;
 }
 
-.login-page__dev {
+// низ окна: сведения о сборке справа, под ними панель быстрого входа
+.login-page__bottom {
   position: absolute;
   right: 0;
   bottom: 0;
   left: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.login-page__build {
+  align-self: flex-end;
+  color: $zs-text-muted;
+  opacity: 0.5;
+}
+
+.login-page__dev {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
