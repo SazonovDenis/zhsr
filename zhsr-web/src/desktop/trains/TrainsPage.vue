@@ -85,7 +85,7 @@ import { openTrainNew } from './openTrainNew'
 import TrainNameDialog from './TrainNameDialog.vue'
 import TrainPanel from './TrainPanel.vue'
 import { trainsColumns } from './trainsColumns'
-import { useKeptSelection } from '../frame/keptSelection'
+import { useKeptSelection, useKeptState } from '../frame/keptSelection'
 
 /**
  * Список поездов (Ф-ПОЕ-00): фильтр по состоянию и поиск по обозначению поезда и номеру вагона, таблица и правая
@@ -106,6 +106,8 @@ const states: ChoiceItem[] = [
 ]
 
 const filter = reactive<TrainFilter>({ states: [ActiveState.ACTIVE], search: '' })
+// фильтр остаётся при возврате на страницу
+useKeptState('filter', filter)
 
 const rows = shallowRef<TrainRow[]>([])
 // общее ожидание страницы: спиннер на таблице — на всю цепочку загрузок (справочник станций, список)

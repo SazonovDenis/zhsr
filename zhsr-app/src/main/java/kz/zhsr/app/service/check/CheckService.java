@@ -533,7 +533,7 @@ public class CheckService {
                 res.add(new RequestService.StoredPhoto(key, photo.getInt("size_bytes")));
             } else {
                 db.deleteRec("check_list_value_photo", photo.getLong("id"));
-                db.execSql(CheckSql.deleteRequestPhotos(), Map.of("key", key));
+                db.deleteRec("repair_request_photo", Map.of("storage_key", key));
                 storage.remove(key);
             }
         }

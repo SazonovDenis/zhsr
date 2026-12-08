@@ -284,31 +284,6 @@ final class RequestSql {
     }
 
     /**
-     * Журнал статусов заявки. Параметр: id.
-     */
-    static String statuses() {
-        return "select dbeg, request_status_type, created_by_usr from repair_request_status where repair_request = :id";
-    }
-
-    /**
-     * Журнал исполнителей заявки. Параметр: id.
-     */
-    static String executors() {
-        return "select dbeg, executor_usr, created_by_usr from repair_request_executor where repair_request = :id";
-    }
-
-    /**
-     * Примечания заявки. Параметр: id.
-     */
-    static String notes() {
-        return """
-                select id, created_dt, received_dt, created_by_usr, note
-                from repair_request_note
-                where repair_request = :id
-                """;
-    }
-
-    /**
      * Чек-лист или опись, по нарушению в которых создана заявка (по пункту или на весь чек-лист). Параметр: id. Колонки
      * id, check_list_template; строк нет - заявка не из чек-листа.
      */
@@ -320,29 +295,6 @@ final class RequestSql {
                    or check_list.id in (select check_list_value.check_list from check_list_value
                                         where check_list_value.repair_request = :id)
                 limit 1
-                """;
-    }
-
-    /**
-     * Фото заявки. Параметр: id.
-     */
-    static String photos() {
-        return """
-                select id, created_dt, received_dt, created_by_usr
-                from repair_request_photo
-                where repair_request = :id
-                """;
-    }
-
-    /**
-     * Текущее состояние новой заявки (repair_request_info): в таблице нет колонки id, поэтому не Db.insertRec.
-     * Параметры: repairRequest, dbegStatus, status, service, dbegExecutor, executorUsr.
-     */
-    static String insertInfo() {
-        return """
-                insert into repair_request_info (repair_request, dbeg_status, request_status_type, service,
-                                                 dbeg_executor, executor_usr)
-                values (:repairRequest, :dbegStatus, :status, :service, :dbegExecutor, :executorUsr)
                 """;
     }
 

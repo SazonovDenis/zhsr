@@ -176,7 +176,6 @@ const layers: ChoiceItem[] = [
 async function loadResp() {
   const trip = props.trip
   if (!trip) return
-  resp.value = null
   const d = await fetchTripResponsibles(
     trip.id,
     layer.value === 'after' ? TripResponsibleLayer.AFTER : TripResponsibleLayer.TRIP,
@@ -200,17 +199,21 @@ async function load() {
   }
 }
 
+// строка рейса перечитана списком (действие из меню строки или из панели) — панель перечитывается; другой рейс — сначала очищается
 watch(
-  () => props.trip?.id,
-  () => {
-    crew.value = null
-    resp.value = null
+  () => props.trip,
+  (trip, old) => {
+    if (trip?.id !== old?.id) {
+      crew.value = null
+      resp.value = null
+    }
     void load()
   },
   { immediate: true },
 )
 watch(layer, async () => {
   error.value = null
+  resp.value = null
   try {
     await loadResp()
   } catch (e) {
@@ -334,11 +337,8 @@ async function editResponsibles() {
   const trip = props.trip
   if (!trip) return
   const saved = await openDialog<boolean>(TripResponsiblesDialog, { tripId: trip.id, after: layer.value === 'after' })
-  // ответственные меняют норму проводников: список перечитывается ради колонки «Готовность»
-  if (saved) {
-    void load()
-    emit('changed')
-  }
+  // ответственные меняют норму проводников: список перечитывается ради колонки «Готовность», панель — вслед за строкой
+  if (saved) emit('changed')
 }
 
 async function editCrew() {
@@ -350,11 +350,8 @@ async function editCrew() {
     station: c.trip.departureStation ? dictManager.getValue('Station', c.trip.departureStation) : '',
     crew: c.crew,
   })
-  // бригада меняет готовность (ПЭМ, ЛНП, проводники): список перечитывается
-  if (saved) {
-    void load()
-    emit('changed')
-  }
+  // бригада меняет готовность (ПЭМ, ЛНП, проводники): список перечитывается, панель — вслед за строкой
+  if (saved) emit('changed')
 }
 
 /** Сменить начальника поезда или ПЭМ: диалог одной должности. */
@@ -362,11 +359,8 @@ async function editDuty(duty: number) {
   const trip = props.trip
   if (!trip) return
   const saved = await openDialog<boolean>(CrewDutiesDialog, { tripId: trip.id, duty })
-  // бригада меняет готовность (ПЭМ, ЛНП): список перечитывается
-  if (saved) {
-    void load()
-    emit('changed')
-  }
+  // бригада меняет готовность (ПЭМ, ЛНП): список перечитывается, панель — вслед за строкой
+  if (saved) emit('changed')
 }
 
 onMounted(() => void loadCurrentUser())

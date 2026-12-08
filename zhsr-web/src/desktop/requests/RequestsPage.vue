@@ -129,7 +129,7 @@ import { useSidePanel } from '../frame/useSidePanel'
 import RequestDialog from './RequestDialog.vue'
 import RequestPanel from './RequestPanel.vue'
 import { requestsColumns } from './requestsColumns'
-import { useKeptSelection } from '../frame/keptSelection'
+import { useKeptSelection, useKeptState } from '../frame/keptSelection'
 
 /**
  * Список заявок на ремонт (Ф-ЗАЯ-06): «созданные мной», «мне на исполнение», «действующие», «завершённые»; фильтры по периоду подачи, статусу, критичности,
@@ -150,6 +150,10 @@ const list = ref<RequestListId | null>('todo')
 
 /** Фильтр по вагону — переход «Заявки вагона» с панели вагона; отключает выбор списка. */
 const wagonFilter = ref<{ id: number; number: string } | null>(null)
+// выбор списка, вагон и фильтр остаются при возврате на страницу; переход из адреса (applyRouteQuery) их заменяет.
+// Выбор списка и вагон — до наблюдателя ниже: он строит по ним фильтр; запомненный фильтр — после, поверх построенного
+useKeptState('list', list)
+useKeptState('wagon', wagonFilter)
 
 const listChoices = computed<ChoiceItem[]>(() => DESKTOP_LISTS.map((c) => ({ ...c, disabled: !!wagonFilter.value })))
 
@@ -180,6 +184,7 @@ watch(
   },
   { immediate: true },
 )
+useKeptState('filter', filter)
 
 function sameIds(a: number[], b: number[]): boolean {
   return a.length === b.length && a.every((id) => b.includes(id))
@@ -278,6 +283,7 @@ usePageSearchEsc(
 // правая панель: рядом со списком на широком окне, поверх него — на узком
 const panel = useSidePanel(selectedId)
 const sort = ref<TableSort | null>(null)
+useKeptState('sort', sort)
 
 // у кнопок статуса и критичности — сколько заявок с этим значением по остальным фильтрам
 const statusChoices = computed(() =>

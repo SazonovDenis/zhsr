@@ -29,7 +29,7 @@ defineProps<{
 <style scoped lang="scss">
 .readiness-chip {
   display: inline-block;
-  border-radius: 62.5rem;
+  border-radius: 0.5em;
   font-size: 0.8rem;
   line-height: 1.35;
 

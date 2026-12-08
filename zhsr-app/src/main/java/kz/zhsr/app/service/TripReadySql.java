@@ -21,16 +21,6 @@ final class TripReadySql {
     }
 
     /**
-     * Закрыть текущую отметку роли в рейсе. Параметры: trip, role, time.
-     */
-    static String closeCurrent() {
-        return """
-                update trip_ready set dend = :time
-                where trip = :trip and role_type = :role and dend is null
-                """;
-    }
-
-    /**
      * Рейсы из списка, в которых сотрудник - действующий начальник поезда. Параметры: trips, usr, duty.
      */
     static String chiefTrips() {

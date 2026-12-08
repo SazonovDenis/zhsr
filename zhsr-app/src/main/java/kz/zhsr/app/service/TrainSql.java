@@ -268,15 +268,6 @@ final class TrainSql {
                 """;
     }
 
-    static String trip() {
-        return """
-                select trip.id, trip.route, trip.train, trip.trip_status_type, trip.planned_dt, trip.departed_dt,
-                       trip.arrived_dt
-                from trip
-                where trip.id = :id
-                """;
-    }
-
     /**
      * Крайние км маршрута. Параметр route.
      */

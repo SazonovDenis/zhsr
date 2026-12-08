@@ -174,7 +174,7 @@ public class ListService {
                 row.getTrips().add(trip);
             }
         }
-        for (DbRec rec : db.loadSql(ListSql.currentTrains(), Map.of("fact", TrainWagonKind.FACT))) {
+        for (DbRec rec : db.loadList("train_wagon", currentFact())) {
             WagonRow row = byId.get(rec.getLong("wagon"));
             if (row != null) {
                 row.setTrain(new TrainRef(rec.getLong("train")));
@@ -349,6 +349,14 @@ public class ListService {
             route.setStops(RouteService.stops(points));
         }
         return routes;
+    }
+
+    /** Условие открытых записей участия поездов по факту: kind - факт, dend пуст. */
+    private static Map<String, Object> currentFact() {
+        Map<String, Object> res = new HashMap<>();
+        res.put("kind", TrainWagonKind.FACT);
+        res.put("dend", null);
+        return res;
     }
 
 }

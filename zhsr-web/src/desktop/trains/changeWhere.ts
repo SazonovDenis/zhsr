@@ -215,7 +215,12 @@ export function useChangeWhere(o: {
     if (new Date(state.planTime).getTime() <= Date.now()) return t('Плановое время должно быть в будущем')
     if (group.value) {
       if (!stop.value) return t('Выберите станцию рейса')
-      if (planOutside.value) return t('Плановое время вне периода рейса')
+      if (planOutside.value) {
+        const period = { from: formatDateTime(group.value.from), to: formatDateTime(group.value.to) }
+        return o.attach
+          ? t('Плановое время прицепки должно быть в периоде рейса: с {from} по {to}', period)
+          : t('Плановое время отцепки должно быть в периоде рейса: с {from} по {to}', period)
+      }
       return { fact, time: moment.value, station: null, routeStation: stop.value.routeStation, seq }
     }
     if (o.attach && state.station === null) return t('Укажите станцию прицепки')

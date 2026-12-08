@@ -69,7 +69,11 @@ public class TripReadyService {
     void save(long trip, long role, long usr, boolean ready) throws Exception {
         OffsetDateTime now = OffsetDateTime.now();
         Set<Long> before = readyRoles(List.of(trip)).getOrDefault(trip, Set.of());
-        db.execSql(TripReadySql.closeCurrent(), Map.of("trip", trip, "role", role, "time", now));
+        Map<String, Object> current = new HashMap<>();
+        current.put("trip", trip);
+        current.put("role_type", role);
+        current.put("dend", null);
+        db.updateRec("trip_ready", Map.of("dend", now), current);
         db.insertRec("trip_ready", Map.of("trip", trip, "role_type", role, "usr", usr, "ready", ready, "dbeg", now));
         Set<Long> after = new HashSet<>(before);
         if (ready) {

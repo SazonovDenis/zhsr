@@ -69,7 +69,7 @@ import { useSidePanel } from '../frame/useSidePanel'
 import { openRouteNew } from './openRouteNew'
 import RoutePanel from './RoutePanel.vue'
 import { routesColumns } from './routesColumns'
-import { useKeptSelection } from '../frame/keptSelection'
+import { useKeptSelection, useKeptState } from '../frame/keptSelection'
 
 /**
  * Список маршрутов: фильтры, таблица и правая панель выбранного маршрута. Двойной клик по строке или
@@ -87,6 +87,8 @@ const states: ChoiceItem[] = [
 ]
 
 const filter = reactive<RouteFilter>({ kinds: [], states: [ActiveState.ACTIVE] })
+// фильтр и сортировка остаются при возврате на страницу
+useKeptState('filter', filter)
 
 const rows = shallowRef<RouteRow[]>([])
 // общее ожидание страницы: спиннер на таблице — на всю цепочку загрузок (справочники, фильтры, список)
@@ -97,6 +99,7 @@ const selectedId = useKeptSelection()
 const panel = useSidePanel(selectedId)
 const selected = computed(() => rows.value.find((row) => row.id === selectedId.value) ?? null)
 const sort = ref<TableSort | null>(null)
+useKeptState('sort', sort)
 
 // ошибка загрузки показывается на месте строк таблицы
 const loadError = ref<ShownError | null>(null)

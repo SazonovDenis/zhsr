@@ -335,7 +335,7 @@ public class WagonService {
             put(responsibleBasis, rec.getLong("wagon_responsible"), transferred);
             put(closedBasis, rec.getLong("closed_wagon_responsible"), transferred);
         }
-        for (DbRec rec : db.loadSql(WagonSql.edits(), params)) {
+        for (DbRec rec : db.loadList("wagon_edit", params)) {
             Basis basis = new Basis(WagonJournalRow.BASIS_MANUAL, rec.getLong("id"), null, null,
                     rec.getLong("created_by_usr"), rec.get("comment") == null ? null : rec.getString("comment"), false);
             put(locationBasis, rec.getLong("wagon_location"), basis);

@@ -27,8 +27,12 @@
             {{ mark.text }}
           </div>
           <div v-if="w.issues.length" class="q-mt-xs">
-            <ReadinessChip :level="normLevel">{{ t('Проводники не по норме') }}</ReadinessChip>
-            <div v-for="issue in w.issues" :key="issue" class="trip-wagons__detail">{{ issue }}</div>
+            <ReadinessChip :level="normLevel">{{
+              w.lack.length ? problemsText(w.lack) : t('Проводники не по норме')
+            }}</ReadinessChip>
+            <div v-for="issue in w.issues.filter((x) => !w.lack.includes(x))" :key="issue" class="trip-wagons__detail">
+              {{ issue }}
+            </div>
           </div>
         </div>
         <div v-if="items.length === 0" class="trip-wagons__muted q-py-lg q-px-md">{{ t('Вагонов нет') }}</div>
@@ -59,7 +63,7 @@ import ReadinessChip from '@/shared/components/ReadinessChip.vue'
 import { ReadinessLevel } from '@/shared/constants/ReadinessLevel'
 import { CrewDuty, TripStatus } from '@/shared/constants/systemDicts'
 import { placeGhosts, tripWagonMarks } from '@/shared/trains/tripWagonMarks'
-import { crewNorm } from '@/shared/trips/crewNorm'
+import { crewNorm, problemsText } from '@/shared/trips/crewNorm'
 import { userName } from '@/shared/user'
 import PwaPage from '../components/PwaPage.vue'
 
@@ -68,8 +72,9 @@ import PwaPage from '../components/PwaPage.vue'
  * отправление, у выполненного рейса — на прибытие). Строки WagonOption: номер, тип с позицией, справа — ответственные
  * из бригады. Вместе с настоящим — прошлое и будущее рейса (tripWagonMarks): пометки о прицепках и отцепках под
  * вагоном, ожидающие — серым; отцепленные и ожидающие прицепки вагоны — бледными строками без позиции на своих местах.
- * Под вагоном состава с невыполненной нормой проводников — плашка «Проводники не по норме» (жёлтая; в бригаде нет
- * ни одного проводника — красная) и причины. Без связи —
+ * Под вагоном состава с невыполненной нормой проводников — плашка с нехваткой: «Не хватает 1 проводника» (жёлтая; в
+ * бригаде нет ни одного проводника — красная), под ней нарушения проводников; нехватки нет — плашка «Проводники не по
+ * норме». Без связи —
  * сохранённая на телефоне копия.
  *
  * @prop id рейс
@@ -135,6 +140,8 @@ const items = computed(() => {
         place: ghost ? '' : usrs.length > 0 ? usrs.join(', ') : t('не назначен'),
         marks: past.value?.marks.get(id) ?? [],
         issues: member ? (norm.find((n) => n.number === wagon.number)?.issues ?? []) : [],
+        // нехватка проводников и старших у вагона — текстом плашки
+        lack: member ? (norm.find((n) => n.number === wagon.number)?.wagonIssues ?? []) : [],
       },
     ]
   })

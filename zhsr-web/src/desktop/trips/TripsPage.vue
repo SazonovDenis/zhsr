@@ -115,7 +115,7 @@ import { useTripDialogReturn } from './useTripDialogReturn'
 import { FUTURE_STATES, sidePeriod, sidePresets, statesForPeriod, statesSide } from './tripPeriod'
 import { createTripReason, TRIP_ACTION_LABELS, useTripActions } from './tripActions'
 import { tripsColumns } from './tripsColumns'
-import { useKeptSelection } from '../frame/keptSelection'
+import { useKeptSelection, useKeptState } from '../frame/keptSelection'
 
 /** Список рейсов: фильтры и таблица. */
 
@@ -132,6 +132,8 @@ const filter = reactive<TripFilter & { wagon: string }>({
   states: [...FUTURE_STATES],
   wagon: '',
 })
+// фильтр остаётся при возврате на страницу; переход из адреса (applyRouteQuery) его заменяет
+useKeptState('filter', filter)
 
 /** Рейс из перехода, который надо выбрать после загрузки списка; null — нет. */
 let tripToSelect: number | null = null
@@ -217,6 +219,7 @@ const rows = shallowRef<TripRow[]>([])
 const ATTENTION = 1
 const attentionChoices: ChoiceItem[] = [{ id: ATTENTION, text: 'Требует вашей отметки готовности' }]
 const attention = ref<ChoiceId[]>([])
+useKeptState('attention', attention)
 const awaitingRows = computed(() =>
   rows.value.filter(
     (row) =>
@@ -246,6 +249,7 @@ usePageSearchEsc(
 const panel = useSidePanel(selectedId)
 // по умолчанию — по плановому отправлению
 const sort = ref<TableSort | null>({ field: 'plannedDt', desc: false })
+useKeptState('sort', sort)
 const selected = computed(() => shownRows.value.find((row) => row.id === selectedId.value) ?? null)
 
 // ошибка загрузки показывается на месте строк таблицы

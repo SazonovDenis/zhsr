@@ -9,6 +9,7 @@ import { openRequestsText } from '@/shared/requests/openRequests'
 import { wagonBusyParts, wagonProblemLines } from '@/shared/trains/wagonProblemText'
 import { PROBLEM_ICONS, ReadinessIcon, ReadinessSvg } from '@/shared/trips/readinessIcons'
 import type { WagonNorm } from '@/shared/trips/crewNorm'
+import { problemsText } from '@/shared/trips/crewNorm'
 import type { ReadinessEntry, ReadinessLink, ReadyItem, WagonReadiness } from './tripMoment'
 
 const PROBLEM_TITLES: Record<number, string> = {
@@ -126,11 +127,12 @@ export function wagonReadiness(row: ReadinessWagon & { ghost: boolean }, source:
   const norm = conductors.norm(row)
   if (norm?.issues.length) {
     const reason = conductors.reason()
+    // плашка называет нехватку у вагона: сколько проводников и старших не хватает; нарушения проводников — строками
     entries.push({
       level: conductors.level(),
-      title: t('Проводники не по норме'),
+      title: norm.wagonIssues.length ? problemsText(norm.wagonIssues) : t('Проводники не по норме'),
       svg: ReadinessSvg.CONDUCTORS,
-      lines: norm.issues,
+      lines: norm.issues.filter((x) => !norm.wagonIssues.includes(x)),
       links: [
         reason
           ? { text: 'Просмотреть', title: reason, run: () => conductors.view(row) }

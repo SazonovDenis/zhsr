@@ -139,7 +139,7 @@ import DesktopFrame from '../frame/DesktopFrame.vue'
 import { useSidePanel } from '../frame/useSidePanel'
 import CheckListPanel from './CheckListPanel.vue'
 import { checksColumns } from './checksColumns'
-import { useKeptSelection } from '../frame/keptSelection'
+import { useKeptSelection, useKeptState } from '../frame/keptSelection'
 
 /**
  * Список чек-листов и описей (Ф-ЧЕК-04): поиск по номеру вагона, шаблон, проверяемый сотрудник, период начала (по
@@ -163,6 +163,8 @@ const filter = reactive<CheckListFilter>({
   query: '',
   ...wagonRequestsPeriod(),
 })
+// фильтр, вагон фильтра и сортировка остаются при возврате на страницу; переходы из адреса (apply…Query) их заменяют
+useKeptState('filter', filter)
 const rows = shallowRef<CheckListRow[]>([])
 // выбранная строка остаётся при возврате на страницу
 const selectedId = useKeptSelection(route.query.id ? Number(route.query.id) : null)
@@ -174,6 +176,7 @@ usePageSearchEsc(
 const panel = useSidePanel(selectedId)
 // сортировка по колонке; null — сначала новые
 const sort = ref<TableSort | null>(null)
+useKeptState('sort', sort)
 const loadError = ref<ShownError | null>(null)
 const newReason = computed(() => anyCheckReason())
 
@@ -242,6 +245,7 @@ async function load() {
 }
 /** Фильтр по вагону — переход из панели вагона (?wagon=id&number=номер); снимается крестиком. */
 const wagonFilter = ref<{ id: number; number: string } | null>(null)
+useKeptState('wagon', wagonFilter)
 function applyRouteQuery() {
   const id = Number(route.query.wagon)
   const number = route.query.number

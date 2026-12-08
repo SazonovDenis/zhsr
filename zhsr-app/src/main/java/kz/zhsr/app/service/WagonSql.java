@@ -30,16 +30,6 @@ final class WagonSql {
                 """;
     }
 
-    /** Ручные правки вагона и записи журналов, которые они открыли. Параметр wagon. */
-    static String edits() {
-        return """
-                select wagon_edit.id, wagon_edit.created_by_usr, wagon_edit.comment, wagon_edit.wagon_location,
-                       wagon_edit.wagon_status, wagon_edit.wagon_responsible, wagon_edit.closed_wagon_responsible
-                from wagon_edit
-                where wagon_edit.wagon = :wagon
-                """;
-    }
-
     /** Станция прибытия рейса: последняя остановка маршрута. Параметр trip. */
     static String tripArrivalStation() {
         return """

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- у каждой таблицы первичный ключ - id; прежний ключ таблицы остаётся уникальным -->
+
+    <changeSet id="24-pk-id-wagon_info" author="zhsr">
+        <addColumn tableName="wagon_info">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <dropPrimaryKey tableName="wagon_info" constraintName="wagon_info_pkey"/>
+        <addPrimaryKey tableName="wagon_info" columnNames="id" constraintName="wagon_info_pkey"/>
+        <addUniqueConstraint tableName="wagon_info" columnNames="wagon" constraintName="uq_wagon_info_wagon"/>
+    </changeSet>
+
+    <changeSet id="24-pk-id-repair_request_info" author="zhsr">
+        <addColumn tableName="repair_request_info">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <dropPrimaryKey tableName="repair_request_info" constraintName="repair_request_info_pkey"/>
+        <addPrimaryKey tableName="repair_request_info" columnNames="id" constraintName="repair_request_info_pkey"/>
+        <addUniqueConstraint tableName="repair_request_info" columnNames="repair_request" constraintName="uq_repair_request_info_repair_request"/>
+    </changeSet>
+
+    <changeSet id="24-pk-id-offline_receipt" author="zhsr">
+        <addColumn tableName="offline_receipt">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <dropPrimaryKey tableName="offline_receipt" constraintName="offline_receipt_pkey"/>
+        <addPrimaryKey tableName="offline_receipt" columnNames="id" constraintName="offline_receipt_pkey"/>
+        <addUniqueConstraint tableName="offline_receipt" columnNames="client_guid" constraintName="uq_offline_receipt_client_guid"/>
+    </changeSet>
+
+    <changeSet id="24-pk-id-dict_version" author="zhsr">
+        <addColumn tableName="dict_version">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <dropPrimaryKey tableName="dict_version" constraintName="dict_version_pkey"/>
+        <addPrimaryKey tableName="dict_version" columnNames="id" constraintName="dict_version_pkey"/>
+        <addUniqueConstraint tableName="dict_version" columnNames="name" constraintName="uq_dict_version_name"/>
+    </changeSet>
+
+    <changeSet id="24-pk-id-db_info" author="zhsr">
+        <addColumn tableName="db_info">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <dropPrimaryKey tableName="db_info" constraintName="db_info_pkey"/>
+        <addPrimaryKey tableName="db_info" columnNames="id" constraintName="db_info_pkey"/>
+        <addUniqueConstraint tableName="db_info" columnNames="db_guid" constraintName="uq_db_info_db_guid"/>
+    </changeSet>
+
+</databaseChangeLog>

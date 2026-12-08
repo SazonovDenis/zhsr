@@ -176,10 +176,10 @@ public class RequestService {
         RequestDetail row = row(id, RequestDetail.class);
 
         Map<String, Object> params = Map.of("id", id);
-        row.setStatuses(db.loadSql(RequestSql.statuses(), params, RequestStatusRecord.class));
-        row.setExecutors(db.loadSql(RequestSql.executors(), params, RequestExecutorRecord.class));
-        row.setNotes(db.loadSql(RequestSql.notes(), params, RequestNote.class));
-        row.setPhotos(db.loadSql(RequestSql.photos(), params, RequestPhoto.class));
+        row.setStatuses(db.loadList("repair_request_status", Map.of("repair_request", id), RequestStatusRecord.class));
+        row.setExecutors(db.loadList("repair_request_executor", Map.of("repair_request", id), RequestExecutorRecord.class));
+        row.setNotes(db.loadList("repair_request_note", Map.of("repair_request", id), RequestNote.class));
+        row.setPhotos(db.loadList("repair_request_photo", Map.of("repair_request", id), RequestPhoto.class));
         DbRec check = db.loadSqlRec(RequestSql.checkSource(), params);
         if (check != null) {
             row.setCheckList(check.getLong("id"));
@@ -279,13 +279,15 @@ public class RequestService {
             insertExecutor(id, draft.executorUsr(), user.id(), created);
         }
         Map<String, Object> info = new HashMap<>();
-        info.put("repairRequest", id);
-        info.put("dbegStatus", created);
-        info.put("status", status);
+        info.put("repair_request", id);
+        info.put("dbeg_status", created);
+        info.put("request_status_type", status);
         info.put("service", service);
-        info.put("dbegExecutor", draft.executorUsr() == null ? null : created);
-        info.put("executorUsr", draft.executorUsr());
-        db.execSql(RequestSql.insertInfo(), info);
+        if (draft.executorUsr() != null) {
+            info.put("dbeg_executor", created);
+            info.put("executor_usr", draft.executorUsr());
+        }
+        db.insertRec("repair_request_info", info);
         savePhotos(id, photos, user.id(), created, now);
         RequestRow res = row(id);
         Set<Long> notified = draft.executorUsr() != null
@@ -331,14 +333,8 @@ public class RequestService {
         fields.put("received_dt", now);
         long id = db.insertRec("repair_request", fields);
         insertStatus(id, RequestStatus.NEW, author, created);
-        Map<String, Object> info = new HashMap<>();
-        info.put("repairRequest", id);
-        info.put("dbegStatus", created);
-        info.put("status", RequestStatus.NEW);
-        info.put("service", fault.getLong("service"));
-        info.put("dbegExecutor", null);
-        info.put("executorUsr", null);
-        db.execSql(RequestSql.insertInfo(), info);
+        db.insertRec("repair_request_info", Map.of("repair_request", id, "dbeg_status", created,
+                "request_status_type", RequestStatus.NEW, "service", fault.getLong("service")));
         for (StoredPhoto photo : photos) {
             insertPhoto(id, photo.storageKey(), photo.sizeBytes(), author, created, now);
         }

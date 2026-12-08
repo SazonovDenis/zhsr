@@ -178,11 +178,4 @@ final class CheckSql {
                + TagSql.has("check_list_template.code", "code") + " order by check_list_template.sort_order";
     }
 
-    /**
-     * Удалить фото заявок, которые ссылаются на файл. Параметр: key (storage_key).
-     */
-    static String deleteRequestPhotos() {
-        return "delete from repair_request_photo where storage_key = :key";
-    }
-
 }

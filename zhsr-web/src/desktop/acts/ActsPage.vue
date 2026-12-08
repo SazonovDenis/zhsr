@@ -164,7 +164,7 @@ import CellActLines from './cells/CellActLines.vue'
 import CellActNumber from './cells/CellActNumber.vue'
 import ActCancelDialog from './ActCancelDialog.vue'
 import ActRejectDialog from './ActRejectDialog.vue'
-import { useKeptSelection } from '../frame/keptSelection'
+import { useKeptSelection, useKeptState } from '../frame/keptSelection'
 
 /**
  * Акты приёма-передачи между депо, станцией и парком отстоя (Ф-АКТ-02): список, оформление новых, приём вагонов, отказ
@@ -281,6 +281,9 @@ const columns = defineColumns<Transfer>([
 const filter = reactive<TransferFilter>({ states: [ActStatus.PENDING], query: '', from: null, to: null })
 // сортировка таблицы; null — новые сдачи первыми
 const sort = ref<TableSort | null>(null)
+// фильтр и сортировка остаются при возврате на страницу; переход из адреса (applyRouteQuery) их заменяет
+useKeptState('filter', filter)
+useKeptState('sort', sort)
 const rows = shallowRef<Transfer[]>([])
 // выбранная строка остаётся при возврате на страницу
 const selectedId = useKeptSelection()

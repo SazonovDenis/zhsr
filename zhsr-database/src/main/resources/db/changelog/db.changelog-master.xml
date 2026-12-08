@@ -82,4 +82,6 @@
 
     <include file="db/changelog/23-tg-subscription-wagon-optional.xml"/>
 
+    <include file="db/changelog/24-pk-id.xml"/>
+
 </databaseChangeLog>

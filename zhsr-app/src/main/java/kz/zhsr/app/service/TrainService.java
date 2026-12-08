@@ -1534,7 +1534,7 @@ public class TrainService {
         if (tripId == null) {
             return new Place(null, false, null, station == null ? 0 : station, -1, 0, null);
         }
-        DbRec trip = db.loadSqlRec(TrainSql.trip(), Map.of("id", tripId));
+        DbRec trip = db.loadRec("trip", tripId);
         if (trip == null) {
             throw ApiException.notFound("Рейс не найден");
         }
@@ -2150,7 +2150,7 @@ public class TrainService {
             return null;
         }
         long trip = change.getLong("trip");
-        DbRec t = db.loadSqlRec(TrainSql.trip(), Map.of("id", trip));
+        DbRec t = db.loadRec("trip", trip);
         if (!isDepartureStop(t, change.getLong("route_station"))) {
             return null;
         }
@@ -2163,7 +2163,7 @@ public class TrainService {
         DbRec change = journalStore.load(plan);
         // у прицепки на станции отправления это план на рейс: его отрабатывает отметка отправления
         if (change.get("trip") != null && !(change.getInt("change_type") == TrainWagonChangeType.ATTACH
-                && isDepartureStop(db.loadSqlRec(TrainSql.trip(), Map.of("id", change.getLong("trip"))),
+                && isDepartureStop(db.loadRec("trip", change.getLong("trip")),
                 change.getLong("route_station")))) {
             switchPlanResponsibles(change, placeOf(change.getLong("trip"), change.getLong("route_station"),
                     new HashMap<>()), status, newStatus);
@@ -2253,7 +2253,7 @@ public class TrainService {
     private Place placeOf(long trip, Long routeStation, Map<Long, DbRec> tripsById) throws Exception {
         DbRec t = tripsById.get(trip);
         if (t == null) {
-            t = db.loadSqlRec(TrainSql.trip(), Map.of("id", trip));
+            t = db.loadRec("trip", trip);
             tripsById.put(trip, t);
         }
         return new Place(t, t.getLong("trip_status_type") == TripStatus.IN_PROGRESS, routeStation, 0, 0, 0, null);

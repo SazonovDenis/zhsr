@@ -41,13 +41,15 @@
       </FormField>
     </FormSection>
 
-    <!-- проводники: подпись — как подписи полей, справа бледным — сколько назначено; отступ до таблицы — как у поля -->
+    <!-- проводники: подпись — как подписи полей; отступ до таблицы — как у поля -->
     <div class="crew-pick__conductors">
-      <FieldLabel class="row items-center justify-between">
-        <span>{{ t('Проводники') }}</span>
-        <span class="crew-pick__count">{{ t('Назначено проводников в рейс: {n}', { n: selected.length }) }}</span>
-      </FieldLabel>
+      <FieldLabel>{{ t('Проводники') }}</FieldLabel>
       <div v-if="conductorReason" class="zs-sub">{{ conductorReason }}</div>
+      <!-- поиск по ФИО и роли и категория «старший» — отбор в памяти; отметки скрытых фильтром сохраняются -->
+      <!-- справа в том же ряду бледным — сколько назначено -->
+      <PersonFilter v-model="personFilter">
+        <span class="crew-pick__count">{{ countText }}</span>
+      </PersonFilter>
       <!-- таблица, как в списке сотрудников; клик по строке отмечает или снимает -->
       <DataTable
         space-pick
@@ -77,6 +79,8 @@ import FormDialog from '@/shared/components/dialog/FormDialog.vue'
 import FieldLabel from '@/shared/components/form/FieldLabel.vue'
 import FormField from '@/shared/components/form/FormField.vue'
 import FormSection from '@/shared/components/form/FormSection.vue'
+import PersonFilter from '@/shared/components/PersonFilter.vue'
+import { emptyPersonFilter, personMatches } from '@/shared/components/personFilter'
 import DataTable from '@/shared/components/table/DataTable.vue'
 import UserOption from '@/shared/components/UserOption.vue'
 import { dictManager } from '@/shared/dict/DictManager'
@@ -97,7 +101,8 @@ import { CREW_PICK } from './crewPick'
  * Диалог «Поездная бригада» (Ф-РЕЙ-02, Ф-РЕЙ-06): сверху — рейс и станция отправления, ниже — начальник поезда и ПЭМ
  * (назначает планировщик вагонов) и проводники станции отправления и уже назначенные в рейс (набирает планировщик
  * проводников); назначенные отмечены. Начальник поезда и ПЭМ — строками «Списка ФИО» (UserOption), проводники —
- * таблицей с колонками списка сотрудников (staffColumns) и отметкой у ФИО. Проводник, занятый в другом рейсе, показан,
+ * таблицей с колонками списка сотрудников (staffColumns) и отметкой у ФИО; над таблицей — поиск по ФИО и роли и
+ * категория «старший» (PersonFilter), отбор в памяти. Проводник, занятый в другом рейсе, показан,
  * если освободится к отправлению. Новые проводники попадают в
  * нераспределённые, снятые — уходят из бригады и с вагона. «Сохранить» записывает бригаду одной операцией.
  * Открывается через openDialog, результат — true.
@@ -189,11 +194,36 @@ function toggle(id: number) {
   selected.value = selected.value.includes(id) ? selected.value.filter((x) => x !== id) : [...selected.value, id]
 }
 
-// строки проводников — строки списка сотрудников (GET /staff) для кандидатов, в порядке кандидатов
+/** Сколько проводников назначено в рейс: не старших и старших. */
+const countText = computed(() => {
+  const senior = selected.value.filter((id) => candidates.value.find((c) => c.id === id)?.senior).length
+  return t('Назначено в рейс: проводников {plain}, старших {senior}', {
+    senior,
+    plain: selected.value.length - senior,
+  })
+})
+
+// поиск по ФИО и роли (с категорией) и категория «старший» над таблицей проводников
+const personFilter = ref(emptyPersonFilter())
+
+/** Роли и категория проводника строкой — по ним ищет фильтр. */
+function rolesText(row: StaffRow): string {
+  const roles = row.roles.map((id) => dictManager.getValue('Role', id))
+  if (row.categoryType !== null) roles.push(dictManager.getValue('ConductorCategory', row.categoryType))
+  return roles.join(' ')
+}
+
+// строки проводников — строки списка сотрудников (GET /staff) для кандидатов, в порядке кандидатов, прошедшие фильтр
 const staffRows = shallowRef<StaffRow[]>([])
 const conductorRows = computed(() => {
   const byId = new Map(staffRows.value.map((r) => [r.id, r]))
-  return candidates.value.flatMap((c) => byId.get(c.id) ?? [])
+  return candidates.value.flatMap((c) => {
+    const row = byId.get(c.id)
+    if (!row) return []
+    return personMatches(personFilter.value, { name: row.fullName, duty: rolesText(row), senior: c.senior })
+      ? [row]
+      : []
+  })
 })
 
 // колонки списка сотрудников без сортировки: первая — ФИО с отметкой выбора
@@ -222,11 +252,13 @@ function onRowClick(row: StaffRow) {
   if (!conductorReason.value) toggle(row.id)
 }
 
-// пусто — с причиной: кандидаты — проводники депо станции отправления
+// пусто — с причиной: фильтр никого не оставил или кандидаты — проводники депо станции отправления
 const emptyText = computed(() =>
-  props.station
-    ? t('В депо станции {station} нет проводников', { station: props.station })
-    : t('У маршрута рейса нет остановок: станция отправления не задана, проводников выбрать не из кого'),
+  candidates.value.length > 0
+    ? t('Никто не найден')
+    : props.station
+      ? t('В депо станции {station} нет проводников', { station: props.station })
+      : t('У маршрута рейса нет остановок: станция отправления не задана, проводников выбрать не из кого'),
 )
 
 async function save() {
@@ -263,6 +295,7 @@ async function save() {
 .crew-pick__count {
   color: $zs-text-faint;
   font-weight: 400;
+  white-space: nowrap;
 }
 
 .crew-pick__table {

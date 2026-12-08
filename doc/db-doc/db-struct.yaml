@@ -158,8 +158,9 @@ tables:
       code: {type: varchar(20), required: true}
 
   db_info:
-    primary_key: [db_guid]
+    primary_key: [id]
     columns:
+      id: {type: bigint, required: true}
       db_guid: {type: varchar(100), required: true}
       demo: {type: boolean, required: true}
 
@@ -172,8 +173,9 @@ tables:
       name: {type: varchar(255), required: true}
 
   dict_version:
-    primary_key: [name]
+    primary_key: [id]
     columns:
+      id: {type: bigint, required: true}
       name: {type: varchar(50), required: true}
       version: {type: bigint, required: true}
       changed_dt: {type: timestamptz, required: true}
@@ -222,8 +224,9 @@ tables:
       windows: {type: integer}
 
   offline_receipt:
-    primary_key: [client_guid]
+    primary_key: [id]
     columns:
+      id: {type: bigint, required: true}
       client_guid: {type: varchar(36), required: true}
       repair_request: {type: bigint, references: repair_request}
       received_dt: {type: timestamptz, required: true}
@@ -253,8 +256,9 @@ tables:
       created_by_usr: {type: bigint, references: usr}
 
   repair_request_info:
-    primary_key: [repair_request]
+    primary_key: [id]
     columns:
+      id: {type: bigint, required: true}
       repair_request: {type: bigint, required: true, references: repair_request}
       dbeg_status: {type: timestamptz, required: true}
       request_status_type: {type: bigint, required: true, references: request_status_type}
@@ -685,8 +689,9 @@ tables:
       y: {type: 'numeric(9,6)', required: true}
 
   wagon_info:
-    primary_key: [wagon]
+    primary_key: [id]
     columns:
+      id: {type: bigint, required: true}
       wagon: {type: bigint, required: true, references: wagon}
       dbeg_location: {type: timestamptz}
       location_type: {type: bigint, references: location_type}

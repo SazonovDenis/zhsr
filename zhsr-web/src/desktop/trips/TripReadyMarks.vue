@@ -60,7 +60,7 @@ const marks = computed(() =>
 // фон, не отмечено — без фона. Контур у всех: доступная для отметки — цветом шрифта, недоступная — цветом фона
 .ready-marks__mark {
   border: 0.0625rem solid #1d5e2c;
-  border-radius: 62.5rem;
+  border-radius: 0.5em;
   background: transparent;
   color: #1d5e2c;
   font-size: 0.8rem;

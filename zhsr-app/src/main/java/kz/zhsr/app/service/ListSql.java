@@ -13,6 +13,7 @@ import kz.zhsr.core.constants.TrainWagonKind;
 import kz.zhsr.core.constants.TripStatus;
 import kz.zhsr.core.constants.WagonStatus;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -140,36 +141,25 @@ final class ListSql {
                 """.formatted(TripWagonSql.WHERE);
     }
 
-    /**
-     * Поезд каждого вагона сейчас: открытая запись участия по факту - второй проход списка вагонов. Параметр fact -
-     * слой «факт» участия.
-     */
-    static String currentTrains() {
-        return """
-                select train_wagon.wagon, train_wagon.train
-                from train_wagon
-                where train_wagon.kind = :fact and train_wagon.dend is null
-                """;
-    }
-
     /** Параметры {@link #WAGON_AT_PLAN} (кроме at и ids). */
-    static final Map<String, Object> PLAN_AT_PARAMS = Map.of(
-            "planKind", TrainWagonKind.PLAN,
-            "waiting", TrainWagonPlanStatus.WAITING,
-            "attach", TrainWagonChangeType.ATTACH,
-            "detach", TrainWagonChangeType.DETACH,
-            "stationType", LocationType.STATION,
-            "depotType", LocationType.DEPOT,
-            "yardType", LocationType.YARD,
-            "tripType", LocationType.TRIP,
-            "idle", WagonStatus.IN_IDLE,
-            "inTrip", WagonStatus.IN_TRIP);
+    static final Map<String, Object> PLAN_AT_PARAMS = Map.ofEntries(
+            Map.entry("planKind", TrainWagonKind.PLAN),
+            Map.entry("waiting", TrainWagonPlanStatus.WAITING),
+            Map.entry("attach", TrainWagonChangeType.ATTACH),
+            Map.entry("detach", TrainWagonChangeType.DETACH),
+            Map.entry("stationType", LocationType.STATION),
+            Map.entry("depotType", LocationType.DEPOT),
+            Map.entry("yardType", LocationType.YARD),
+            Map.entry("tripType", LocationType.TRIP),
+            Map.entry("idle", WagonStatus.IN_IDLE),
+            Map.entry("inTrip", WagonStatus.IN_TRIP),
+            Map.entry("working", List.of(WagonStatus.IN_IDLE, WagonStatus.IN_TRIP, WagonStatus.RESERVE)));
 
     /**
      * Расположение и состояние каждого вагона на момент at с учётом плана (CTE wagon_at): запись журнала факта,
      * действующая в момент, а если до момента есть ожидающая плановая отцепка или прицепка - её последний результат:
-     * отцепка - вагон на станции отцепки в простое, прицепка - вагон в рейсе в поезде. Исполненный план уже в
-     * журнале факта. Параметры at, {@link #PLAN_AT_PARAMS}.
+     * отцепка - вагон на станции отцепки в простое, прицепка - вагон в рейсе в поезде. Состояние вне рабочего парка
+     * (в ремонте, отставлен) план не меняет: такой вагон план не прицепит. Исполненный план уже в журнале факта. Параметры at, {@link #PLAN_AT_PARAMS}.
      */
     private static final String WAGON_AT_PLAN = """
             plan_last as (
@@ -191,9 +181,11 @@ final class ListSql {
                                           wagon_location.trip) end as place,
                        case plan_last.change_type when :detach then null when :attach then plan_last.trip
                             else wagon_location.trip end as trip,
-                       case plan_last.change_type when :detach then cast(:idle as bigint)
-                            when :attach then cast(:inTrip as bigint) else wagon_status.wagon_status_type end
-                            as wagon_status_type
+                       case when not wagon_status.wagon_status_type = any(:working)
+                                 then wagon_status.wagon_status_type
+                            when plan_last.change_type = :detach then cast(:idle as bigint)
+                            when plan_last.change_type = :attach then cast(:inTrip as bigint)
+                            else wagon_status.wagon_status_type end as wagon_status_type
                 from wagon
                 left join plan_last on plan_last.wagon = wagon.id
                 left join wagon_location on wagon_location.wagon = wagon.id

@@ -51,6 +51,13 @@
             :values="dictChoices('LocationKind')"
             :max-button-count="4"
           />
+          <CbButton
+            v-model="filter.states"
+            label="Состояние"
+            :values="dictChoices('WagonState')"
+            :hidden="[WagonStatus.OUT_OF_SERVICE]"
+            :max-button-count="4"
+          />
         </template>
       </FilterBar>
 
@@ -139,7 +146,8 @@ import { stationSection } from '@/shared/section'
 
 /**
  * Экран «Прицепить вагоны» (Ф-ПОЕ-02, Ф-РЕЙ-02), справа — ответственные за вагоны: как, где и на какую позицию — по тому, где поезд и вагоны (ChangeWhereFields), и список вагонов как основной (GET /wagons):
- * вагоны станции прицепки (станция выбирается одна — в полях экрана), все состояния, кроме «Отставлен». Кроме текущих расположения и состояния — они же на момент прицепки. Вагон, который
+ * вагоны станции прицепки (станция выбирается одна — в полях экрана), фильтр по расположению и состоянию; состояние «Отставлен» не
+ * подбирается. Кроме текущих расположения и состояния — они же на момент прицепки. Вагон, который
  * уже в этом поезде, не выбирается: вместо отметки — замок. Остальные вагоны выбираются; под номером — предупреждения:
  * что будет мешать будущим планам вагона, если прицепить; у отмеченных вагонов они списком под таблицей. Можно ли
  * прицепить, проверяет сервер при сохранении.
@@ -187,17 +195,19 @@ const targetStation = computed<number | null>(() => fields.value?.targetStation 
 /** Момент прицепки: от него считается занятость вагонов. */
 const moment = computed<string>(() => fields.value?.moment ?? props.at)
 
-// станция или участок станции — станция прицепки из полей экрана (выбор станции один); состояние — все, кроме
-// «Отставлен»
+// станция или участок станции — станция прицепки из полей экрана (выбор станции один); состояние — выбранные в
+// фильтре, ничего не выбрано — все, кроме «Отставлен»
 const filter = reactive<WagonFilter>({
   number: props.number ?? '',
   station: null,
   section: null,
   trip: null,
   locationKinds: [],
-  states: [WagonStatus.IN_IDLE, WagonStatus.IN_TRIP, WagonStatus.IN_REPAIR, WagonStatus.RESERVE],
+  states: [],
   at: props.at,
 })
+/** Состояния вагонов для подбора: ничего не выбрано — все, кроме «Отставлен». */
+const ATTACH_STATES = [WagonStatus.IN_IDLE, WagonStatus.IN_TRIP, WagonStatus.IN_REPAIR, WagonStatus.RESERVE]
 // подбор по участку: у станции в участке отбираются вагоны всего участка, иначе - станции
 function setPlace(station: number | null) {
   const section = stationSection(station)
@@ -315,7 +325,12 @@ async function load() {
   try {
     await busy.run(async () => {
       const list = await fetchWagons(
-        wagonQuery({ ...filter, at: moment.value, plan: mode.value === 'plan' }),
+        wagonQuery({
+          ...filter,
+          states: filter.states.length > 0 ? filter.states : ATTACH_STATES,
+          at: moment.value,
+          plan: mode.value === 'plan',
+        }),
         sort.value,
       )
       const ids = list.map((w) => w.id)

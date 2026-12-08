@@ -107,7 +107,7 @@ import { loadCurrentUser } from '@/shared/user'
 import DesktopFrame from '../frame/DesktopFrame.vue'
 import { staffColumns } from './staffColumns'
 import StaffPeriodDialog from './StaffPeriodDialog.vue'
-import { useKeptSelection } from '../frame/keptSelection'
+import { useKeptSelection, useKeptState } from '../frame/keptSelection'
 
 /**
  * Сотрудники: фильтры (поиск по ФИО, логину и телефону, станция текущего депо, рейс, поезд) и таблица — ФИО, роли,
@@ -151,6 +151,8 @@ const rowMenu: RowMenuItem<StaffRow>[] = [
 ]
 
 const filter = reactive<StaffFilter>({ search: '', station: null, trip: null, train: null })
+// фильтр и сортировка остаются при возврате на страницу
+useKeptState('filter', filter)
 const rows = shallowRef<StaffRow[]>([])
 // общее ожидание страницы: спиннер на таблице — на всю цепочку загрузок (справочники, список)
 const busy = provideBusy()
@@ -162,6 +164,7 @@ usePageSearchEsc(
   selectedId,
 )
 const sort = ref<TableSort | null>(null)
+useKeptState('sort', sort)
 // ошибка загрузки показывается на месте строк таблицы
 const loadError = ref<ShownError | null>(null)
 

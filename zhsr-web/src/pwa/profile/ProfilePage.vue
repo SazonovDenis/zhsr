@@ -55,8 +55,8 @@
           :loading="telegram.loading.value"
           :label="
             telegram.state.value.subscribed
-              ? t('Отписаться от уведомлений в Telegram')
-              : t('Подписаться на уведомления в Telegram')
+              ? t('Отписаться от уведомлений')
+              : t('Уведомления в Telegram')
           "
           @click="onTelegram"
         />

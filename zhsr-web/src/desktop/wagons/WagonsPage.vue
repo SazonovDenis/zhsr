@@ -117,7 +117,7 @@ import WagonPanel from './WagonPanel.vue'
 import WagonNewDialog from './WagonNewDialog.vue'
 import { addWagonReason, TRANSFER_TARGETS, wagonTransfers } from './wagonActions'
 import { wagonsColumns } from './wagonsColumns'
-import { useKeptSelection } from '../frame/keptSelection'
+import { useKeptSelection, useKeptState } from '../frame/keptSelection'
 
 /** Список вагонов: фильтры и таблица. */
 
@@ -182,17 +182,16 @@ const rowMenu: RowMenuItem<WagonRow>[] = [
 ]
 
 const route = useRoute()
-// ?number= — поиск по номеру (переход из чек-листа или описи); из адреса параметр убирается
-const filter = reactive<WagonFilter>({
-  number: typeof route.query.number === 'string' ? route.query.number : '',
-  station: null,
-  trip: null,
-  locationKinds: [],
-  states: [],
-})
+const filter = reactive<WagonFilter>({ number: '', station: null, trip: null, locationKinds: [], states: [] })
+// фильтр остаётся при возврате на страницу
+useKeptState('filter', filter)
+// ?number= — поиск по номеру (переход из чек-листа или описи), остальные фильтры сброшены; из адреса параметр убирается
+if (typeof route.query.number === 'string') {
+  Object.assign(filter, { number: route.query.number, station: null, trip: null, locationKinds: [], states: [] })
+}
 if (route.query.number !== undefined) void router.replace({ name: 'wagons' })
 // вагон, который выбрать после первой загрузки: переход по номеру — строка с этим номером выделяется
-let pickNumber = filter.number.trim()
+let pickNumber = typeof route.query.number === 'string' ? route.query.number.trim() : ''
 // поиск по номеру: фильтры скрыты, сервер их не применяет (Ф-ВАГ-04)
 const searching = computed(() => filter.number.trim() !== '')
 
@@ -209,6 +208,7 @@ usePageSearchEsc(
 // правая панель: рядом со списком на широком окне, поверх него — на узком
 const panel = useSidePanel(selectedId)
 const sort = ref<TableSort | null>(null)
+useKeptState('sort', sort)
 const selected = computed(() => rows.value.find((row) => row.id === selectedId.value) ?? null)
 // фильтр «Рейс»: все рейсы, у каждого — его маршрут (остановки, длина и вид маршрута в строке рейса)
 const trips = shallowRef<TripOption[]>([])

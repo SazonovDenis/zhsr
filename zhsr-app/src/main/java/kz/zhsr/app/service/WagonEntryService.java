@@ -87,7 +87,7 @@ public class WagonEntryService {
         }
         try {
             for (String table : WAGON_JOURNALS) {
-                db.execSql("delete from " + table + " where wagon = :id", Map.of("id", id));
+                db.deleteRec(table, Map.of("wagon", id));
             }
             db.deleteRec("wagon", id);
         } catch (Exception e) {
