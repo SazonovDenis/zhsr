@@ -3,7 +3,7 @@ set -e
 
 # Обновление на сервере до опубликованных образов (после ./build-app-docker-push), с машины разработчика.
 #   ./remote-update                  - все части приложения
-#   ./remote-update app database ... - только указанные: ключи app, database, web (install/images.sh)
+#   ./remote-update app database ... - только указанные: ключи app, database, events, web (install/images.sh)
 # Изменилась структура БД (changeSet) - не обновление, а ./remote-reset: БД пересоздаётся с нуля.
 
 # все пути - от корня проекта

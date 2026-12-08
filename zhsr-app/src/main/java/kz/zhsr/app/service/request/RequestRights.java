@@ -1,11 +1,11 @@
 package kz.zhsr.app.service.request;
 
 import kz.zhsr.app.auth.CurrentUser;
-import kz.zhsr.app.constants.CrewDuty;
-import kz.zhsr.app.constants.RequestStatus;
-import kz.zhsr.app.constants.RoleType;
 import kz.zhsr.app.dto.request.RequestRow;
 import kz.zhsr.app.service.ApiException;
+import kz.zhsr.core.constants.CrewDuty;
+import kz.zhsr.core.constants.RequestStatus;
+import kz.zhsr.core.constants.RoleType;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;

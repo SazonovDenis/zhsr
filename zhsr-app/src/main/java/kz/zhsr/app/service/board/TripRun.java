@@ -1,9 +1,9 @@
 package kz.zhsr.app.service.board;
 
 import kz.kis.kiscore.model.DbRec;
-import kz.zhsr.app.constants.TripStatus;
 import kz.zhsr.app.dto.analytics.GeoStop;
 import kz.zhsr.app.service.analytics.RouteLine;
+import kz.zhsr.core.constants.TripStatus;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;

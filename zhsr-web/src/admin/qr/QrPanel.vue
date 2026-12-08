@@ -1,6 +1,7 @@
 <template>
   <div class="qr-panel">
-    <div class="column q-gutter-y-xs">
+    <!-- у кода со своим полным адресом (бот Telegram) базового адреса нет -->
+    <div v-if="!first?.url" class="column q-gutter-y-xs">
       <FieldLabel>{{ t('Базовый адрес') }}</FieldLabel>
       <TextInput v-model="base" mono />
     </div>
@@ -60,7 +61,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import { t } from '@/boot/i18n'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
@@ -90,7 +91,8 @@ import { buildZip } from './zip'
  * объектов и остаются при смене отметок. Первый отмеченный объект — готовый адрес с ссылкой «Открыть» (новое окно,
  * для проверки) и картинка. Над «Скачать» — имя файла обычным шрифтом. Отмечено несколько объектов — коды не показываются, вместо них миниатюры сеткой (2×2, затем 3×3 и 3×N) и имя архива; «Скачать» отдаёт zip с кодом каждого объекта. Базовый адрес по умолчанию — адрес, с которого открыто приложение.
  */
-const props = defineProps<{ items: QrItem[] }>()
+// defaultTopText — текст сверху для вида кодов: меняется вместе с видом
+const props = defineProps<{ items: QrItem[]; defaultTopText: string }>()
 
 const FORMATS = [
   { id: 'svg', text: 'SVG' },
@@ -103,7 +105,11 @@ const THUMB_WIDTH = 240
 const PREVIEW_WIDTH = 400
 
 const base = ref(window.location.origin)
-const topText = ref(t('Онлайн табло и подача жалоб'))
+const topText = ref(props.defaultTopText)
+watch(
+  () => props.defaultTopText,
+  (text) => (topText.value = text),
+)
 const bottomText = ref('')
 const format = ref<QrFormat>('svg')
 const pngSize = ref(1024)
@@ -112,7 +118,7 @@ const error = ref<ShownError | null>(null)
 
 const first = computed(() => props.items[0] ?? null)
 function urlOf(item: QrItem): string {
-  return qrUrl(base.value, item.path)
+  return item.url ?? qrUrl(base.value, item.path)
 }
 function optionsOf(item: QrItem): QrOptions {
   return {

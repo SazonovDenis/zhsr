@@ -1,7 +1,7 @@
 package kz.zhsr.app.service;
 
-import kz.zhsr.app.constants.CrewDuty;
 import kz.zhsr.app.dto.trip.TripCrew;
+import kz.zhsr.core.constants.CrewDuty;
 
 import java.util.ArrayList;
 import java.util.HashSet;

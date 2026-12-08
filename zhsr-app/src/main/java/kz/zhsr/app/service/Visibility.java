@@ -1,8 +1,8 @@
 package kz.zhsr.app.service;
 
 import kz.zhsr.app.auth.CurrentUser;
-import kz.zhsr.app.constants.TripStatus;
-import kz.zhsr.app.constants.RoleType;
+import kz.zhsr.core.constants.RoleType;
+import kz.zhsr.core.constants.TripStatus;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;

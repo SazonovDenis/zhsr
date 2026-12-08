@@ -7,18 +7,19 @@ import kz.kis.kisdbtools.repository.Db;
 import kz.kis.kisdbtools.repository.DbRecMapper;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
-import kz.zhsr.app.constants.ActStatus;
-import kz.zhsr.app.constants.RoleType;
 import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.dto.ref.TripRef;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.wagon.TransferFilter;
-import kz.zhsr.app.dto.wagon.TransferUser;
 import kz.zhsr.app.dto.wagon.TransferPlace;
 import kz.zhsr.app.dto.wagon.TransferPlaceWagons;
 import kz.zhsr.app.dto.wagon.TransferRow;
+import kz.zhsr.app.dto.wagon.TransferUser;
 import kz.zhsr.app.dto.wagon.TransferWagon;
 import kz.zhsr.app.service.check.CheckService;
+import kz.zhsr.app.service.telegram.TgNotify;
+import kz.zhsr.core.constants.ActStatus;
+import kz.zhsr.core.constants.RoleType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -115,11 +116,13 @@ public class TransferService {
     private final RefResolver refResolver;
     private final SectionService sectionService;
     private final CheckService checkService;
+    private final TgNotify tgNotify;
 
     public TransferService(Db db, CurrentUserService currentUserService, Visibility visibility,
                            WagonJournal wagonJournal, ResponsibleService responsibleService,
                            ListService listService, RefResolver refResolver,
-                           SectionService sectionService, CheckService checkService) {
+                           SectionService sectionService, CheckService checkService, TgNotify tgNotify) {
+        this.tgNotify = tgNotify;
         this.sectionService = sectionService;
         this.checkService = checkService;
         this.db = db;
@@ -358,8 +361,8 @@ public class TransferService {
     }
 
     /**
-     * Оформить акт: принимающая сторона и администратор проводят его сразу, передающая - оставляет ждать приёма.
-     * Ответственный за вагоны назначается сразу, временем акта.
+     * Оформить акт: принимающая сторона и администратор проводят его сразу, передающая - оставляет ждать приёма
+     * (сообщение принимающей стороне в Telegram). Ответственный за вагоны назначается сразу, временем акта.
      */
     @Transactional
     public TransferRow create(TransferBody body) throws Exception {
@@ -438,6 +441,8 @@ public class TransferService {
             }
             if (immediate) {
                 moveWagons(id, time);
+            } else {
+                tgNotify.actPending(id, station, takerRole(to), me.id(), time);
             }
         } catch (ApiException e) {
             throw e;

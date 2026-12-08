@@ -1,4 +1,4 @@
-import type { RouteRecordRaw } from 'vue-router'
+import type { RouteLocationNormalized, RouteLocationRaw, RouteRecordRaw } from 'vue-router'
 
 import { isLoginRequired, isPasswordChangeRequired } from '@/api/http'
 import { requireAnalytics } from '@/shared/analytics/rights'
@@ -16,6 +16,11 @@ declare module 'vue-router' {
      * на него, а не на главную части
      */
     pair?: string
+    /**
+     * парный маршрут с параметрами из адреса страницы, например заявка из ?request=id; вернул undefined или нет —
+     * переход на pair
+     */
+    pairTo?: (route: RouteLocationNormalized) => RouteLocationRaw | undefined
     /** мобильная часть: страница с нижней панелью вкладок («Рейс», «Заявки», «Профиль» и другие) */
     tabs?: boolean
     /** мобильная часть: заголовок окна в шапке, на русском; нет — название системы */
@@ -261,7 +266,14 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'requests',
         name: 'requests',
-        meta: { pair: 'pwa-requests' },
+        meta: {
+          pair: 'pwa-requests',
+          // ссылка на заявку (?request=id&number=номер, например из уведомления в Telegram) на телефоне — её карточка
+          pairTo: (route) =>
+            Number(route.query.request) > 0
+              ? { name: 'pwa-request', params: { id: String(route.query.request) } }
+              : undefined,
+        },
         component: () => desktop().then((m) => m.RequestsPage),
       },
       { path: 'checks', name: 'checks', component: () => desktop().then((m) => m.ChecksPage) },

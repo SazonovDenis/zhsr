@@ -1,4 +1,4 @@
-# zhsr на сервере: БД, хранилище файлов, миграции, сервер, nginx. Образы приложения - sazonovden/zhsr-*:latest.
+# zhsr на сервере: БД, хранилище файлов, миграции, сервер, рассыльщик уведомлений, nginx. Образы приложения - sazonovden/zhsr-*:latest.
 # Память рассчитана на 2 ГБ (t4g.small) со swap 2 ГБ (setup.sh); на машине больше - поднять mem_limit и JAVA_OPTS.
 # Параметры - .env рядом.
 
@@ -59,6 +59,24 @@ services:
     mem_limit: 640m
     environment:
       - JAVA_OPTS=-Xms128m -Xmx384m
+    depends_on:
+      zhsr-database:
+        condition: service_completed_successfully
+      zhsr-s3:
+        condition: service_started
+    volumes:
+      - ./.env:/app/.env:ro
+
+  # Рассыльщик уведомлений: бот Telegram и отправка очереди сообщений; работает с БД и хранилищем файлов (фото к
+  # уведомлениям), наружу не открыт.
+  # Без TG_BOT_TOKEN в .env бот не запускается. Процесс - только один: Telegram отдаёт сообщения бота одному получателю
+  zhsr-events:
+    image: sazonovden/zhsr-events:latest
+    container_name: zhsr-events
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      - JAVA_OPTS=-Xms64m -Xmx160m
     depends_on:
       zhsr-database:
         condition: service_completed_successfully

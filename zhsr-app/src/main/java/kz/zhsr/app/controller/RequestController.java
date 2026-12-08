@@ -13,7 +13,7 @@ import kz.zhsr.app.dto.request.StaffCandidate;
 import kz.zhsr.app.dto.request.WagonRequestCount;
 import kz.zhsr.app.service.request.RequestAction;
 import kz.zhsr.app.service.request.RequestService;
-import kz.zhsr.app.service.storage.FileStorage;
+import kz.zhsr.core.storage.FileStorage;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;

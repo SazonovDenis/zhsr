@@ -6,7 +6,6 @@ import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
-import kz.zhsr.app.constants.LocationType;
 import kz.zhsr.app.constants.TrainWagonChangeType;
 import kz.zhsr.app.constants.WagonResponsibleKind;
 import kz.zhsr.app.dto.ref.CheckTemplateRef;
@@ -15,6 +14,7 @@ import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.wagon.TransferPlace;
 import kz.zhsr.app.dto.wagon.WagonJournalRow;
 import kz.zhsr.app.dto.wagon.WagonPlace;
+import kz.zhsr.core.constants.LocationType;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;

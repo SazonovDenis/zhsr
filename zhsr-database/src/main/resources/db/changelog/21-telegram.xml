@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- Уведомления в Telegram. Пишет в таблицы и zhsr-app (токен привязки, уведомления о рабочих событиях),
+         и рассыльщик zhsr-events (чаты, подписки пассажиров, уведомления о начале рейса, итог отправки). -->
+
+    <!-- язык интерфейса сотрудника: ru, kk, en; на этом языке сотрудник получает уведомления; пусто - ru -->
+    <changeSet id="21-telegram-usr-lang" author="zhsr">
+        <addColumn tableName="usr">
+            <column name="lang" type="varchar(2)"/>
+        </addColumn>
+    </changeSet>
+
+    <!-- Чат Telegram, в котором пользователь запустил бота. Один чат - одна запись.
+         usr - сотрудник, привязавший чат к себе; пусто - чат пассажира. Привязка сохраняется и после отписки.
+         lang - язык Telegram пользователя (ru, kk, en, иначе ru); уведомления сотруднику идут на языке usr.lang.
+         name - имя в Telegram (@username или имя и фамилия), для показа администратору.
+         disabled - чат не получает уведомлений: сотрудник отписался или пользователь заблокировал бота. Новый /start
+         от пользователя (по ссылке подписки или по QR-коду вагона) снимает признак. -->
+    <changeSet id="21-telegram-tg_chat" author="zhsr">
+        <createTable tableName="tg_chat">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="chat_id" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="usr" type="bigint"/>
+            <column name="lang" type="varchar(2)" defaultValue="ru">
+                <constraints nullable="false"/>
+            </column>
+            <column name="name" type="varchar(255)"/>
+            <column name="disabled" type="boolean" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="21-telegram-uq_tg_chat_chat_id" author="zhsr">
+        <addUniqueConstraint tableName="tg_chat" columnNames="chat_id" constraintName="uq_tg_chat_chat_id"/>
+    </changeSet>
+
+    <changeSet id="21-telegram-fk_tg_chat_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="tg_chat" baseColumnNames="usr" constraintName="fk_tg_chat_usr"
+                                 referencedTableName="usr" referencedColumnNames="id"/>
+    </changeSet>
+
+    <!-- у сотрудника не больше одного действующего чата: подписка на другом телефоне отключает прежний чат -->
+    <changeSet id="21-telegram-ux_tg_chat_usr" author="zhsr">
+        <sql>create unique index ux_tg_chat_usr on tg_chat (usr) where usr is not null and not disabled</sql>
+    </changeSet>
+
+    <!-- Токен привязки чата к сотруднику: zhsr-app выдаёт токен по кнопке «Подписаться», ссылка
+         t.me/<бот>?start=<токен> передаёт токен боту. Бот привязывает чат к usr и удаляет токен.
+         Токен после expire_dt недействителен. -->
+    <changeSet id="21-telegram-tg_link_token" author="zhsr">
+        <createTable tableName="tg_link_token">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="token" type="varchar(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="usr" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="expire_dt" type="timestamptz">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="21-telegram-uq_tg_link_token_token" author="zhsr">
+        <addUniqueConstraint tableName="tg_link_token" columnNames="token" constraintName="uq_tg_link_token_token"/>
+    </changeSet>
+
+    <changeSet id="21-telegram-fk_tg_link_token_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="tg_link_token" baseColumnNames="usr" constraintName="fk_tg_link_token_usr"
+                                 referencedTableName="usr" referencedColumnNames="id"/>
+    </changeSet>
+
+    <!-- Подписка пассажира на рейс: пассажир отсканировал QR-код вагона (t.me/<бот>?start=w<номер вагона>), бот
+         подписал чат на текущий или ближайший рейс вагона. wagon - вагон, чей QR-код отсканирован (для будущих
+         жалоб и вопросов из бота). Подписка не снимается. -->
+    <changeSet id="21-telegram-tg_trip_subscription" author="zhsr">
+        <createTable tableName="tg_trip_subscription">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="tg_chat" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="trip" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="wagon" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="21-telegram-uq_tg_trip_subscription_tg_chat_trip" author="zhsr">
+        <addUniqueConstraint tableName="tg_trip_subscription" columnNames="tg_chat, trip"
+                             constraintName="uq_tg_trip_subscription_tg_chat_trip"/>
+    </changeSet>
+
+    <changeSet id="21-telegram-fk_tg_trip_subscription_tg_chat" author="zhsr">
+        <addForeignKeyConstraint baseTableName="tg_trip_subscription" baseColumnNames="tg_chat"
+                                 constraintName="fk_tg_trip_subscription_tg_chat"
+                                 referencedTableName="tg_chat" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="21-telegram-fk_tg_trip_subscription_trip" author="zhsr">
+        <addForeignKeyConstraint baseTableName="tg_trip_subscription" baseColumnNames="trip"
+                                 constraintName="fk_tg_trip_subscription_trip"
+                                 referencedTableName="trip" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="21-telegram-fk_tg_trip_subscription_wagon" author="zhsr">
+        <addForeignKeyConstraint baseTableName="tg_trip_subscription" baseColumnNames="wagon"
+                                 constraintName="fk_tg_trip_subscription_wagon"
+                                 referencedTableName="wagon" referencedColumnNames="id"/>
+    </changeSet>
+
+    <!-- подписчики рейса: рассыльщик ищет их по рейсу, когда рейс отправился -->
+    <changeSet id="21-telegram-ix_tg_trip_subscription_trip" author="zhsr">
+        <createIndex tableName="tg_trip_subscription" indexName="ix_tg_trip_subscription_trip">
+            <column name="trip"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- Очередь уведомлений в Telegram: одна запись - одно сообщение в один чат.
+         kind - вид события (kz.zhsr.core.telegram.TgKind). text - готовый текст на языке получателя, со ссылкой.
+         dedup_key - ключ события без получателя (например, request-assigned:<заявка>): одно событие попадает в чат
+         не больше одного раза.
+         Рассыльщик отправляет записи без sent_dt и failed_dt, у которых наступило next_try_dt. Неудачная попытка
+         увеличивает attempt_count, записывает error и сдвигает next_try_dt. sent_dt - сообщение отправлено.
+         failed_dt - рассыльщик прекратил попытки (исчерпаны попытки, истёк срок или чат отключён). -->
+    <changeSet id="21-telegram-tg_message" author="zhsr">
+        <createTable tableName="tg_message">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="tg_chat" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="kind" type="integer">
+                <constraints nullable="false"/>
+            </column>
+            <column name="text" type="text">
+                <constraints nullable="false"/>
+            </column>
+            <column name="dedup_key" type="varchar(200)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_dt" type="timestamptz" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+            <column name="next_try_dt" type="timestamptz" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+            <column name="attempt_count" type="integer" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="sent_dt" type="timestamptz"/>
+            <column name="failed_dt" type="timestamptz"/>
+            <column name="error" type="text"/>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="21-telegram-fk_tg_message_tg_chat" author="zhsr">
+        <addForeignKeyConstraint baseTableName="tg_message" baseColumnNames="tg_chat" constraintName="fk_tg_message_tg_chat"
+                                 referencedTableName="tg_chat" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="21-telegram-uq_tg_message_tg_chat_dedup_key" author="zhsr">
+        <addUniqueConstraint tableName="tg_message" columnNames="tg_chat, dedup_key"
+                             constraintName="uq_tg_message_tg_chat_dedup_key"/>
+    </changeSet>
+
+    <changeSet id="21-telegram-ck_tg_message_result" author="zhsr">
+        <sql>alter table tg_message add constraint ck_tg_message_result check (sent_dt is null or failed_dt is null)</sql>
+    </changeSet>
+
+    <!-- ожидающие отправки: рассыльщик выбирает их по next_try_dt -->
+    <changeSet id="21-telegram-ix_tg_message_next_try_dt" author="zhsr">
+        <sql>create index ix_tg_message_next_try_dt on tg_message (next_try_dt) where sent_dt is null and failed_dt is null</sql>
+    </changeSet>
+
+</databaseChangeLog>

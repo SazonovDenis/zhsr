@@ -1,14 +1,15 @@
 package kz.zhsr.app.service.request;
 
-import kz.zhsr.app.constants.LocationType;
-import kz.zhsr.app.constants.RequestStatus;
 import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.dto.request.RequestFilter;
 import kz.zhsr.app.service.SqlQuery;
 import kz.zhsr.app.service.SqlWhere;
+import kz.zhsr.core.constants.LocationType;
+import kz.zhsr.core.constants.RequestStatus;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -160,8 +161,9 @@ final class RequestSql {
     static SqlQuery list(RequestFilter filter, long me, Map<String, Object> visibility, List<Long> ended,
                          boolean byStatus, ListSort sort) {
         SqlWhere where = new SqlWhere();
-        // поиск, совпавший с номером вагона целиком, показывает заявки этого вагона в любом списке и независимо от
-        // видимости; иначе отбор списка: «созданные мной», «мне на исполнение», «все» - видные сотруднику
+        // поиск, совпавший с номером вагона или заявки целиком, показывает заявки этого вагона или эту заявку в любом
+        // списке и независимо от видимости; иначе отбор списка: «созданные мной», «мне на исполнение», «все» - видные
+        // сотруднику
         boolean byQuery = filter.query() != null && !filter.query().isBlank();
         String scope = null;
         if ("mine".equals(filter.scope())) {
@@ -172,10 +174,13 @@ final class RequestSql {
             scope = SEEN;
         }
         if (scope != null) {
-            where.add(byQuery ? "(" + scope + " or wagon.number = :wagonNumber)" : scope, "me", me);
+            where.add(byQuery
+                    ? "(" + scope + " or wagon.number = :wagonNumber or repair_request.number = :requestNumber)"
+                    : scope, "me", me);
             visibility.forEach(where::param);
             if (byQuery) {
                 where.param("wagonNumber", filter.query().trim());
+                where.param("requestNumber", filter.query().trim().toUpperCase(Locale.ROOT));
             }
         }
         if (filter.query() != null && !filter.query().isBlank()) {
@@ -244,12 +249,6 @@ final class RequestSql {
         return "select repair_request.id\n" + FROM + "where repair_request.id = :id and " + VISIBLE + "\n";
     }
 
-    /**
-     * Видна ли заявка сотруднику ({@link #SEEN}): строка есть - видна. Параметры: id, me и параметры {@link #SEEN}.
-     */
-    static String seen() {
-        return "select repair_request.id\n" + FROM + "where repair_request.id = :id and " + SEEN + "\n";
-    }
 
     /**
      * Наибольший номер заявки с префиксом (код компании и год): номера одной длины, поэтому наибольший по строке -

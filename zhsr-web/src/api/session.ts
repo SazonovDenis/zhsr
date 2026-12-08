@@ -57,6 +57,8 @@ export interface CurrentUser {
   dbGuid: string
   /** текущие версии справочников */
   dictVersions: Partial<Record<DictName, string>>
+  /** язык интерфейса, выбранный сотрудником: ru, kk, en; null — не выбирал */
+  lang: string | null
 }
 
 /**
@@ -72,6 +74,11 @@ export async function login(username: string, password: string): Promise<void> {
  */
 export async function changePassword(oldPassword: string, newPassword: string): Promise<void> {
   await http.post('/session/password', { oldPassword, newPassword })
+}
+
+/** Запомнить язык интерфейса вошедшего пользователя: на нём приходят уведомления в Telegram. */
+export async function saveLang(lang: string): Promise<void> {
+  await http.post('/session/lang', { lang })
 }
 
 /** Завершить сеанс пользователя на сервере. */

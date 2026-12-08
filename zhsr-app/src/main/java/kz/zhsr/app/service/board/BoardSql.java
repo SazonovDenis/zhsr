@@ -1,7 +1,5 @@
 package kz.zhsr.app.service.board;
 
-import kz.zhsr.app.service.TripWagonSql;
-
 /**
  * SQL {@link BoardService}. Параметры запросов - в описании каждого метода.
  */
@@ -71,23 +69,5 @@ final class BoardSql {
                      and train_geo_location.dt <= coalesce(trip.arrived_dt, :to)
                 where trip.id = any(:trips)
                 order by trip.id, train_geo_location.dt""";
-    }
-
-    /**
-     * Рейс вагона: рейсы поезда, в составе которого вагон (train_wagon по правилу {@link TripWagonSql#WHERE}); идущий
-     * рейс раньше планового, плановые - по времени отправления. Параметры number, tripInProgress, tripPlanned и
-     * {@link TripWagonSql#PARAMS}.
-     */
-    static String wagonTrip() {
-        return """
-                select trip.id
-                from wagon
-                join train_wagon on train_wagon.wagon = wagon.id
-                join trip on trip.train = train_wagon.train
-                where wagon.number = :number
-                  and trip.trip_status_type in (:tripInProgress, :tripPlanned)
-                  and %s
-                order by (trip.trip_status_type = :tripInProgress) desc, trip.planned_dt
-                limit 1""".formatted(TripWagonSql.WHERE);
     }
 }

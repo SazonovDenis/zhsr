@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- фото к сообщению в Telegram: массив JSON ключей файлов в хранилище файлов (S3, storage_key) по порядку,
+         не больше 10; рассыльщик отправляет фото альбомом, текст сообщения - подписью; пусто - сообщение без фото -->
+    <changeSet id="22-tg-message-photos" author="zhsr">
+        <addColumn tableName="tg_message">
+            <column name="photos" type="jsonb"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

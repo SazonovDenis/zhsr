@@ -1,6 +1,6 @@
 package kz.zhsr.app.config;
 
-import kz.zhsr.app.service.storage.*;
+import kz.zhsr.core.storage.*;
 import org.slf4j.*;
 import org.springframework.boot.context.event.*;
 import org.springframework.context.*;

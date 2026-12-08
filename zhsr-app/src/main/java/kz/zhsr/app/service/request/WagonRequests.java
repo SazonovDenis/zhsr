@@ -1,8 +1,8 @@
 package kz.zhsr.app.service.request;
 
 import kz.kis.kisdbtools.repository.Db;
-import kz.zhsr.app.constants.Severity;
 import kz.zhsr.app.dto.request.WagonRequestCount;
+import kz.zhsr.core.constants.Severity;
 import org.springframework.stereotype.Component;
 
 import java.util.List;

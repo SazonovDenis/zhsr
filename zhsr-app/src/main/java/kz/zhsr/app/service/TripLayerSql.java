@@ -1,9 +1,9 @@
 package kz.zhsr.app.service;
 
-import kz.zhsr.app.constants.TripStatus;
 import kz.zhsr.app.constants.WagonResponsibleKind;
 import kz.zhsr.app.constants.WagonResponsiblePlanStatus;
 import kz.zhsr.app.constants.WagonResponsibleTripPoint;
+import kz.zhsr.core.constants.TripStatus;
 
 import java.util.HashMap;
 import java.util.Map;

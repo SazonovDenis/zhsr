@@ -1,6 +1,6 @@
 #!/bin/sh
 
-# Журнал сервиса в реальном времени: ./app-logs [zhsr-app|zhsr-nginx|zhsr-database|zhsr-db|zhsr-s3], по умолчанию zhsr-app
+# Журнал сервиса в реальном времени: ./app-logs [zhsr-app|zhsr-events|zhsr-nginx|zhsr-database|zhsr-db|zhsr-s3], по умолчанию zhsr-app
 
 cd "$(dirname "$0")"
 

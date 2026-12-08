@@ -53,12 +53,14 @@ DEPLOY_SSH_PASSWORD='<пароль>'
 ### Частичное обновление
 
 Скрипты `./build-app`, `./build-app-docker-push` и `./remote-update` принимают ключи `app` (сервер), `database`
-(миграции БД) и `web` (фронт и nginx): тогда скрипты собирают, публикуют и обновляют на сервере только эти части. Без
-ключей скрипты обрабатывают всё приложение.
+(миграции БД), `events` (рассыльщик уведомлений) и `web` (фронт и nginx): тогда скрипты собирают, публикуют и
+обновляют на сервере только эти части. Без ключей скрипты обрабатывают всё приложение. Модуль `zhsr-core` входит и в
+сервер, и в рассыльщик: после его изменения разработчик обновляет обе части.
 
 | Что изменилось                                    | Команды                                                                                                  |
 |---------------------------------------------------|----------------------------------------------------------------------------------------------------------|
 | Сервер (`zhsr-app`)                               | `./build-app app && ./build-app-docker-push app`, затем `./remote-update app`                            |
+| Рассыльщик уведомлений (`zhsr-events`)            | `./build-app events && ./build-app-docker-push events`, затем `./remote-update events`                   |
 | Фронт (`zhsr-web`)                                | `./build-app web && ./build-app-docker-push web`, затем `./remote-update web`                            |
 | Конфигурация nginx                                | `./build-app web && ./build-app-docker-push web`, затем `./remote-update web`                            |
 | Миграции БД без изменения прежних changeSet       | `./build-app database app && ./build-app-docker-push database app`, затем `./remote-update database app` |

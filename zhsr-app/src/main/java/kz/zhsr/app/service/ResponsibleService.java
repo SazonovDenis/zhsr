@@ -4,12 +4,12 @@ import kz.kis.kiscore.model.DbRec;
 import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUserService;
-import kz.zhsr.app.constants.ConductorCategory;
-import kz.zhsr.app.constants.CrewDuty;
-import kz.zhsr.app.constants.TrainWagonKind;
-import kz.zhsr.app.constants.TripStatus;
 import kz.zhsr.app.dto.ref.TripRef;
 import kz.zhsr.app.dto.wagon.ResponsibleCandidate;
+import kz.zhsr.core.constants.ConductorCategory;
+import kz.zhsr.core.constants.CrewDuty;
+import kz.zhsr.core.constants.TrainWagonKind;
+import kz.zhsr.core.constants.TripStatus;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;

@@ -6,8 +6,6 @@ import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.constants.BoardKind;
 import kz.zhsr.app.constants.BoardState;
 import kz.zhsr.app.constants.BoardTrainStatus;
-import kz.zhsr.app.constants.TransportType;
-import kz.zhsr.app.constants.TripStatus;
 import kz.zhsr.app.dto.board.Board;
 import kz.zhsr.app.dto.board.BoardRow;
 import kz.zhsr.app.dto.board.BoardStation;
@@ -17,8 +15,10 @@ import kz.zhsr.app.dto.board.BoardTrip;
 import kz.zhsr.app.dto.board.BoardWagon;
 import kz.zhsr.app.dto.route.MapPoint;
 import kz.zhsr.app.service.ApiException;
-import kz.zhsr.app.service.TripWagonSql;
 import kz.zhsr.app.service.analytics.RouteLine;
+import kz.zhsr.core.TripWagonSql;
+import kz.zhsr.core.constants.TransportType;
+import kz.zhsr.core.constants.TripStatus;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
@@ -307,11 +307,7 @@ public class BoardService {
 
     /** Рейс вагона: идущий либо ближайший плановый рейс поезда, в составе которого вагон; нет такого - 404. */
     public BoardWagon wagon(String number) throws Exception {
-        Map<String, Object> params = new HashMap<>(TripWagonSql.PARAMS);
-        params.put("number", number);
-        params.put("tripInProgress", TripStatus.IN_PROGRESS);
-        params.put("tripPlanned", TripStatus.PLANNED);
-        List<DbRec> found = db.loadSql(BoardSql.wagonTrip(), params);
+        List<DbRec> found = db.loadSql(TripWagonSql.wagonTrip(), TripWagonSql.wagonTripParams(number));
         if (found.isEmpty()) {
             throw ApiException.notFound("У вагона нет рейса");
         }

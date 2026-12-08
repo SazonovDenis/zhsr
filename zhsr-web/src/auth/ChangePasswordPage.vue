@@ -33,7 +33,7 @@
 </template>
 
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import { t } from '@/boot/i18n'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
@@ -42,19 +42,22 @@ import TextInput from '@/shared/components/form/TextInput.vue'
 import { isMobile } from '@/shared/device'
 import { homeRouteName } from '@/shared/homeRoute'
 import { currentUser, logoutUser } from '@/shared/user'
+import { afterLogin } from './returnTo'
 import { usePasswordChange } from './usePasswordChange'
 
 /**
  * Смена пароля: сюда переводит ответ сервера 406 — пароль задан администратором или пароль по умолчанию, и пока он не
- * сменён, сервер разрешает только смену пароля. После смены — раздел по роли пользователя (homeRouteName); «Выйти» — на страницу входа.
+ * сменён, сервер разрешает только смену пароля. После смены — страница, где потребовался вход (?redirect,
+ * auth/returnTo), иначе раздел по роли пользователя (homeRouteName); «Выйти» — на страницу входа.
  */
 
 const router = useRouter()
+const route = useRoute()
 
 const { oldPassword, newPassword, repeatPassword, running, error, save } = usePasswordChange()
 
 async function submit() {
-  if (await save()) await router.push({ name: homeRouteName(currentUser.value) })
+  if (await save()) await router.push(afterLogin(router, route.query, homeRouteName(currentUser.value)))
 }
 
 async function exit() {

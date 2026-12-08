@@ -6,13 +6,14 @@ import kz.kis.kisdbtools.repository.Db;
 import kz.kis.kisdbtools.repository.DbRecMapper;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
-import kz.zhsr.app.constants.CrewDuty;
-import kz.zhsr.app.constants.RoleType;
 import kz.zhsr.app.constants.TripReadyRole;
-import kz.zhsr.app.constants.TripStatus;
 import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.dto.trip.TripFilter;
 import kz.zhsr.app.dto.trip.TripReady;
+import kz.zhsr.app.service.telegram.TgNotify;
+import kz.zhsr.core.constants.CrewDuty;
+import kz.zhsr.core.constants.RoleType;
+import kz.zhsr.core.constants.TripStatus;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
@@ -33,11 +34,13 @@ public class TripReadyService {
     private final Db db;
     private final CurrentUserService currentUserService;
     private final Visibility visibility;
+    private final TgNotify tgNotify;
 
-    public TripReadyService(Db db, CurrentUserService currentUserService, Visibility visibility) {
+    public TripReadyService(Db db, CurrentUserService currentUserService, Visibility visibility, TgNotify tgNotify) {
         this.db = db;
         this.currentUserService = currentUserService;
         this.visibility = visibility;
+        this.tgNotify = tgNotify;
     }
 
     /** Текущие отметки рейса, по времени. */
@@ -59,11 +62,39 @@ public class TripReadyService {
         return res;
     }
 
-    /** Записать отметку роли: текущая запись роли закрывается, открывается новая временем сейчас. */
+    /**
+     * Записать отметку роли: текущая запись роли закрывается, открывается новая временем сейчас. Роли, отметки которых
+     * рейс начал ждать, получают сообщение в Telegram ({@link TgNotify#tripReadyWait}).
+     */
     void save(long trip, long role, long usr, boolean ready) throws Exception {
         OffsetDateTime now = OffsetDateTime.now();
+        Set<Long> before = readyRoles(List.of(trip)).getOrDefault(trip, Set.of());
         db.execSql(TripReadySql.closeCurrent(), Map.of("trip", trip, "role", role, "time", now));
         db.insertRec("trip_ready", Map.of("trip", trip, "role_type", role, "usr", usr, "ready", ready, "dbeg", now));
+        Set<Long> after = new HashSet<>(before);
+        if (ready) {
+            after.add(role);
+        } else {
+            after.remove(role);
+        }
+        List<Long> waitedBefore = awaited(before);
+        List<Long> started = awaited(after).stream().filter(r -> !waitedBefore.contains(r)).toList();
+        tgNotify.tripReadyWait(trip, started, usr, now);
+    }
+
+    /**
+     * Новый рейс: ждёт отметки первых по порядку ролей (формирования - планировщика вагонов), они получают сообщение в
+     * Telegram.
+     *
+     * @param by кто создал рейс
+     */
+    void created(long trip, long by) throws Exception {
+        tgNotify.tripReadyWait(trip, awaited(Set.of()), by, OffsetDateTime.now());
+    }
+
+    /** Роли, отметки которых ждёт рейс с отметками marked ({@link #awaits}), по порядку {@link TripReadyRole#ORDER}. */
+    static List<Long> awaited(Set<Long> marked) {
+        return TripReadyRole.ORDER.stream().filter(role -> awaits(marked, role)).toList();
     }
 
     /**

@@ -6,9 +6,7 @@ import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
 import kz.zhsr.app.constants.TrainWagonChangeType;
-import kz.zhsr.app.constants.TrainWagonKind;
 import kz.zhsr.app.constants.TrainWagonPlanStatus;
-import kz.zhsr.app.constants.TripStatus;
 import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.dto.ref.TrainRef;
 import kz.zhsr.app.dto.ref.TripRef;
@@ -17,6 +15,8 @@ import kz.zhsr.app.dto.train.WagonProblem;
 import kz.zhsr.app.dto.trip.TripFilter;
 import kz.zhsr.app.dto.trip.TripOption;
 import kz.zhsr.app.dto.trip.TripReadiness;
+import kz.zhsr.core.constants.TrainWagonKind;
+import kz.zhsr.core.constants.TripStatus;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;

@@ -4,6 +4,7 @@ set -e
 # Сборка для сервера -> build/. Ключи - что собрать (install/images.sh); без ключей - всё, build/ очищается целиком.
 #   ./build-app            - всё
 #   ./build-app app        - только jar сервера
+#   ./build-app events     - только jar рассыльщика уведомлений
 #   ./build-app database   - только jar миграций; данные db-data берутся при публикации образа, сборки не требуют
 #   ./build-app web        - только фронт (PWA)
 # Дальше - ./build-app-docker-push с теми же ключами.
@@ -24,6 +25,9 @@ for key in $KEYS; do
       app)
         ./gradlew :zhsr-app:bootJar
         cp zhsr-app/build/libs/zhsr-app-0.0.1.jar build/ ;;
+      events)
+        ./gradlew :zhsr-events:bootJar
+        cp zhsr-events/build/libs/zhsr-events-0.0.1.jar build/ ;;
       database)
         ./gradlew :zhsr-database:bootJar
         cp zhsr-database/build/libs/zhsr-database-0.0.1.jar build/ ;;

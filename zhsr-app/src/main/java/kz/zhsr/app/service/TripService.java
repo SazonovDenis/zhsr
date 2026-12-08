@@ -8,18 +8,11 @@ import kz.kis.kisdbtools.repository.DbRecMapper;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
 import kz.zhsr.app.constants.CheckTemplateCode;
-import kz.zhsr.app.constants.ConductorCategory;
-import kz.zhsr.app.constants.CrewDuty;
-import kz.zhsr.app.constants.LocationType;
-import kz.zhsr.app.constants.RoleType;
-import kz.zhsr.app.constants.TrainWagonKind;
 import kz.zhsr.app.constants.TrainWagonPlanStatus;
 import kz.zhsr.app.constants.TripReadyRole;
 import kz.zhsr.app.constants.TripResponsibleLayer;
-import kz.zhsr.app.constants.WagonResponsibleTripPoint;
-import kz.zhsr.app.constants.TripStatus;
 import kz.zhsr.app.constants.WagonResponsibleKind;
-import kz.zhsr.app.constants.WagonStatus;
+import kz.zhsr.app.constants.WagonResponsibleTripPoint;
 import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.dto.ref.TrainRef;
 import kz.zhsr.app.dto.ref.TripRef;
@@ -30,10 +23,17 @@ import kz.zhsr.app.dto.trip.CrewDutyCandidate;
 import kz.zhsr.app.dto.trip.StaffCandidate;
 import kz.zhsr.app.dto.trip.TripCrew;
 import kz.zhsr.app.dto.trip.TripCrewDuties;
-import kz.zhsr.app.dto.trip.TripResponsibles;
 import kz.zhsr.app.dto.trip.TripFilter;
 import kz.zhsr.app.dto.trip.TripReadiness;
+import kz.zhsr.app.dto.trip.TripResponsibles;
 import kz.zhsr.app.dto.trip.TripRow;
+import kz.zhsr.core.constants.ConductorCategory;
+import kz.zhsr.core.constants.CrewDuty;
+import kz.zhsr.core.constants.LocationType;
+import kz.zhsr.core.constants.RoleType;
+import kz.zhsr.core.constants.TrainWagonKind;
+import kz.zhsr.core.constants.TripStatus;
+import kz.zhsr.core.constants.WagonStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -182,7 +182,8 @@ public class TripService {
     }
 
     /**
-     * Создать рейс в статусе «план» (Ф-РЕЙ-01). Создают планировщик вагонов и администратор.
+     * Создать рейс в статусе «план» (Ф-РЕЙ-01). Создают планировщик вагонов и администратор. Новый рейс ждёт
+     * формирования: сообщение в Telegram ({@link TripReadyService#created}).
      */
     @Transactional
     public TripRow create(TripBody body) throws Exception {
@@ -195,6 +196,7 @@ public class TripService {
         } catch (Exception e) {
             throw DbErrors.translate(e);
         }
+        tripReadyService.created(id, currentUserService.get().id());
         return row(id);
     }
 

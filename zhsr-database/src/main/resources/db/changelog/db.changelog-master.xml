@@ -76,4 +76,8 @@
 
     <include file="db/changelog/20-trip-ready.xml"/>
 
+    <include file="db/changelog/21-telegram.xml"/>
+
+    <include file="db/changelog/22-tg-message-photos.xml"/>
+
 </databaseChangeLog>

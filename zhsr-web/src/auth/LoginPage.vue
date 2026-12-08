@@ -13,6 +13,9 @@
         />
       </div>
 
+      <!-- вход потребовался по пути на страницу (?redirect): после входа — переход на неё -->
+      <InfoBox v-if="returnNotice" class="q-mb-sm">{{ returnNotice }}</InfoBox>
+
       <FormField label="Логин">
         <TextInput v-model="username" />
       </FormField>
@@ -62,13 +65,14 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import { isPasswordChangeRequired } from '@/api/http'
 import { DEMO_LOGINS, fetchDemo, login } from '@/api/session'
 import { t } from '@/boot/i18n'
 import BuildInfo from '@/shared/components/BuildInfo.vue'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
+import InfoBox from '@/shared/components/InfoBox.vue'
 import { openDialog } from '@/shared/components/dialog/openDialog'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
@@ -83,9 +87,11 @@ import { db } from '@/shared/db/db'
 import { isMobile } from '@/shared/device'
 import SvgIcon from '@/shared/icons/SvgIcon.vue'
 import ForeignQueueDialog from './ForeignQueueDialog.vue'
+import { afterLogin, returnFrameName } from './returnTo'
 
 /**
- * Заготовка страницы входа: логин, пароль и «Войти». После входа — раздел по роли пользователя (homeRouteName); часть приложения (мобильная или
+ * Заготовка страницы входа: логин, пароль и «Войти». После входа — страница, где потребовался вход (?redirect,
+ * auth/returnTo), иначе раздел по роли пользователя (homeRouteName); часть приложения (мобильная или
  * десктопная) выбирается по устройству (см. src/router/index.ts). Язык можно сменить до входа — переключатель в рамке
  * формы. На десктопе форма — карточкой в верхней трети окна; на телефоне — прижата к верху, без фона страницы и рамки.
  * Логин подставляется — последнего вошедшего. На телефоне лежат его неотправленные записи — страница предупреждает об
@@ -98,6 +104,16 @@ import ForeignQueueDialog from './ForeignQueueDialog.vue'
 const demo = ref(false)
 
 const router = useRouter()
+const route = useRoute()
+
+// куда ведёт вход: «Войдите в приложение, чтобы перейти в «Заявки»»; раздел не найден — без названия
+const returnNotice = computed(() => {
+  if (!route.query.redirect) return null
+  const frame = returnFrameName(router, route.query)
+  return frame
+    ? t('Войдите в приложение, чтобы перейти в «{frame}»', { frame: t(frame) })
+    : t('Войдите в приложение, чтобы перейти по ссылке')
+})
 
 const username = ref('')
 const password = ref('')
@@ -156,7 +172,7 @@ async function submit() {
     await rememberLogin(username.value.trim())
     // локальная БД сверяется с сервером до загрузки страниц
     const user = await loadCurrentUser(true)
-    await router.push({ name: homeRouteName(user) })
+    await router.push(afterLogin(router, route.query, homeRouteName(user)))
   } catch (e) {
     // нужно сменить пароль: переход на страницу смены пароля уже выполнен (onPasswordChangeRequired)
     if (isPasswordChangeRequired(e)) return

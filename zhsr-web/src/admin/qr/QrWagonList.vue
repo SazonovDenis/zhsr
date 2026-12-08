@@ -75,12 +75,15 @@ import TripCbList from '@/shared/trips/TripCbList.vue'
 import { tripOptionItem } from '@/shared/trips/tripOptionItem'
 import QrCellWagonLocation from './QrCellWagonLocation.vue'
 import type { QrItem } from './qrCode'
+import { wagonBotUrl } from '@/api/telegram'
 import { useQrChecks } from './qrChecks'
 
 /**
  * Список вагонов генератора QR-кодов: поиск по номеру, рейсу, расположению и состоянию, колонки — как в списке
- * «Вагоны»; слот kind — переключатель вида, первым в панели фильтров. Отмеченные вагоны — событие items (QrItem).
+ * «Вагоны»; слот kind — переключатель вида, первым в панели фильтров. Отмеченные вагоны — событие items (QrItem):
+ * адрес — онлайн-табло вагона, а при заданном bot — бот Telegram (подписка пассажира на рейс вагона).
  */
+const props = withDefaults(defineProps<{ bot?: string | null }>(), { bot: null })
 const emit = defineEmits<{ items: [QrItem[]] }>()
 
 const dataTable = useTemplateRef<{ focus: () => void }>('dataTable')
@@ -137,13 +140,23 @@ watch([() => filter.trip, () => filter.locationKinds, () => filter.states, sort]
 
 const { toggle, clear, checkColumn } = useQrChecks(
   () => rows.value,
-  (row: WagonRow) => ({
-    kind: 'wagon',
-    path: `time-table?vagon=${encodeURIComponent(row.number)}`,
-    caption: t('Вагон {n}', { n: row.number }),
-    plateText: row.number,
-    fileName: row.number,
-  }),
+  (row: WagonRow): QrItem =>
+    props.bot
+      ? {
+          kind: 'telegram',
+          path: `telegram/${row.number}`,
+          url: wagonBotUrl(props.bot, row.number),
+          caption: t('Вагон {n}', { n: row.number }),
+          plateText: row.number,
+          fileName: row.number,
+        }
+      : {
+          kind: 'wagon',
+          path: `time-table?vagon=${encodeURIComponent(row.number)}`,
+          caption: t('Вагон {n}', { n: row.number }),
+          plateText: row.number,
+          fileName: row.number,
+        },
   (items) => emit('items', items),
 )
 

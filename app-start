@@ -1,6 +1,6 @@
 #!/bin/bash
-# Запустить сервер zhsr-app (http://localhost:8080).
-# Веб-клиент запускается отдельно: app-start-web.
+# Запустить сервер zhsr-app (http://localhost:8080) и рассыльщик уведомлений zhsr-events (бот Telegram; без
+# TG_BOT_TOKEN в .env бот не запускается). Веб-клиент запускается отдельно: app-start-web.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -8,3 +8,6 @@ cd "$(dirname "$0")"
 
 xterm -hold -geometry 300x50+0+0 -title "zhsr-app" -e "./gradlew :zhsr-app:bootRun" &
 echo $! > .zhsr-app.pid
+
+xterm -hold -geometry 200x30+0+700 -title "zhsr-events" -e "./gradlew :zhsr-events:bootRun" &
+echo $! > .zhsr-events.pid

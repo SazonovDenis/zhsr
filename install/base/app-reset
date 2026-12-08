@@ -20,8 +20,8 @@ for dir in --default "$@"; do
   [ -d "db-data/${dir#--}" ] || { echo "нет каталога данных db-data/${dir#--}: его копирует remote-reset" >&2; exit 1; }
 done
 
-echo '--- остановка сервера и nginx'
-docker compose stop zhsr-nginx zhsr-app
+echo '--- остановка сервера, рассыльщика и nginx'
+docker compose stop zhsr-nginx zhsr-app zhsr-events
 
 echo '--- хранилище файлов: удаление и пустое'
 docker compose rm -sf zhsr-s3

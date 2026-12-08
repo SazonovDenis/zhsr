@@ -2,6 +2,18 @@ package kz.zhsr.app.constants;
 
 import kz.kis.kiscore.model.DbRec;
 import kz.kis.kisdbtools.repository.Db;
+import kz.zhsr.core.constants.ActStatus;
+import kz.zhsr.core.constants.ConductorCategory;
+import kz.zhsr.core.constants.CrewDuty;
+import kz.zhsr.core.constants.LocationType;
+import kz.zhsr.core.constants.RequestStatus;
+import kz.zhsr.core.constants.RoleType;
+import kz.zhsr.core.constants.ServiceType;
+import kz.zhsr.core.constants.Severity;
+import kz.zhsr.core.constants.TransportType;
+import kz.zhsr.core.constants.TripStatus;
+import kz.zhsr.core.constants.WagonStatus;
+import kz.zhsr.core.constants.WorkType;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;

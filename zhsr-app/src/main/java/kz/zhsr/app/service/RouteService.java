@@ -6,9 +6,7 @@ import kz.kis.kisdbtools.repository.Db;
 import kz.kis.kisdbtools.repository.DbRecMapper;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
-import kz.zhsr.app.constants.RoleType;
 import kz.zhsr.app.constants.RouteKind;
-import kz.zhsr.app.constants.TransportType;
 import kz.zhsr.app.dto.route.LegStation;
 import kz.zhsr.app.dto.route.NextStation;
 import kz.zhsr.app.dto.route.RecalcStops;
@@ -18,6 +16,8 @@ import kz.zhsr.app.dto.route.RouteLeg;
 import kz.zhsr.app.dto.route.RoutePoint;
 import kz.zhsr.app.dto.route.RouteSave;
 import kz.zhsr.app.dto.route.RouteStop;
+import kz.zhsr.core.constants.RoleType;
+import kz.zhsr.core.constants.TransportType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 

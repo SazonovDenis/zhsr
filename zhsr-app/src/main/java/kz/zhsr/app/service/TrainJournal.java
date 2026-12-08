@@ -3,8 +3,8 @@ package kz.zhsr.app.service;
 import kz.kis.kiscore.model.DbRec;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.constants.TrainWagonChangeType;
-import kz.zhsr.app.constants.TrainWagonKind;
 import kz.zhsr.app.constants.TrainWagonPlanStatus;
+import kz.zhsr.core.constants.TrainWagonKind;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;

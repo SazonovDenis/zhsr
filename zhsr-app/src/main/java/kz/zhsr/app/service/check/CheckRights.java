@@ -3,8 +3,8 @@ package kz.zhsr.app.service.check;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.constants.CheckObject;
 import kz.zhsr.app.constants.CheckTemplateCode;
-import kz.zhsr.app.constants.RoleType;
 import kz.zhsr.app.service.ApiException;
+import kz.zhsr.core.constants.RoleType;
 
 import java.util.List;
 import java.util.Map;

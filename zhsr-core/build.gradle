@@ -1,0 +1,23 @@
+// Общая часть zhsr-app и zhsr-events: константы системных справочников, SQL состава поезда рейса, хранилище файлов,
+// очередь и тексты уведомлений в Telegram. Библиотека, а не приложение: bootJar не собирается.
+bootJar {
+    enabled = false
+}
+
+jar {
+    enabled = true
+}
+
+dependencies {
+    // Библиотеки kis-smart-catalog (Db): собираются там командой build-lib, копируются из её out/ в lib/
+    implementation files("$rootDir/lib/kis-dbtools-0.0.1.jar", "$rootDir/lib/kis-core-0.0.1.jar")
+
+    // @Component: классы core подхватывают приложения (scanBasePackages)
+    implementation 'org.springframework:spring-context'
+    // @Transactional очереди сообщений: Db пишет только в транзакции
+    implementation 'org.springframework:spring-tx'
+    // хранилище файлов S3 (FileStorage) - клиент MinIO
+    implementation 'io.minio:minio:8.5.12'
+    // фото к сообщению в очереди - массив JSON
+    implementation 'com.fasterxml.jackson.core:jackson-databind'
+}

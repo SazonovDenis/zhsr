@@ -1,5 +1,7 @@
 package kz.zhsr.app.constants;
 
+import kz.zhsr.core.constants.RoleType;
+
 import java.util.List;
 
 /**

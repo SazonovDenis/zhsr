@@ -4,6 +4,7 @@ import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router'
 import { createMemoryHistory, createRouter, createWebHashHistory, createWebHistory } from 'vue-router'
 
 import { onLoginRequired, onPasswordChangeRequired } from '@/api/http'
+import { keptReturnQuery, returnQuery } from '@/auth/returnTo'
 import { trackFrameHistory } from '@/desktop/frame/frameHistory'
 import { isMobile } from '@/shared/device'
 import { forgetUser } from '@/shared/user'
@@ -11,13 +12,14 @@ import routes from './routes'
 
 /**
  * Куда перейти, если часть приложения у маршрута не соответствует режиму устройства: на парный маршрут другой части
- * (meta.pair, например «Заявки» /requests ↔ /m/requests), а если пары нет — на главную части.
+ * (meta.pairTo — с параметрами из адреса, meta.pair — без них, например «Заявки» /requests ↔ /m/requests), а если пары
+ * нет — на главную части.
  */
 function partRedirect(route: RouteLocationNormalized): RouteLocationRaw | undefined {
   const part = route.meta.part
   if (!part) return
-  if (isMobile.value && part !== 'pwa') return { name: route.meta.pair ?? 'pwa-home' }
-  if (!isMobile.value && part === 'pwa') return { name: route.meta.pair ?? 'home' }
+  if (isMobile.value && part !== 'pwa') return route.meta.pairTo?.(route) ?? { name: route.meta.pair ?? 'pwa-home' }
+  if (!isMobile.value && part === 'pwa') return route.meta.pairTo?.(route) ?? { name: route.meta.pair ?? 'home' }
 }
 
 export default defineRouter(() => {
@@ -42,7 +44,14 @@ export default defineRouter(() => {
 
   // сервер требует сменить пароль (ответ 406) — на страницу смены пароля
   onPasswordChangeRequired(() => {
-    if (router.currentRoute.value.name !== 'change-password') void router.push({ name: 'change-password' })
+    const current = router.currentRoute.value
+    if (current.name === 'change-password') return
+    // со страницы входа — возврат, запомненный ею; иначе — на текущую страницу
+    const query =
+      current.name === 'login'
+        ? keptReturnQuery(router, current.query)
+        : returnQuery(router, router.options.history.location)
+    void router.push({ name: 'change-password', query })
   })
 
   // нет входа (ответ 401: сеанс не открыт или истёк) — на страницу входа; пользователь и копии его данных забываются:
@@ -52,7 +61,9 @@ export default defineRouter(() => {
     // страницы currentRoute ещё пуст, а запросы начала работы (справочники) уже получают 401
     if (router.resolve(router.options.history.location).meta.public) return
     void forgetUser()
-    if (router.currentRoute.value.name !== 'login') void router.push({ name: 'login' })
+    // после входа — возврат на страницу, где потребовался вход (auth/returnTo)
+    if (router.currentRoute.value.name !== 'login')
+      void router.push({ name: 'login', query: returnQuery(router, router.options.history.location) })
   })
 
   // режим устройства сменился (например, включена эмуляция в DevTools) — переходим в соответствующую часть

@@ -16,8 +16,9 @@ import java.util.Map;
  * @param otherTrip    соседний рейс: предыдущий или следующий относительно текущего, для показа по ссылке; null - нет
  * @param dbGuid       идентификатор серверной БД (db_info): фронт сверяет с ним локальную БД браузера
  * @param dictVersions версии всех справочников: имя справочника фронта → версия
+ * @param lang         язык интерфейса сотрудника (usr.lang): ru, kk, en; null - сотрудник язык не выбирал
  */
 public record UserInfo(long id, String name, String firstName, List<Long> roles, List<Long> services,
                        Long depot, Long depotStation, UserTrip trip, UserTrip otherTrip,
-                       String dbGuid, Map<String, String> dictVersions) {
+                       String dbGuid, Map<String, String> dictVersions, String lang) {
 }

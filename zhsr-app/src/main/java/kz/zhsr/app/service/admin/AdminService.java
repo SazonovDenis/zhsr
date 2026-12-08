@@ -4,7 +4,6 @@ import kz.kis.kiscore.model.DbRec;
 import kz.kis.kiscore.utils.UtDb;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUserService;
-import kz.zhsr.app.constants.RoleType;
 import kz.zhsr.app.constants.SystemDicts;
 import kz.zhsr.app.dto.admin.AdminColumn;
 import kz.zhsr.app.dto.admin.AdminOption;
@@ -16,6 +15,7 @@ import kz.zhsr.app.service.ApiException;
 import kz.zhsr.app.service.DbErrors;
 import kz.zhsr.app.service.SqlQuery;
 import kz.zhsr.app.service.dict.DictService;
+import kz.zhsr.core.constants.RoleType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 

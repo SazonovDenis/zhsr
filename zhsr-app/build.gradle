@@ -28,6 +28,8 @@ dependencies {
 
     // миграции Liquibase применяются при старте приложения
     implementation project(':zhsr-database')
+    // общая часть с zhsr-events: константы справочников, очередь и тексты уведомлений в Telegram
+    implementation project(':zhsr-core')
 }
 
 // build-info.properties: имя, версия и время сборки - для BuildProperties

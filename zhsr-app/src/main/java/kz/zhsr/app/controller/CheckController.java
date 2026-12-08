@@ -21,7 +21,7 @@ import kz.zhsr.app.dto.ref.TripRef;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.service.check.CheckAdminService;
 import kz.zhsr.app.service.check.CheckService;
-import kz.zhsr.app.service.storage.FileStorage;
+import kz.zhsr.core.storage.FileStorage;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;

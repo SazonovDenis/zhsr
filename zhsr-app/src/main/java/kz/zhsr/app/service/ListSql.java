@@ -1,16 +1,17 @@
 package kz.zhsr.app.service;
 
-import kz.zhsr.app.constants.CrewDuty;
-import kz.zhsr.app.constants.LocationType;
 import kz.zhsr.app.constants.TrainWagonChangeType;
-import kz.zhsr.app.constants.TrainWagonKind;
 import kz.zhsr.app.constants.TrainWagonPlanStatus;
-import kz.zhsr.app.constants.TripStatus;
-import kz.zhsr.app.constants.WagonStatus;
 import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.dto.route.RouteFilter;
 import kz.zhsr.app.dto.trip.TripFilter;
 import kz.zhsr.app.dto.wagon.WagonFilter;
+import kz.zhsr.core.TripWagonSql;
+import kz.zhsr.core.constants.CrewDuty;
+import kz.zhsr.core.constants.LocationType;
+import kz.zhsr.core.constants.TrainWagonKind;
+import kz.zhsr.core.constants.TripStatus;
+import kz.zhsr.core.constants.WagonStatus;
 
 import java.util.Map;
 

@@ -1,8 +1,8 @@
 package kz.zhsr.app.service;
 
-import kz.zhsr.app.constants.TripStatus;
 import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.dto.staff.StaffFilter;
+import kz.zhsr.core.constants.TripStatus;
 
 import java.util.List;
 import java.util.Map;

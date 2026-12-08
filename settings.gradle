@@ -1,4 +1,6 @@
 rootProject.name = 'zhsr'
 
 include 'zhsr-database'
+include 'zhsr-core'
 include 'zhsr-app'
+include 'zhsr-events'

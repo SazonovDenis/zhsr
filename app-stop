@@ -13,3 +13,9 @@ if [ -f ./.zhsr-app.pid ]; then
     rm -f ./.zhsr-app.pid
 fi
 
+#
+if [ -f ./.zhsr-events.pid ]; then
+    kill "$(cat ./.zhsr-events.pid)" 2>/dev/null || true
+    rm -f ./.zhsr-events.pid
+fi
+

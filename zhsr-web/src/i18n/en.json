@@ -1691,5 +1691,19 @@
   "Клиент": "Client",
   "недоступен": "unavailable",
   "сборка": "build",
-  "коммит": "commit"
+  "коммит": "commit",
+  "Подписка на уведомления в Telegram": "Subscribe to Telegram notifications",
+  "Отсканируйте код камерой телефона или откройте ссылку в Telegram на телефоне.": "Scan the code with your phone camera or open the link in Telegram on your phone.",
+  "Ссылка действует до {at}. Окно закроется само, когда подписка будет оформлена.": "The link is valid until {at}. The window will close by itself once the subscription is set up.",
+  "Новая ссылка": "New link",
+  "Отписаться от Telegram": "Unsubscribe from Telegram",
+  "Подписаться в Telegram": "Subscribe in Telegram",
+  "Отписаться от уведомлений в Telegram": "Unsubscribe from Telegram notifications",
+  "Подписаться на уведомления в Telegram": "Subscribe to Telegram notifications",
+  "Бот Telegram не настроен": "Telegram bot is not configured",
+  "Уведомления о рейсе в Telegram": "Trip notifications in Telegram",
+  "Неизвестный язык": "Unknown language",
+  "Загрузка": "Loading",
+  "Войдите в приложение, чтобы перейти в «{frame}»": "Sign in to go to “{frame}”",
+  "Войдите в приложение, чтобы перейти по ссылке": "Sign in to follow the link"
 }

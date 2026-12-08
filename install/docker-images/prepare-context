@@ -16,6 +16,8 @@ mkdir -p "$tmp"
 case $image in
   zhsr-app)
     cp build/zhsr-app-0.0.1.jar "$tmp/" ;;
+  zhsr-events)
+    cp build/zhsr-events-0.0.1.jar "$tmp/" ;;
   zhsr-database)
     mkdir -p "$tmp/app/prepare"
     cp build/zhsr-database-0.0.1.jar "$tmp/app/"

@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import kz.zhsr.app.dto.user.ChangePasswordRequest;
 import kz.zhsr.app.dto.user.CurrentState;
+import kz.zhsr.app.dto.user.LangRequest;
 import kz.zhsr.app.dto.user.LoginRequest;
 import kz.zhsr.app.dto.user.UserInfo;
 import kz.zhsr.app.dto.user.UserTrip;
@@ -36,6 +37,11 @@ public class SessionController {
     @PostMapping("/session/password")
     public void changePassword(@RequestBody ChangePasswordRequest req) throws Exception {
         sessionService.changePassword(req);
+    }
+
+    @PostMapping("/session/lang")
+    public void setLang(@RequestBody LangRequest req) throws Exception {
+        sessionService.setLang(req);
     }
 
     @PostMapping("/session/logout")

@@ -3,11 +3,14 @@ import { shallowRef } from 'vue'
 
 import { isNetworkError } from '@/api/http'
 import type { CurrentUser } from '@/api/session'
-import { fetchCurrentUser, logout } from '@/api/session'
-import { t } from '@/boot/i18n'
+import { fetchCurrentUser, logout, saveLang } from '@/api/session'
+import type { MessageLanguages } from '@/boot/i18n'
+import { i18n, t } from '@/boot/i18n'
 import { bus } from '@/shared/bus'
 import { db, LAST_LOGIN } from '@/shared/db/db'
 import { checkServerDb } from '@/shared/db/serverDb'
+import { notifyError } from '@/shared/errors'
+import { LOCALES, setLocale } from '@/shared/locale'
 import { clearCached, loadCached } from '@/shared/offline/cache'
 import { resetSessionState } from '@/shared/sessionState'
 import { connectWs, disconnectWs } from '@/shared/ws'
@@ -42,8 +45,25 @@ async function refreshCurrentUser(): Promise<CurrentUser> {
     bus.emit('dict-versions', data.dictVersions)
   }
   currentUser.value = data
+  applyUserLocale(data)
   connectWs()
   return data
+}
+
+/** Язык, выбранный пользователем (CurrentUser.lang), — языком интерфейса; не выбирал — язык не меняется. */
+function applyUserLocale(user: CurrentUser) {
+  const lang = LOCALES.find((l) => l.value === user.lang)?.value
+  if (lang && lang !== i18n.global.locale.value) setLocale(lang)
+}
+
+/**
+ * Язык, выбранный вошедшим пользователем: язык интерфейса и запомнить на сервере (на нём приходят уведомления в
+ * Telegram, с ним открывается приложение на другом устройстве). Ошибка сохранения — всплывашкой: язык интерфейса уже
+ * сменён.
+ */
+export function chooseLocale(locale: MessageLanguages): void {
+  setLocale(locale)
+  if (currentUser.value) saveLang(locale).catch(notifyError)
 }
 
 /** Сверена ли локальная БД с сервером; сверки ещё не было — выполнить её. false — сервер недоступен. */

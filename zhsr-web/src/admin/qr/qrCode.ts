@@ -5,8 +5,8 @@ import { shallowRef } from 'vue'
 
 import fontUrl from './fonts/Oswald-300.ttf?url'
 
-/** Вагон или станция: для чего делается QR-код. */
-export type QrKind = 'wagon' | 'station'
+/** Вагон, станция или вагон для бота Telegram (подписка пассажира на рейс вагона): для чего делается QR-код. */
+export type QrKind = 'wagon' | 'station' | 'telegram'
 
 /** Формат файла QR-кода. */
 export type QrFormat = 'svg' | 'png'
@@ -17,8 +17,10 @@ export const QR_PNG_SIZES = [256, 512, 1024, 2048]
 /** Объект, для которого делается QR-код. */
 export interface QrItem {
   kind: QrKind
-  /** часть адреса после базового: «qr/wagon/304943» */
+  /** часть адреса после базового: «qr/wagon/304943»; при заданном url — только ключ объекта */
   path: string
+  /** полный адрес — без базового: ссылка на бота Telegram; нет — базовый адрес и path */
+  url?: string
   /** подпись объекта: «Вагон 304943» или название станции; уже переведена (подсказки, alt) */
   caption: string
   /** надпись на плашке в центре кода под логотипом: номер вагона или название станции */

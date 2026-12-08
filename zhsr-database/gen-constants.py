@@ -1,7 +1,7 @@
 """
 Константы системных справочников из src/main/resources/db/dict/<таблица>.tsv - для бэкенда и фронта:
 
-  zhsr-app/src/main/java/kz/zhsr/app/constants/<Класс>.java - класс: TABLE и константы code = id;
+  zhsr-core/src/main/java/kz/zhsr/core/constants/<Класс>.java - класс: TABLE и константы code = id;
   zhsr-web/src/shared/constants/systemDicts.ts             - те же константы и записи справочников: системные
                                                              справочники фронт не загружает с сервера.
 
@@ -19,7 +19,7 @@ import os
 MODULE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(MODULE, '..'))
 DICT = os.path.join(MODULE, 'src', 'main', 'resources', 'db', 'dict')
-JAVA = os.path.join(ROOT, 'zhsr-app', 'src', 'main', 'java', 'kz', 'zhsr', 'app', 'constants')
+JAVA = os.path.join(ROOT, 'zhsr-core', 'src', 'main', 'java', 'kz', 'zhsr', 'core', 'constants')
 TS = os.path.join(ROOT, 'zhsr-web', 'src', 'shared', 'constants', 'systemDicts.ts')
 
 # таблица -> (класс констант, заголовок, справочник фронта DictManager или None)
@@ -54,9 +54,9 @@ def comment(row):
 
 
 def java(table, cls, title, rows):
-    out = ['package kz.zhsr.app.constants;', '', '/**',
+    out = ['package kz.zhsr.core.constants;', '', '/**',
            f' * {title}: id {table} (db/dict/{table}.tsv). Системный справочник: значения меняются только вместе с',
-           ' * кодом; при старте {@link SystemDicts} сверяет их с БД.',
+           ' * кодом; при старте zhsr-app (SystemDicts) сверяет их с БД.',
            ' * <p>',
            ' * ' + GENERATED.format(table=table),
            ' */',

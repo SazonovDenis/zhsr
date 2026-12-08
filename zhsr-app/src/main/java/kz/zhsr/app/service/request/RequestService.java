@@ -6,15 +6,10 @@ import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
-import kz.zhsr.app.constants.CrewDuty;
-import kz.zhsr.app.constants.LocationType;
-import kz.zhsr.app.constants.TripStatus;
-import kz.zhsr.app.constants.RequestStatus;
-import kz.zhsr.app.constants.RoleType;
 import kz.zhsr.app.dto.common.ListSort;
+import kz.zhsr.app.dto.ref.CheckTemplateRef;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.ref.WagonRef;
-import kz.zhsr.app.dto.ref.CheckTemplateRef;
 import kz.zhsr.app.dto.request.RequestActionBody;
 import kz.zhsr.app.dto.request.RequestCounts;
 import kz.zhsr.app.dto.request.RequestDetail;
@@ -32,17 +27,24 @@ import kz.zhsr.app.service.ApiException;
 import kz.zhsr.app.service.OfflineReceiptService;
 import kz.zhsr.app.service.SqlQuery;
 import kz.zhsr.app.service.TripLayerSql;
-import kz.zhsr.app.service.storage.FileStorage;
+import kz.zhsr.core.storage.FileStorage;
+import kz.zhsr.core.storage.Photos;
+import kz.zhsr.app.service.telegram.TgNotify;
+import kz.zhsr.core.constants.CrewDuty;
+import kz.zhsr.core.constants.LocationType;
+import kz.zhsr.core.constants.RequestStatus;
+import kz.zhsr.core.constants.RoleType;
+import kz.zhsr.core.constants.TripStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayInputStream;
 import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -86,10 +88,11 @@ public class RequestService {
     private final RefResolver refResolver;
     private final OfflineReceiptService offlineReceipt;
     private final WagonRequests wagonRequests;
+    private final TgNotify tgNotify;
 
     public RequestService(Db db, CurrentUserService currentUserService, RequestRights rights, FileStorage storage,
                           RefResolver refResolver, OfflineReceiptService offlineReceipt,
-                          WagonRequests wagonRequests) {
+                          WagonRequests wagonRequests, TgNotify tgNotify) {
         this.db = db;
         this.currentUserService = currentUserService;
         this.rights = rights;
@@ -97,25 +100,17 @@ public class RequestService {
         this.refResolver = refResolver;
         this.offlineReceipt = offlineReceipt;
         this.wagonRequests = wagonRequests;
+        this.tgNotify = tgNotify;
     }
 
     // --- чтение
 
     /**
-     * Список заявок по фильтру (Ф-ЗАЯ-06). По умолчанию - сначала новые.
-     *
-     * @throws ApiException 403 - по фильтру пусто, а в поиске - номер заявки, которая сотруднику не видна
+     * Список заявок по фильтру (Ф-ЗАЯ-06). По умолчанию - сначала новые. Поиск по номеру заявки или вагона целиком
+     * показывает заявку независимо от видимости ({@link RequestSql#list}).
      */
     public List<RequestRow> list(RequestFilter filter, ListSort sort) throws Exception {
         List<RequestRow> res = load(filter, true, sort);
-        if (res.isEmpty() && filter.query() != null && !filter.query().isBlank()) {
-            // искали по номеру чужой заявки: пустой список выглядел бы так, будто заявка пропала
-            DbRec found = db.loadRec("repair_request",
-                    Map.of("number", filter.query().trim().toUpperCase(Locale.ROOT)));
-            if (found != null) {
-                requireSeen(found.getLong("id"), found.getString("number"));
-            }
-        }
         refResolver.resolve(res);
         return res;
     }
@@ -164,12 +159,12 @@ public class RequestService {
     }
 
     /**
-     * Карточка заявки: поля и плоские списки журналов, примечаний и фото.
+     * Карточка заявки: поля и плоские списки журналов, примечаний и фото. Открыть можно любую заявку: по номеру её
+     * находит поиск у любого сотрудника; действия над заявкой проверяет {@link RequestRights}.
      *
-     * @throws ApiException 404 - заявки нет; 403 - заявка сотруднику не видна
+     * @throws ApiException 404 - заявки нет
      */
     public RequestDetail detail(long id) throws Exception {
-        requireSeen(id, row(id).getNumber());
         return card(id);
     }
 
@@ -292,7 +287,13 @@ public class RequestService {
         info.put("executorUsr", draft.executorUsr());
         db.execSql(RequestSql.insertInfo(), info);
         savePhotos(id, photos, user.id(), created, now);
-        return row(id);
+        RequestRow res = row(id);
+        if (draft.executorUsr() != null) {
+            tgNotify.requestAssigned(id, draft.executorUsr(), user.id(), created);
+        } else {
+            tgNotify.requestNew(res, user.id(), created);
+        }
+        return res;
     }
 
     /**
@@ -643,21 +644,6 @@ public class RequestService {
     }
 
     /**
-     * Заявка видна сотруднику - то же правило, что у списка «все» (RequestSql, SEEN).
-     *
-     * @throws ApiException 403 - не видна: сообщение говорит, что заявка есть, но доступа к ней нет
-     */
-    private void requireSeen(long id, String number) throws Exception {
-        CurrentUser user = currentUserService.get();
-        Map<String, Object> params = visibility(user);
-        params.put("id", id);
-        params.put("me", user.id());
-        if (db.loadSqlRec(RequestSql.seen(), params) == null) {
-            throw ApiException.forbidden("Заявка " + number + " есть, но у вас нет к ней доступа");
-        }
-    }
-
-    /**
      * Строка заявки.
      *
      * @throws ApiException 404 - заявки нет
@@ -788,7 +774,8 @@ public class RequestService {
      * Новые записи журналов заявки: запись журнала статусов - если статус сменился или исполнитель остался прежним
      * (действие без смены статуса и исполнителя - передача в депо новой заявки), запись журнала исполнителей - если
      * сменился исполнитель. Текущая запись журнала закрывается в момент now, новая действует с now; копия - в
-     * repair_request_info.
+     * repair_request_info. Снятие и назначение исполнителя, выполнение заявки и возврат на доработку - сообщения в
+     * Telegram ({@link TgNotify}).
      */
     private void move(RequestRow row, long status, Long executor, long by, OffsetDateTime now) throws Exception {
         long id = row.getId();
@@ -808,6 +795,19 @@ public class RequestService {
             info.put("executor_usr", executor);
         }
         db.updateRec("repair_request_info", info, Map.of("repair_request", id));
+        if (executorChanged && prevExecutor != null) {
+            tgNotify.requestUnassigned(id, prevExecutor, by, now);
+        }
+        if (executorChanged && executor != null) {
+            tgNotify.requestAssigned(id, executor, by, now);
+        }
+        if (status == RequestStatus.DONE && row.getRequestStatusType() != RequestStatus.DONE) {
+            tgNotify.requestDone(row, by, now);
+        }
+        if (row.getRequestStatusType() == RequestStatus.DONE && status == RequestStatus.IN_PROGRESS
+                && executor != null) {
+            tgNotify.requestReturned(id, executor, by, now);
+        }
     }
 
     /**
@@ -848,7 +848,7 @@ public class RequestService {
     }
 
     /**
-     * Фото - в хранилище файлов, ключи - в repair_request_photo.
+     * Фото - в хранилище файлов, ключи - в repair_request_photo. Большое фото уменьшается ({@link Photos#shrink}).
      *
      * @param at       когда фото приложено: время создания заявки - фото заявки, другое время - запись истории
      * @param received время поступления на сервер
@@ -865,10 +865,9 @@ public class RequestService {
                 throw ApiException.badRequest("Приложить можно только фото");
             }
             String key = PHOTO_PREFIX + id + "/" + UUID.randomUUID();
-            try (var in = file.getInputStream()) {
-                storage.put(key, in, file.getSize(), type);
-            }
-            insertPhoto(id, key, (int) file.getSize(), usr, at, received);
+            Photos.Photo photo = Photos.shrink(file.getBytes(), type);
+            storage.put(key, new ByteArrayInputStream(photo.data()), photo.data().length, photo.contentType());
+            insertPhoto(id, key, photo.data().length, usr, at, received);
         }
     }
 

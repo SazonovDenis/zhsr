@@ -1,6 +1,6 @@
 package kz.zhsr.app.service.request;
 
-import kz.zhsr.app.constants.RequestStatus;
+import kz.zhsr.core.constants.RequestStatus;
 
 import java.util.Set;
 

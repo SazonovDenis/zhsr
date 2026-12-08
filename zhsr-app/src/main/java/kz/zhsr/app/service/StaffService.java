@@ -5,8 +5,6 @@ import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
-import kz.zhsr.app.constants.RoleType;
-import kz.zhsr.app.constants.TripStatus;
 import kz.zhsr.app.constants.WagonResponsibleKind;
 import kz.zhsr.app.constants.WagonResponsiblePlanStatus;
 import kz.zhsr.app.constants.WagonResponsibleTripPoint;
@@ -15,6 +13,8 @@ import kz.zhsr.app.dto.ref.TripRef;
 import kz.zhsr.app.dto.ref.WagonRef;
 import kz.zhsr.app.dto.staff.StaffFilter;
 import kz.zhsr.app.dto.staff.StaffRow;
+import kz.zhsr.core.constants.RoleType;
+import kz.zhsr.core.constants.TripStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 

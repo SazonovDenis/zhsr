@@ -390,6 +390,48 @@ tables:
       x: {type: 'numeric(9,6)', required: true}
       y: {type: 'numeric(9,6)', required: true}
 
+  tg_chat:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      chat_id: {type: bigint, required: true}
+      usr: {type: bigint, references: usr}
+      lang: {type: varchar(2), required: true}
+      name: {type: varchar(255)}
+      disabled: {type: boolean, required: true}
+
+  tg_link_token:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      token: {type: varchar(64), required: true}
+      usr: {type: bigint, required: true, references: usr}
+      expire_dt: {type: timestamptz, required: true}
+
+  tg_message:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      tg_chat: {type: bigint, required: true, references: tg_chat}
+      kind: {type: integer, required: true}
+      text: {type: text, required: true}
+      dedup_key: {type: varchar(200), required: true}
+      created_dt: {type: timestamptz, required: true}
+      next_try_dt: {type: timestamptz, required: true}
+      attempt_count: {type: integer, required: true}
+      sent_dt: {type: timestamptz}
+      failed_dt: {type: timestamptz}
+      error: {type: text}
+      photos: {type: jsonb}
+
+  tg_trip_subscription:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      tg_chat: {type: bigint, required: true, references: tg_chat}
+      trip: {type: bigint, required: true, references: trip}
+      wagon: {type: bigint, required: true, references: wagon}
+
   train:
     primary_key: [id]
     columns:
@@ -477,6 +519,13 @@ tables:
       received_by_name: {type: varchar(255)}
       created_by_usr: {type: bigint, required: true, references: usr}
 
+  transfer_act_check_list:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      transfer_act_wagon: {type: bigint, required: true, references: transfer_act_wagon}
+      check_list: {type: bigint, required: true, references: check_list}
+
   transfer_act_wagon:
     primary_key: [id]
     columns:
@@ -522,6 +571,17 @@ tables:
       dbeg: {type: timestamptz}
       dend: {type: timestamptz}
 
+  trip_ready:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      trip: {type: bigint, required: true, references: trip}
+      role_type: {type: bigint, required: true, references: role_type}
+      usr: {type: bigint, required: true, references: usr}
+      ready: {type: boolean, required: true}
+      dbeg: {type: timestamptz, required: true}
+      dend: {type: timestamptz}
+
   trip_status_type:
     primary_key: [id]
     columns:
@@ -540,6 +600,7 @@ tables:
       disabled: {type: boolean, required: true}
       change_password: {type: boolean, required: true}
       created_dt: {type: timestamptz, required: true}
+      lang: {type: varchar(2)}
 
   usr_category:
     primary_key: [id]

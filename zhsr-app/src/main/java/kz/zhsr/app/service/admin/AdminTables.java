@@ -1,11 +1,11 @@
 package kz.zhsr.app.service.admin;
 
-import kz.zhsr.app.constants.ConductorCategory;
-import kz.zhsr.app.constants.RoleType;
-import kz.zhsr.app.constants.ServiceType;
-import kz.zhsr.app.constants.Severity;
 import kz.zhsr.app.dto.admin.AdminColumn;
 import kz.zhsr.app.dto.admin.AdminTable;
+import kz.zhsr.core.constants.ConductorCategory;
+import kz.zhsr.core.constants.RoleType;
+import kz.zhsr.core.constants.ServiceType;
+import kz.zhsr.core.constants.Severity;
 
 import java.util.LinkedHashMap;
 import java.util.List;

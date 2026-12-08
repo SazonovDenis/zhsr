@@ -9,11 +9,13 @@ import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
 import kz.zhsr.app.dto.user.ChangePasswordRequest;
 import kz.zhsr.app.dto.user.CurrentState;
+import kz.zhsr.app.dto.user.LangRequest;
 import kz.zhsr.app.dto.user.LoginRequest;
 import kz.zhsr.app.dto.user.UserInfo;
 import kz.zhsr.app.dto.user.UserTrip;
 import kz.zhsr.app.service.dict.DictService;
 import kz.zhsr.app.service.request.RequestService;
+import kz.zhsr.core.telegram.TgLang;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.context.SecurityContextRepository;
@@ -140,7 +142,23 @@ public class SessionService {
                 userTrip(t),
                 userTrip(user.otherTrip()),
                 dbGuid(),
-                dictService.versions());
+                dictService.versions(),
+                db.loadRec("usr", user.id()).getString("lang"));
+    }
+
+    /**
+     * Запомнить язык интерфейса вошедшего сотрудника (usr.lang): на нём сотрудник получает уведомления в Telegram, с
+     * ним открывается приложение на другом устройстве.
+     *
+     * @throws ApiException 400 - язык не ru, kk и не en
+     */
+    @Transactional
+    public void setLang(LangRequest req) throws Exception {
+        CurrentUser user = currentUserService.get();
+        if (req == null || !TgLang.isValid(req.lang())) {
+            throw ApiException.badRequest("Неизвестный язык");
+        }
+        db.updateRec("usr", Map.of("id", user.id(), "lang", req.lang()));
     }
 
     /**

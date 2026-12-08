@@ -11,8 +11,6 @@ import kz.zhsr.app.constants.CheckTemplateCode;
 import kz.zhsr.app.constants.CheckValueKind;
 import kz.zhsr.app.constants.EquipBasis;
 import kz.zhsr.app.constants.EquipQuantityKind;
-import kz.zhsr.app.constants.LocationType;
-import kz.zhsr.app.constants.RoleType;
 import kz.zhsr.app.dto.check.CheckDictValueRow;
 import kz.zhsr.app.dto.check.CheckForm;
 import kz.zhsr.app.dto.check.CheckFormItem;
@@ -26,18 +24,22 @@ import kz.zhsr.app.dto.check.CheckListValueRow;
 import kz.zhsr.app.dto.check.CheckNormRow;
 import kz.zhsr.app.dto.check.CheckTemplateRow;
 import kz.zhsr.app.dto.check.CheckValueDraft;
+import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.dto.ref.TripRef;
 import kz.zhsr.app.dto.ref.UserRef;
-import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.service.ApiException;
 import kz.zhsr.app.service.SqlQuery;
 import kz.zhsr.app.service.request.RequestService;
-import kz.zhsr.app.service.storage.FileStorage;
+import kz.zhsr.core.storage.FileStorage;
+import kz.zhsr.core.storage.Photos;
+import kz.zhsr.core.constants.LocationType;
+import kz.zhsr.core.constants.RoleType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -863,7 +865,8 @@ public class CheckService {
     }
 
     /**
-     * Фото пункта - в хранилище файлов, ключи - в check_list_value_photo.
+     * Фото пункта - в хранилище файлов, ключи - в check_list_value_photo. Большое фото уменьшается
+     * ({@link Photos#shrink}).
      *
      * @param at       когда фото приложено
      * @param received когда фото поступило на сервер
@@ -875,18 +878,18 @@ public class CheckService {
         List<RequestService.StoredPhoto> res = new ArrayList<>();
         for (MultipartFile file : files) {
             String key = "checklists/" + checkList + "/" + UUID.randomUUID();
-            try (var in = file.getInputStream()) {
-                storage.put(key, in, file.getSize(), file.getContentType());
-            }
+            Photos.Photo photo = Photos.shrink(file.getBytes(), file.getContentType());
+            int size = photo.data().length;
+            storage.put(key, new ByteArrayInputStream(photo.data()), size, photo.contentType());
             Map<String, Object> rec = new HashMap<>();
             rec.put("check_list_value", value);
             rec.put("storage_key", key);
-            rec.put("size_bytes", (int) file.getSize());
+            rec.put("size_bytes", size);
             rec.put("created_by_usr", usr);
             rec.put("created_dt", at);
             rec.put("received_dt", received);
             db.insertRec("check_list_value_photo", rec);
-            res.add(new RequestService.StoredPhoto(key, (int) file.getSize()));
+            res.add(new RequestService.StoredPhoto(key, size));
         }
         return res;
     }

@@ -1,6 +1,6 @@
 package kz.zhsr.app.dto.wagon;
 
-import kz.zhsr.app.constants.LocationType;
+import kz.zhsr.core.constants.LocationType;
 
 /**
  * Расположение в акте приёма-передачи: откуда или куда. Заполнено ровно одно из полей. Одинаковые расположения равны

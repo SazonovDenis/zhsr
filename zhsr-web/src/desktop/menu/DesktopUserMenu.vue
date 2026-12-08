@@ -21,6 +21,18 @@
         {{ collapsed ? option.short : option.label }}
       </button>
       <div class="user-block__separator q-my-xs q-mr-md q-ml-lg" />
+      <!-- уведомления в Telegram: одна кнопка — подписаться (диалог с QR-кодом ссылки для телефона) или отписаться -->
+      <button
+        type="button"
+        class="user-block__sub-item q-py-none q-pr-md q-pl-lg"
+        :title="telegramTitle"
+        :disabled="!telegram.state.value?.bot || telegram.loading.value"
+        @click="onTelegram"
+      >
+        <q-icon name="send" size="1.1rem" />
+        <span v-if="!collapsed">{{ telegramLabel }}</span>
+      </button>
+      <div class="user-block__separator q-my-xs q-mr-md q-ml-lg" />
       <button
         type="button"
         class="user-block__sub-item q-py-none q-pr-md q-pl-lg"
@@ -63,7 +75,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import type { CurrentUser } from '@/api/session'
@@ -72,20 +84,25 @@ import type { MessageLanguages } from '@/boot/i18n'
 import { i18n, t } from '@/boot/i18n'
 import BuildInfo from '@/shared/components/BuildInfo.vue'
 import { openDialog } from '@/shared/components/dialog/openDialog'
+import TelegramLinkDialog from '@/shared/components/telegram/TelegramLinkDialog.vue'
 import { RoleType } from '@/shared/constants/systemDicts'
 import SvgIcon from '@/shared/icons/SvgIcon.vue'
 import { compareText } from '@/shared/format'
 import { dictManager } from '@/shared/dict/DictManager'
-import { LOCALES, setLocale } from '@/shared/locale'
+import { LOCALES } from '@/shared/locale'
+import { notifyError } from '@/shared/errors'
 import { isOnline } from '@/shared/network'
-import { hasRole, logoutUser } from '@/shared/user'
+import { useTelegramSubscription } from '@/shared/telegram'
+import { chooseLocale, hasRole, logoutUser } from '@/shared/user'
 import { menuState, USER_MENU_GROUP } from './menuState'
 
 /**
  * Текущий пользователь внизу левого меню: иконка, фамилия и роль. Клик по пользователю разворачивает подменю прямо
- * в панели, как у «Администрирования»: языки, смена пароля и выход; администратору над языками — сведения о сборке. Выход завершает сеанс на сервере и переводит на
- * страницу входа. В свёрнутом меню — иконка пользователя (подсказка — фамилия и роль); подменю разворачивается так же,
- * с кодами языков и иконками смены пароля и выхода.
+ * в панели, как у «Администрирования»: языки, подписка на уведомления в Telegram, смена пароля и выход; администратору
+ * над языками — сведения о сборке. Выход завершает сеанс на сервере и переводит на страницу входа. Подписка — одна
+ * кнопка: не подписан — диалог со ссылкой подписки QR-кодом (TelegramLinkDialog), подписан — отписка. В свёрнутом
+ * меню — иконка пользователя (подсказка — фамилия и роль); подменю разворачивается так же, с кодами языков и иконками
+ * подписки, смены пароля и выхода.
  */
 const props = defineProps<{ user: CurrentUser; collapsed: boolean }>()
 
@@ -109,12 +126,42 @@ function toggle() {
 }
 
 function choose(value: MessageLanguages) {
-  setLocale(value)
+  chooseLocale(value)
   menuState.openGroup = null
 }
 
 async function onLogout() {
   if (await logoutUser()) await router.push({ name: 'login' })
+}
+
+// подписка на уведомления в Telegram: состояние загружается при каждом раскрытии подменю
+const telegram = useTelegramSubscription()
+watch(open, (value) => {
+  if (value) void telegram.load()
+})
+
+const telegramLabel = computed(() =>
+  telegram.state.value?.subscribed ? t('Отписаться от Telegram') : t('Подписаться в Telegram'),
+)
+
+// подсказка недоступной кнопки — причина: загрузка, ошибка, бот не настроен
+const telegramTitle = computed(() => {
+  if (telegram.loading.value) return t('Загрузка')
+  if (telegram.error.value) return telegram.error.value.text
+  if (!telegram.state.value?.bot) return t('Бот Telegram не настроен')
+  return telegram.state.value.subscribed
+    ? t('Отписаться от уведомлений в Telegram')
+    : t('Подписаться на уведомления в Telegram')
+})
+
+async function onTelegram() {
+  if (telegram.state.value?.subscribed) {
+    await telegram.unsubscribe()
+    if (telegram.error.value) notifyError(new Error(telegram.error.value.text))
+    return
+  }
+  menuState.openGroup = null
+  await openDialog(TelegramLinkDialog)
 }
 
 function onChangePassword() {

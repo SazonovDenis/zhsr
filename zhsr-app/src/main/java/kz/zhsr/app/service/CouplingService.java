@@ -4,11 +4,11 @@ import kz.kis.kiscore.model.DbRec;
 import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.Db;
 import kz.kis.kisdbtools.repository.DbRecMapper;
-import kz.zhsr.app.constants.LocationType;
 import kz.zhsr.app.constants.TrainWagonChangeType;
 import kz.zhsr.app.dto.train.WagonBusy;
 import kz.zhsr.app.dto.trip.CouplingWagon;
 import kz.zhsr.app.dto.trip.TripCrew;
+import kz.zhsr.core.constants.LocationType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 

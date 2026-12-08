@@ -1,0 +1,21 @@
+// Рассыльщик уведомлений: бот Telegram (команды /start), отправка очереди tg_message, уведомления пассажирам о начале
+// рейса. Отдельный процесс: работает только с БД, с zhsr-app не связывается.
+dependencies {
+    // Библиотеки kis-smart-catalog: собираются там командой build-lib, копируются из её out/ в lib/
+    implementation files("$rootDir/lib/kis-dbtools-0.0.1.jar", "$rootDir/lib/kis-core-0.0.1.jar")
+
+    implementation 'org.springframework.boot:spring-boot-starter'
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    implementation 'org.postgresql:postgresql'
+
+    // Зависимости kis-core и kis-dbtools: в plain jar их нет; Jackson - ещё и ответы Telegram Bot API
+    implementation 'com.fasterxml.jackson.core:jackson-databind'
+    implementation 'commons-io:commons-io:2.17.0'
+    implementation 'org.apache.commons:commons-text:1.13.0'
+
+    // общая часть с zhsr-app: константы справочников, SQL состава поезда рейса, хранилище файлов, очередь и тексты
+    // уведомлений
+    implementation project(':zhsr-core')
+    // хранилище файлов (FileStorage из zhsr-core): фото к уведомлениям
+    implementation 'io.minio:minio:8.5.12'
+}

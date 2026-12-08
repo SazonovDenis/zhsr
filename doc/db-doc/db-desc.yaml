@@ -66,7 +66,7 @@ diagrams:
 
   system_dict:
     title: "Справочники: системные константы"
-    description: "Значения отражены в константах кода (kz.zhsr.app.constants) и меняются только вместе с кодом. Данные - zhsr-database/src/main/resources/db/dict/*.tsv, загружаются при создании БД. В администрировании не редактируются."
+    description: "Значения отражены в константах кода (kz.zhsr.core.constants) и меняются только вместе с кодом. Данные - zhsr-database/src/main/resources/db/dict/*.tsv, загружаются при создании БД. В администрировании не редактируются."
     tables: [ role_type, service, category_type, transport_type, location_type, trip_status_type, crew_duty_type, act_status_type, work_type, wagon_status_type, request_status_type, severity_type ]
 
   fault_type:
@@ -122,6 +122,16 @@ diagrams:
     tables: [ check_list: { hide_references: [ created_by_usr ] }, check_list_value, check_list_value_photo: { hide_references: [ created_by_usr ] }, check_list_template, check_list_template_item: { hide_references: [ parent_item ] }, check_dict_value, check_list_item_norm, wagon, trip: { hide_references: [ departed_by_usr, arrived_by_usr ] }, usr, repair_request: { hide_references: [ created_by_usr, trip, wagon ] } ]
     hide_fields: [ check_list_template, check_list_template_item, check_dict_value, check_list_item_norm, wagon, trip, usr, repair_request ]
     top: [ repair_request, check_dict_value, check_list_value_photo ]
+
+  telegram:
+    title: "Уведомления в Telegram"
+    description: |
+      Сотрудник подписывается на бота по одноразовому токену и получает уведомления о рабочих событиях. Пассажир
+      сканирует QR-код вагона и получает уведомление о начале рейса. Уведомления ставят в очередь zhsr-app и
+      рассыльщик zhsr-events, отправляет их рассыльщик zhsr-events.
+    tables: [ tg_chat, tg_link_token, tg_trip_subscription, tg_message, usr, trip: { hide_references: [ departed_by_usr, arrived_by_usr ] }, wagon ]
+    hide_fields: [ usr, trip, wagon ]
+    top: [ usr ]
 
   unimportant:
     hidden: true
@@ -286,6 +296,9 @@ tables:
         description: "Пароль задал администратор или пароль по умолчанию. Пока пароль не сменён, сервер разрешает только смену пароля"
       created_dt:
         title: "Когда заведён"
+      lang:
+        title: "Язык интерфейса"
+        description: "ru, kk, en; на этом языке сотрудник получает уведомления в Telegram; пусто - ru"
 
   depot:
     title: "Депо"
@@ -768,7 +781,7 @@ tables:
         title: "Вагон"
       kind:
         title: "Слой"
-        constants_from: kz.zhsr.app.constants.TrainWagonKind
+        constants_from: kz.zhsr.core.constants.TrainWagonKind
       seq:
         title: "Позиция в поезде"
         description: "С 1"
@@ -799,7 +812,7 @@ tables:
         title: "Поезд"
       kind:
         title: "Слой"
-        constants_from: kz.zhsr.app.constants.TrainWagonKind
+        constants_from: kz.zhsr.core.constants.TrainWagonKind
       plan_status:
         title: "Статус плана"
         description: "Только у плана"
@@ -983,6 +996,97 @@ tables:
       dend:
         title: "Конец периода"
         description: "Пусто - текущая запись"
+
+  tg_chat:
+    title: "Чат Telegram"
+    description: |
+      Чат, в котором пользователь запустил бота. Один чат - одна запись. Чат с сотрудником (usr) получает уведомления
+      о рабочих событиях, чат без сотрудника - чат пассажира. Привязка к сотруднику сохраняется и после отписки. У
+      сотрудника не больше одного действующего чата: подписка на другом телефоне отключает прежний чат.
+    columns:
+      chat_id:
+        title: "Id чата в Telegram"
+        description: "Уникален"
+      usr:
+        title: "Сотрудник"
+        description: "Сотрудник, привязавший чат к себе; пусто - чат пассажира"
+      lang:
+        title: "Язык Telegram"
+        description: "Язык пользователя в Telegram: ru, kk, en, иначе ru. Сотрудник получает уведомления на языке usr.lang"
+      name:
+        title: "Имя в Telegram"
+        description: "@username или имя и фамилия; для показа администратору"
+      disabled:
+        title: "Чат отключён"
+        description: "Чат не получает уведомлений: сотрудник отписался или пользователь заблокировал бота. Новый /start от пользователя (по ссылке подписки или по QR-коду вагона) снимает признак"
+
+  tg_link_token:
+    title: "Токен привязки чата"
+    description: |
+      Одноразовый токен привязки чата Telegram к сотруднику. zhsr-app выдаёт токен по кнопке «Подписаться» и
+      показывает ссылку t.me/<бот>?start=<токен>. Бот получает токен по ссылке, привязывает чат к сотруднику и
+      удаляет токен.
+    columns:
+      token:
+        title: "Токен"
+        description: "Уникален"
+      usr:
+        title: "Сотрудник"
+      expire_dt:
+        title: "Срок действия"
+        description: "После этого времени токен недействителен"
+
+  tg_trip_subscription:
+    title: "Подписка пассажира на рейс"
+    description: |
+      Пассажир сканирует QR-код вагона (t.me/<бот>?start=w<номер вагона>), бот подписывает чат на текущий или
+      ближайший рейс вагона. Когда рейс отправляется, рассыльщик ставит в очередь уведомление о начале рейса.
+      Подписка не снимается. Чат подписывается на рейс не больше одного раза.
+    columns:
+      tg_chat:
+        title: "Чат"
+      trip:
+        title: "Рейс"
+      wagon:
+        title: "Вагон"
+        description: "Вагон, чей QR-код отсканирован; нужен для будущих жалоб и вопросов из бота"
+
+  tg_message:
+    title: "Сообщение в Telegram"
+    description: |
+      Очередь уведомлений: одна запись - одно сообщение в один чат. Рассыльщик zhsr-events отправляет записи без
+      sent_dt и failed_dt, у которых наступило next_try_dt. Неудачная попытка увеличивает attempt_count, записывает
+      error и сдвигает next_try_dt. Одно событие попадает в чат не больше одного раза (tg_chat и dedup_key уникальны).
+    columns:
+      tg_chat:
+        title: "Чат"
+      kind:
+        title: "Вид события"
+        constants_from: kz.zhsr.core.telegram.TgKind
+      text:
+        title: "Текст"
+        description: "Готовый текст на языке получателя, со ссылкой"
+      dedup_key:
+        title: "Ключ события"
+        description: "Без получателя, например request-assigned:<заявка>"
+      photos:
+        title: "Фото"
+        description: "Массив JSON ключей файлов в хранилище файлов, до 10; рассыльщик отправляет фото альбомом, текст - подписью; пусто - без фото"
+      created_dt:
+        title: "Когда поставлено в очередь"
+      next_try_dt:
+        title: "Следующая попытка"
+        description: "Рассыльщик отправляет сообщение не раньше этого времени"
+      attempt_count:
+        title: "Число неудачных попыток"
+      sent_dt:
+        title: "Когда отправлено"
+        description: "Пусто - не отправлено"
+      failed_dt:
+        title: "Когда попытки прекращены"
+        description: "Исчерпаны попытки, истёк срок или чат отключён; пусто - попытки продолжаются или сообщение отправлено"
+      error:
+        title: "Последняя ошибка"
 
   act_cancellation:
     title: "Акт отмены"
