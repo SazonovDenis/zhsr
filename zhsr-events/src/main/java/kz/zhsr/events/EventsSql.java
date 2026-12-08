@@ -10,12 +10,13 @@ final class EventsSql {
     }
 
     /**
-     * Рейс для текста пассажиру: train_number и name маршрута, departure - фактическое или плановое отправление.
-     * Параметр trip.
+     * Рейс для подписки пассажира: trip_status_type, departed_dt, train_number и name маршрута, departure -
+     * фактическое или плановое отправление. Параметр trip.
      */
     static String trip() {
         return """
-                select route.train_number, route.name, coalesce(trip.departed_dt, trip.planned_dt) as departure
+                select trip.trip_status_type, trip.departed_dt, route.train_number, route.name,
+                       coalesce(trip.departed_dt, trip.planned_dt) as departure
                 from trip
                 join route on route.id = trip.route
                 where trip.id = :trip
@@ -52,7 +53,7 @@ final class EventsSql {
      * Пассажиры, которым пора сообщить об отправлении рейса: подписка на рейс, отправленный не раньше since, в
      * действующем чате, сообщения об отправлении в чате ещё нет. Поля: tg_chat, lang (в чате сотрудника - язык
      * приложения сотрудника, иначе - язык Telegram), trip, departed_dt,
-     * train_number, name (маршрута), number (вагона). Параметры: since, keyPrefix - начало ключа события.
+     * train_number, name (маршрута), number (вагона; подписка с табло - пусто). Параметры: since, keyPrefix - начало ключа события.
      */
     static String departedSubscriptions() {
         return """
@@ -64,7 +65,7 @@ final class EventsSql {
                 left join usr on usr.id = tg_chat.usr
                 join trip on trip.id = tg_trip_subscription.trip
                 join route on route.id = trip.route
-                join wagon on wagon.id = tg_trip_subscription.wagon
+                left join wagon on wagon.id = tg_trip_subscription.wagon
                 where trip.departed_dt is not null and trip.departed_dt >= :since and not tg_chat.disabled
                   and not exists (select 1 from tg_message
                                   where tg_message.tg_chat = tg_trip_subscription.tg_chat

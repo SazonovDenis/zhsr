@@ -77,7 +77,11 @@
           @stop="(seq) => emit('stop', seq)"
         />
       </div>
-      <div class="bm__foot"><TelegramButton /></div>
+      <!-- на телефоне недоступное не показывается: бот не настроен — кнопки нет; имя бота не загрузилось — ошибка -->
+      <div v-if="botLoad.error" class="bm__foot">
+        <ErrorBox :error="botLoad.error" :retry="() => botLoad.run()" />
+      </div>
+      <div v-else-if="telegramUrl" class="bm__foot"><TelegramButton :url="telegramUrl" /></div>
     </section>
   </div>
 </template>
@@ -123,6 +127,10 @@ const props = defineProps<{
   /** момент показа и часы, мс */
   now: number
   clock: number
+  /** ссылка «Получать уведомления в Telegram» для открытого поезда; null — бот не настроен */
+  telegramUrl: string | null
+  /** загрузка имени бота: ошибка — на месте кнопки */
+  botLoad: Load
   /** причина, по которой место не определилось */
   geoReason: string | null
   /** вид причины: GeoKind */

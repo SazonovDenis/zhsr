@@ -42,6 +42,8 @@ classes:
       - {name: REQUEST_NEW, value: '8', description: 'Новая заявка без исполнителя: сообщение мастеру депо, по вагону в рейсе - ЛНП рейса.'}
       - {name: REQUEST_RETURNED, value: '9', description: 'Работу по заявке вернули на доработку: сообщение исполнителю.'}
       - {name: REQUEST_UNASSIGNED, value: '10', description: 'Исполнителя сняли с заявки (сняли или назначили другого): сообщение прежнему исполнителю, без фото.'}
+      - {name: REQUEST_REJECTED, value: '11', description: 'Заявку отклонили: сообщение автору заявки, с причиной.'}
+      - {name: REQUEST_TRIP, value: '12', description: 'Событие по заявке вагона рейса (подана, сменились статус или исполнитель): сообщение ЛНП рейса.'}
 
   kz.zhsr.app.constants.WagonResponsibleKind:
     file: zhsr-app/src/main/java/kz/zhsr/app/constants/WagonResponsibleKind.java

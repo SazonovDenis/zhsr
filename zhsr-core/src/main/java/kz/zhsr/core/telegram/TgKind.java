@@ -35,6 +35,12 @@ public final class TgKind {
     /** Исполнителя сняли с заявки (сняли или назначили другого): сообщение прежнему исполнителю, без фото. */
     public static final int REQUEST_UNASSIGNED = 10;
 
+    /** Заявку отклонили: сообщение автору заявки, с причиной. */
+    public static final int REQUEST_REJECTED = 11;
+
+    /** Событие по заявке вагона рейса (подана, сменились статус или исполнитель): сообщение ЛНП рейса. */
+    public static final int REQUEST_TRIP = 12;
+
     private TgKind() {
     }
 }

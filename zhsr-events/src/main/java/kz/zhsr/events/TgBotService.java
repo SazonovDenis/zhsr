@@ -3,6 +3,7 @@ package kz.zhsr.events;
 import kz.kis.kiscore.model.DbRec;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.core.TripWagonSql;
+import kz.zhsr.core.constants.TripStatus;
 import kz.zhsr.core.telegram.TgKind;
 import kz.zhsr.core.telegram.TgLang;
 import kz.zhsr.core.telegram.TgQueue;
@@ -24,6 +25,7 @@ import java.util.Map;
  *     включается, прежний действующий чат сотрудника отключается;</li>
  *     <li>«/start w&lt;номер вагона&gt;» - QR-код вагона: чат подписывается на идущий или ближайший рейс вагона
  *     (tg_trip_subscription) и включается;</li>
+ *     <li>«/start t&lt;id рейса&gt;» - кнопка на табло: чат подписывается на рейс, вагон неизвестен;</li>
  *     <li>другое - подсказка, что делать.</li>
  * </ul>
  * Бот отвечает в чате сотрудника на языке приложения сотрудника (usr.lang), в чате пассажира - на языке Telegram.
@@ -59,10 +61,14 @@ public class TgBotService {
         String lang = replyLang(chat, tgLang);
         String param = start ? in.text().substring("/start".length()).trim() : "";
         String reply;
+        String wagonNumber = TgStart.wagonNumber(param);
+        Long trip = TgStart.tripId(param);
         if (param.isEmpty()) {
             reply = TgText.hello(lang);
-        } else if (param.startsWith(TgStart.WAGON_PREFIX)) {
-            reply = subscribeTrip(chat, param.substring(TgStart.WAGON_PREFIX.length()), lang);
+        } else if (wagonNumber != null) {
+            reply = subscribeWagon(chat, wagonNumber, lang);
+        } else if (trip != null) {
+            reply = subscribe(chat, trip, null, null, lang);
         } else {
             reply = link(chat, param, lang);
         }
@@ -120,18 +126,41 @@ public class TgBotService {
     }
 
     /** QR-код вагона: подписать чат на идущий или ближайший рейс вагона. */
-    private String subscribeTrip(long chat, String number, String lang) throws Exception {
+    private String subscribeWagon(long chat, String number, String lang) throws Exception {
         DbRec wagon = db.loadRec("wagon", Map.of("number", number));
         List<DbRec> found = wagon == null ? List.of()
                 : db.loadSql(TripWagonSql.wagonTrip(), TripWagonSql.wagonTripParams(number));
         if (found.isEmpty()) {
             return TgText.passengerNoTrip(lang, number);
         }
-        long trip = found.getFirst().getLong("id");
-        db.execSql(EventsSql.subscribe(), Map.of("tgChat", chat, "trip", trip, "wagon", wagon.getLong("id")));
+        return subscribe(chat, found.getFirst().getLong("id"), wagon.getLong("id"), number, lang);
+    }
+
+    /**
+     * Подписать чат на рейс: только рейс, который ещё не отправился; отменённый или отправившийся - ответ без подписки.
+     *
+     * @param wagon       вагон пассажира; null - неизвестен (кнопка на табло)
+     * @param wagonNumber номер вагона для ответа; null - вагон неизвестен
+     */
+    private String subscribe(long chat, long trip, Long wagon, String wagonNumber, String lang) throws Exception {
         DbRec t = db.loadSqlRec(EventsSql.trip(), Map.of("trip", trip));
+        if (t == null) {
+            return TgText.passengerTripNotFound(lang);
+        }
+        if (t.getLong("trip_status_type") == TripStatus.CANCELLED) {
+            return TgText.passengerTripCancelled(lang, t.getString("train_number"), t.getString("name"));
+        }
+        if (t.getDateTimeTZ("departed_dt") != null) {
+            return TgText.passengerAlreadyDeparted(lang, t.getString("train_number"), t.getString("name"),
+                    t.getDateTimeTZ("departed_dt"));
+        }
+        Map<String, Object> params = new HashMap<>();
+        params.put("tgChat", chat);
+        params.put("trip", trip);
+        params.put("wagon", wagon);
+        db.execSql(EventsSql.subscribe(), params);
         return TgText.passengerSubscribed(lang, t.getString("train_number"), t.getString("name"),
-                t.getDateTimeTZ("departure"), number);
+                t.getDateTimeTZ("departure"), wagonNumber);
     }
 
     /** Отключить действующие чаты сотрудника. */

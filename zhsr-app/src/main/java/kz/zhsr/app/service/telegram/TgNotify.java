@@ -50,7 +50,7 @@ public class TgNotify {
      * @param by кто подал заявку
      * @param at время подачи
      */
-    public void requestNew(RequestRow r, long by, OffsetDateTime at) throws Exception {
+    public Set<Long> requestNew(RequestRow r, long by, OffsetDateTime at) throws Exception {
         TgRules.Rule rule = TgRules.RULES.get(TgKind.REQUEST_NEW);
         Set<Long> to = new HashSet<>();
         if (rule != null) {
@@ -61,7 +61,7 @@ public class TgNotify {
             }
             to.remove(by);
         }
-        sendRequest(TgKind.REQUEST_NEW, to, r.getId(), "request-new:" + r.getId() + ":" + millis(at),
+        return sendRequest(TgKind.REQUEST_NEW, to, r.getId(), "request-new:" + r.getId() + ":" + millis(at),
                 TgText::requestNew, true);
     }
 
@@ -71,9 +71,9 @@ public class TgNotify {
      * @param by кто назначил
      * @param at время назначения (записи журнала исполнителей)
      */
-    public void requestAssigned(long request, long executor, long by, OffsetDateTime at) throws Exception {
+    public Set<Long> requestAssigned(long request, long executor, long by, OffsetDateTime at) throws Exception {
         Set<Long> to = recipients(TgKind.REQUEST_ASSIGNED, List.of(executor), null, Set.of(), by);
-        sendRequest(TgKind.REQUEST_ASSIGNED, to, request,
+        return sendRequest(TgKind.REQUEST_ASSIGNED, to, request,
                 "request-assigned:" + request + ":" + executor + ":" + millis(at), TgText::requestAssigned, true);
     }
 
@@ -84,7 +84,7 @@ public class TgNotify {
      * @param by кто отметил выполнение
      * @param at время отметки (записи журнала статусов)
      */
-    public void requestDone(RequestRow r, long by, OffsetDateTime at) throws Exception {
+    public Set<Long> requestDone(RequestRow r, long by, OffsetDateTime at) throws Exception {
         TgRules.Rule rule = TgRules.RULES.get(TgKind.REQUEST_DONE);
         Set<Long> to = new HashSet<>();
         if (rule != null) {
@@ -104,7 +104,7 @@ public class TgNotify {
             }
             to.remove(by);
         }
-        sendRequest(TgKind.REQUEST_DONE, to, r.getId(), "request-done:" + r.getId() + ":" + millis(at),
+        return sendRequest(TgKind.REQUEST_DONE, to, r.getId(), "request-done:" + r.getId() + ":" + millis(at),
                 TgText::requestDone, true);
     }
 
@@ -115,9 +115,9 @@ public class TgNotify {
      * @param by кто снял
      * @param at время снятия (записи журнала исполнителей)
      */
-    public void requestUnassigned(long request, long executor, long by, OffsetDateTime at) throws Exception {
+    public Set<Long> requestUnassigned(long request, long executor, long by, OffsetDateTime at) throws Exception {
         Set<Long> to = recipients(TgKind.REQUEST_UNASSIGNED, List.of(executor), null, Set.of(), by);
-        sendRequest(TgKind.REQUEST_UNASSIGNED, to, request,
+        return sendRequest(TgKind.REQUEST_UNASSIGNED, to, request,
                 "request-unassigned:" + request + ":" + executor + ":" + millis(at), TgText::requestUnassigned, false);
     }
 
@@ -127,10 +127,50 @@ public class TgNotify {
      * @param by кто вернул
      * @param at время возврата (записи журнала статусов)
      */
-    public void requestReturned(long request, long executor, long by, OffsetDateTime at) throws Exception {
+    public Set<Long> requestReturned(long request, long executor, long by, OffsetDateTime at) throws Exception {
         Set<Long> to = recipients(TgKind.REQUEST_RETURNED, List.of(executor), null, Set.of(), by);
-        sendRequest(TgKind.REQUEST_RETURNED, to, request, "request-returned:" + request + ":" + millis(at),
+        return sendRequest(TgKind.REQUEST_RETURNED, to, request, "request-returned:" + request + ":" + millis(at),
                 TgText::requestReturned, true);
+    }
+
+    /**
+     * Заявку отклонили: автору, с причиной - комментарием отклонившего; без фото.
+     *
+     * @param by кто отклонил
+     * @param at время отклонения (записи журнала статусов)
+     * @return получатели по правилу
+     */
+    public Set<Long> requestRejected(RequestRow r, String reason, long by, OffsetDateTime at) throws Exception {
+        List<Long> author = r.getCreatedByUsr() == null ? List.of() : List.of(r.getCreatedByUsr().getId());
+        Set<Long> to = recipients(TgKind.REQUEST_REJECTED, author, null, Set.of(), by);
+        return sendRequest(TgKind.REQUEST_REJECTED, to, r.getId(), "request-rejected:" + r.getId() + ":" + millis(at),
+                (lang, req) -> TgText.requestRejected(lang, req, reason), false);
+    }
+
+    /**
+     * Событие по заявке вагона рейса - ЛНП (начальнику поезда) рейса, в составе которого вагон: подана, сменились
+     * статус или исполнитель. Без фото. ЛНП, которому о том же событии уже ушло своё сообщение (он исполнитель, автор,
+     * принимает работу), второе не получает.
+     *
+     * @param r        заявка до события: где вагон
+     * @param created  заявка подана
+     * @param status   новый статус; null - не менялся
+     * @param executor сменился исполнитель
+     * @param newExec  новый исполнитель; null - снят или не менялся
+     * @param notified кто уже получает сообщение о событии
+     */
+    public void requestTrip(RequestRow r, boolean created, Long status, boolean executor, Long newExec,
+                            Set<Long> notified, long by, OffsetDateTime at) throws Exception {
+        TgRules.Rule rule = TgRules.RULES.get(TgKind.REQUEST_TRIP);
+        if (rule == null || r.getWagonTrip() == null || (!created && status == null && !executor)) {
+            return;
+        }
+        Set<Long> to = new HashSet<>(chiefs(r.getWagonTrip().getId()));
+        to.removeAll(notified);
+        to.remove(by);
+        String executorName = newExec == null ? null : db.loadRec("usr", newExec).getString("full_name");
+        sendRequest(TgKind.REQUEST_TRIP, to, r.getId(), "request-trip:" + r.getId() + ":" + millis(at),
+                (lang, req) -> TgText.requestTrip(lang, req, created, status, executor, executorName), false);
     }
 
     /** Текст сообщения о заявке на языке. */
@@ -142,11 +182,12 @@ public class TgNotify {
      * Сообщение о заявке: номер - ссылка на заявку, вид неисправности, описание; фото заявки - альбомом.
      *
      * @param withPhotos приложить фото заявки
+     * @return получатели по правилу (сообщение получат из них подписанные)
      */
-    private void sendRequest(int kind, Set<Long> to, long request, String dedupKey, RequestText text,
-                             boolean withPhotos) throws Exception {
+    private Set<Long> sendRequest(int kind, Set<Long> to, long request, String dedupKey, RequestText text,
+                                  boolean withPhotos) throws Exception {
         if (to.isEmpty()) {
-            return;
+            return to;
         }
         DbRec req = db.loadRec("repair_request", request);
         String number = req.getString("number");
@@ -160,6 +201,7 @@ public class TgNotify {
                 Map.of("request", request, "limit", TgQueue.MAX_PHOTOS)).stream()
                 .map(p -> p.getString("storage_key")).toList();
         queue.toUsrs(to, kind, dedupKey, lang -> text.apply(lang, r), photos);
+        return to;
     }
 
     /**
@@ -239,7 +281,7 @@ public class TgNotify {
         switch (rule.scope()) {
             case PERSON -> res.addAll(persons);
             case NODE -> res.addAll(nodeRoles(rule, station, eventRoles));
-            case REQUEST_ACCEPT, REQUEST_NEW -> throw new IllegalStateException(rule.scope() + " - в своём методе");
+            case REQUEST_ACCEPT, REQUEST_NEW, TRIP_CHIEF -> throw new IllegalStateException(rule.scope() + " - в своём методе");
         }
         res.remove(by);
         return res;

@@ -49,6 +49,14 @@ public class TelegramService {
     public record TelegramLink(String url, OffsetDateTime expireDt) {
     }
 
+    /**
+     * Бот для пассажира, без входа: кнопка на табло.
+     *
+     * @param bot имя бота без @; null - бот не настроен
+     */
+    public record TelegramBot(String bot) {
+    }
+
     /** Сколько действует ссылка подписки. */
     public static final Duration LINK_LIFE = Duration.ofMinutes(10);
 
@@ -65,6 +73,11 @@ public class TelegramService {
         this.currentUserService = currentUserService;
         this.queue = queue;
         this.bot = bot.trim().replaceFirst("^@", "");
+    }
+
+    /** Имя бота - без входа. */
+    public TelegramBot bot() {
+        return new TelegramBot(bot.isEmpty() ? null : bot);
     }
 
     /** Подписан ли вошедший сотрудник. */

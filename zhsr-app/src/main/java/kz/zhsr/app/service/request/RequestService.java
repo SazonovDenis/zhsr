@@ -288,11 +288,11 @@ public class RequestService {
         db.execSql(RequestSql.insertInfo(), info);
         savePhotos(id, photos, user.id(), created, now);
         RequestRow res = row(id);
-        if (draft.executorUsr() != null) {
-            tgNotify.requestAssigned(id, draft.executorUsr(), user.id(), created);
-        } else {
-            tgNotify.requestNew(res, user.id(), created);
-        }
+        Set<Long> notified = draft.executorUsr() != null
+                ? tgNotify.requestAssigned(id, draft.executorUsr(), user.id(), created)
+                : tgNotify.requestNew(res, user.id(), created);
+        tgNotify.requestTrip(res, true, null, draft.executorUsr() != null, draft.executorUsr(), notified, user.id(),
+                created);
         return res;
     }
 
@@ -448,7 +448,7 @@ public class RequestService {
             case RELEASE -> null;
             default -> row.getExecutorUsr() == null ? null : row.getExecutorUsr().getId();
         };
-        move(row, action.status, executor, user.id(), at);
+        move(row, action.status, executor, user.id(), at, text.isEmpty() ? null : text);
         if (!text.isEmpty()) {
             insertNote(id, text, user.id(), at, now);
         }
@@ -774,10 +774,20 @@ public class RequestService {
      * Новые записи журналов заявки: запись журнала статусов - если статус сменился или исполнитель остался прежним
      * (действие без смены статуса и исполнителя - передача в депо новой заявки), запись журнала исполнителей - если
      * сменился исполнитель. Текущая запись журнала закрывается в момент now, новая действует с now; копия - в
-     * repair_request_info. Снятие и назначение исполнителя, выполнение заявки и возврат на доработку - сообщения в
-     * Telegram ({@link TgNotify}).
+     * repair_request_info. Снятие и назначение исполнителя, выполнение, возврат на доработку и отклонение заявки -
+     * сообщения в Telegram ({@link TgNotify}); ЛНП рейса вагона - сообщение о любой смене статуса или исполнителя.
      */
     private void move(RequestRow row, long status, Long executor, long by, OffsetDateTime now) throws Exception {
+        move(row, status, executor, by, now, null);
+    }
+
+    /**
+     * Новые записи журналов заявки ({@link #move(RequestRow, long, Long, long, OffsetDateTime)}).
+     *
+     * @param reason комментарий действия: причина отклонения - в сообщение автору; null - нет
+     */
+    private void move(RequestRow row, long status, Long executor, long by, OffsetDateTime now, String reason)
+            throws Exception {
         long id = row.getId();
         Long prevExecutor = row.getExecutorUsr() == null ? null : row.getExecutorUsr().getId();
         boolean executorChanged = !Objects.equals(prevExecutor, executor);
@@ -795,19 +805,25 @@ public class RequestService {
             info.put("executor_usr", executor);
         }
         db.updateRec("repair_request_info", info, Map.of("repair_request", id));
+        Set<Long> notified = new HashSet<>();
         if (executorChanged && prevExecutor != null) {
-            tgNotify.requestUnassigned(id, prevExecutor, by, now);
+            notified.addAll(tgNotify.requestUnassigned(id, prevExecutor, by, now));
         }
         if (executorChanged && executor != null) {
-            tgNotify.requestAssigned(id, executor, by, now);
+            notified.addAll(tgNotify.requestAssigned(id, executor, by, now));
         }
         if (status == RequestStatus.DONE && row.getRequestStatusType() != RequestStatus.DONE) {
-            tgNotify.requestDone(row, by, now);
+            notified.addAll(tgNotify.requestDone(row, by, now));
         }
         if (row.getRequestStatusType() == RequestStatus.DONE && status == RequestStatus.IN_PROGRESS
                 && executor != null) {
-            tgNotify.requestReturned(id, executor, by, now);
+            notified.addAll(tgNotify.requestReturned(id, executor, by, now));
         }
+        if (status == RequestStatus.REJECTED && row.getRequestStatusType() != RequestStatus.REJECTED) {
+            notified.addAll(tgNotify.requestRejected(row, reason, by, now));
+        }
+        Long newStatus = status != row.getRequestStatusType() ? status : null;
+        tgNotify.requestTrip(row, false, newStatus, executorChanged, executor, notified, by, now);
     }
 
     /**

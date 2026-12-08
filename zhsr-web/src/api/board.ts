@@ -151,6 +151,11 @@ export async function fetchBoardTrains(): Promise<BoardTrain[]> {
   return (await http.get<BoardTrain[]>('/public/board/trains')).data
 }
 
+/** Имя бота уведомлений о рейсе (без @); null — бот не настроен. */
+export async function fetchBoardTelegramBot(): Promise<string | null> {
+  return (await http.get<{ bot: string | null }>('/public/board/telegram')).data.bot
+}
+
 /** Рейс вагона по его номеру. */
 export async function fetchBoardWagonTrip(number: string): Promise<number> {
   return (await http.get<{ trip: number }>('/public/board/wagon', { params: { number } })).data.trip

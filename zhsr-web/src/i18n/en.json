@@ -1705,5 +1705,6 @@
   "Неизвестный язык": "Unknown language",
   "Загрузка": "Loading",
   "Войдите в приложение, чтобы перейти в «{frame}»": "Sign in to go to “{frame}”",
-  "Войдите в приложение, чтобы перейти по ссылке": "Sign in to follow the link"
+  "Войдите в приложение, чтобы перейти по ссылке": "Sign in to follow the link",
+  "Бот сообщит, когда поезд отправится": "The bot will let you know when the train departs"
 }

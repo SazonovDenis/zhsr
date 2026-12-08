@@ -19,6 +19,8 @@
       :geo-reason="geoReason"
       :geo-kind="geoKind"
       :locating="locating"
+      :telegram-url="telegramUrl"
+      :bot-load="botLoad"
       @station="onStation"
       @kind="onKind"
       @pick="onPick"
@@ -131,9 +133,10 @@
                 </template>
               </TripCard>
             </div>
-            <!-- переход в Telegram: пока только кнопка -->
+            <!-- подписка на уведомления о рейсе в Telegram -->
             <div class="board-page__tg q-pa-md">
-              <TelegramButton />
+              <ErrorBox v-if="botLoad.error" :error="botLoad.error" :retry="() => botLoad.run()" />
+              <TelegramButton v-else :url="telegramUrl" />
             </div>
           </template>
         </div>
@@ -153,11 +156,13 @@ import {
   fetchBoard,
   fetchBoardStations,
   fetchBoardTrains,
+  fetchBoardTelegramBot,
   fetchBoardTrip,
   fetchBoardWagonTrip,
   fetchNearestStation,
 } from '@/api/board'
 import { ApiError } from '@/api/http'
+import { tripBotUrl, wagonBotUrl } from '@/api/telegram'
 import { t } from '@/boot/i18n'
 import type { ChoiceItem } from '@/shared/components/choice/choice'
 import CbList from '@/shared/components/choice/CbList.vue'
@@ -224,6 +229,24 @@ const tripError = ref<ShownError | null>(null)
 const loadingTrip = ref(false)
 /** поезд открыт по вагону: режим «Я в поезде» с самого начала */
 const byWagon = ref(false)
+/** номер вагона из адреса (?vagon=); пусто — табло открыто не по вагону */
+const wagonNumber = ref('')
+/** имя бота уведомлений; null — бот не настроен или имя ещё не загружено */
+const bot = ref<string | null>(null)
+/** загрузка имени бота: ошибка показывается на месте кнопки Telegram (ErrorBox с повтором) */
+const botLoad = useLoad(async () => {
+  bot.value = await fetchBoardTelegramBot()
+})
+/**
+ * Ссылка «Получать уведомления в Telegram» для открытого поезда: открыт по вагону — подписка по вагону (вагон будет
+ * в сообщении), иначе — на рейс. Бота нет — null.
+ */
+const telegramUrl = computed(() => {
+  if (!bot.value || !sel.value) return null
+  return byWagon.value && wagonNumber.value
+    ? wagonBotUrl(bot.value, wagonNumber.value)
+    : tripBotUrl(bot.value, sel.value.trip)
+})
 const trains = ref<BoardTrain[]>([])
 /** поезда карты: со станцией — рейсы списка этого вида табло, без станции — все в пути */
 const mapTrains = computed(() => board.value?.trains ?? trains.value)
@@ -386,7 +409,9 @@ onMounted(async () => {
   void stationsLoad.run()
   void loadTrains()
   const stationParam = typeof route.query.station === 'string' ? route.query.station : ''
+  void botLoad.run()
   const wagon = typeof route.query.vagon === 'string' ? route.query.vagon : ''
+  wagonNumber.value = wagon
   // вагон по адресу найден — станция известна, место не нужно; вагона нет в рейсе — как адрес без параметров
   let wagonMissing = false
   if (wagon) {

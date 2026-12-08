@@ -36,6 +36,11 @@ export async function unsubscribeTelegram(): Promise<TelegramState> {
   return (await http.post<TelegramState>('/telegram/unsubscribe')).data
 }
 
+/** Ссылка на бота с табло: пассажир подписывается на выбранный рейс, вагон неизвестен. */
+export function tripBotUrl(bot: string, trip: number): string {
+  return `https://t.me/${bot}?start=t${trip}`
+}
+
 /** Ссылка на бота для QR-кода вагона: пассажир подписывается на рейс вагона. */
 export function wagonBotUrl(bot: string, wagonNumber: string): string {
   return `https://t.me/${bot}?start=w${wagonNumber}`

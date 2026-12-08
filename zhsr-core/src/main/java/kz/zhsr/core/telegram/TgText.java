@@ -1,8 +1,11 @@
 package kz.zhsr.core.telegram;
 
+import kz.zhsr.core.constants.RequestStatus;
+
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -66,23 +69,99 @@ public final class TgText {
                 "Request %s (wagon %s) is done and awaits acceptance.");
     }
 
+    /** Автору: заявку отклонили; причина - комментарий отклонившего. */
+    public static String requestRejected(String lang, Request r, String reason) {
+        String res = request(lang, r,
+                "Заявка %s (вагон %s) отклонена.",
+                "%s өтінімі (вагон %s) қабылданбады.",
+                "Request %s (wagon %s) has been rejected.");
+        if (reason == null || reason.isBlank()) {
+            return res;
+        }
+        return res + "\n" + pick(lang, "Причина", "Себебі", "Reason") + ": " + esc(cut(reason.strip()));
+    }
+
+    /**
+     * ЛНП: событие по заявке вагона его рейса - части события через запятую: «подана», «статус «В работе»»,
+     * «исполнитель - ФИО», «исполнитель снят».
+     *
+     * @param created      заявка подана
+     * @param status       новый статус (RequestStatus); null - статус не менялся
+     * @param executor     сменился исполнитель
+     * @param executorName новый исполнитель; null - исполнителя сняли
+     */
+    public static String requestTrip(String lang, Request r, boolean created, Long status, boolean executor,
+                                     String executorName) {
+        List<String> parts = new ArrayList<>();
+        if (created) {
+            parts.add(pick(lang, "подана", "берілді", "submitted"));
+        }
+        if (status != null && !created) {
+            parts.add(pick(lang, "статус «%s»", "мәртебесі «%s»", "status “%s”").formatted(statusName(lang, status)));
+        }
+        if (executor) {
+            parts.add(executorName == null
+                    ? pick(lang, "исполнитель снят", "орындаушы алынды", "executor removed")
+                    : pick(lang, "исполнитель — %s", "орындаушы — %s", "executor — %s").formatted(esc(executorName)));
+        }
+        String head = pick(lang, "Заявка %s, вагон %s: ", "%s өтінімі, вагон %s: ", "Request %s, wagon %s: ")
+                .formatted(requestNumber(r), esc(r.wagon()));
+        return head + String.join(", ", parts) + "." + requestBody(r);
+    }
+
+    /** Название статуса заявки на языке. */
+    private static String statusName(String lang, long status) {
+        if (status == RequestStatus.NEW) {
+            return pick(lang, "Новая", "Жаңа", "New");
+        } else if (status == RequestStatus.ASSIGNED) {
+            return pick(lang, "Назначена", "Тағайындалды", "Assigned");
+        } else if (status == RequestStatus.IN_PROGRESS) {
+            return pick(lang, "В работе", "Жұмыста", "In progress");
+        } else if (status == RequestStatus.DONE) {
+            return pick(lang, "Выполнена", "Орындалды", "Done");
+        } else if (status == RequestStatus.CLOSED) {
+            return pick(lang, "Закрыта", "Жабылды", "Closed");
+        } else if (status == RequestStatus.REJECTED) {
+            return pick(lang, "Отклонена", "Қабылданбады", "Rejected");
+        } else if (status == RequestStatus.DEFERRED) {
+            return pick(lang, "Отложена", "Кейінге қалдырылды", "Deferred");
+        } else if (status == RequestStatus.CANCELLED) {
+            return pick(lang, "Отменена", "Болдырылмады", "Cancelled");
+        }
+        return String.valueOf(status);
+    }
+
     private static String request(String lang, Request r, String ru, String kk, String en) {
+        return pick(lang, ru, kk, en).formatted(requestNumber(r), esc(r.wagon())) + requestBody(r);
+    }
+
+    /** Номер заявки жирным; есть адрес - ссылкой на заявку. */
+    private static String requestNumber(Request r) {
         String number = "<b>" + esc(r.number()) + "</b>";
         if (r.url() != null && !r.url().isEmpty()) {
             number = "<a href=\"" + esc(r.url()) + "\">" + number + "</a>";
         }
-        StringBuilder res = new StringBuilder(pick(lang, ru, kk, en).formatted(number, esc(r.wagon())));
+        return number;
+    }
+
+    /** Вид неисправности жирным и описание - строками после первой. */
+    private static String requestBody(Request r) {
+        StringBuilder res = new StringBuilder();
         if (r.fault() != null && !r.fault().isBlank()) {
             res.append("\n<b>").append(esc(r.fault())).append("</b>");
         }
         String description = r.description() == null ? "" : r.description().strip();
         if (!description.isEmpty()) {
-            if (description.length() > REQUEST_DESCRIPTION_MAX) {
-                description = description.substring(0, REQUEST_DESCRIPTION_MAX - 1).stripTrailing() + "…";
-            }
-            res.append("\n").append(esc(description));
+            res.append("\n").append(esc(cut(description)));
         }
         return res.toString();
+    }
+
+    /** Текст не длиннее {@link #REQUEST_DESCRIPTION_MAX}: длиннее - обрезан, в конце «…». */
+    private static String cut(String text) {
+        return text.length() > REQUEST_DESCRIPTION_MAX
+                ? text.substring(0, REQUEST_DESCRIPTION_MAX - 1).stripTrailing() + "…"
+                : text;
     }
 
     /** Принимающей стороне: вагоны ждут приёма по акту. */
@@ -113,24 +192,65 @@ public final class TgText {
         return text.formatted(esc(train), esc(route), time(departure)) + link(lang, url);
     }
 
-    /** Пассажиру: поезд отправился. */
+    /** Пассажиру: поезд отправился. Вагон неизвестен (подписка с табло) - без вагона. */
     public static String tripDeparted(String lang, String train, String route, OffsetDateTime departed,
                                       String wagon) {
-        return pick(lang,
-                "Поезд <b>%s</b> %s отправился в %s. Ваш вагон %s. Счастливого пути!",
-                "<b>%s</b> пойызы %s жолға шықты, уақыты %s. Сіздің вагоныңыз %s. Сапарыңыз сәтті болсын!",
-                "Train <b>%s</b> %s departed at %s. Your wagon is %s. Have a good trip!")
-                .formatted(esc(train), esc(route), time(departed), esc(wagon));
+        String head = pick(lang,
+                "Поезд <b>%s</b> %s отправился в %s.",
+                "<b>%s</b> пойызы %s жолға шықты, уақыты %s.",
+                "Train <b>%s</b> %s departed at %s.")
+                .formatted(esc(train), esc(route), time(departed));
+        String wagonText = wagon == null ? "" : " " + pick(lang,
+                "Ваш вагон %s.",
+                "Сіздің вагоныңыз %s.",
+                "Your wagon is %s.").formatted(esc(wagon));
+        return head + wagonText + " " + pick(lang, "Счастливого пути!", "Сапарыңыз сәтті болсын!", "Have a good trip!");
     }
 
-    /** Пассажиру: он подписан на рейс вагона. */
+    /** Пассажиру: он подписан на рейс. Вагон неизвестен (подписка с табло) - без вагона. */
     public static String passengerSubscribed(String lang, String train, String route, OffsetDateTime departure,
                                              String wagon) {
-        return pick(lang,
-                "Вы подписаны на рейс поезда <b>%s</b> %s, отправление %s, вагон %s. Сообщим, когда поезд отправится.",
-                "Сіз <b>%s</b> пойызының рейсіне жазылдыңыз: %s, жөнелту %s, вагон %s. Пойыз жолға шыққанда хабарлаймыз.",
-                "You are subscribed to train <b>%s</b> %s, departure %s, wagon %s. We will let you know when the train departs.")
+        String head = wagon == null
+                ? pick(lang,
+                "Вы подписаны на рейс поезда <b>%s</b> %s, отправление %s.",
+                "Сіз <b>%s</b> пойызының рейсіне жазылдыңыз: %s, жөнелту %s.",
+                "You are subscribed to train <b>%s</b> %s, departure %s.")
+                .formatted(esc(train), esc(route), time(departure))
+                : pick(lang,
+                "Вы подписаны на рейс поезда <b>%s</b> %s, отправление %s, вагон %s.",
+                "Сіз <b>%s</b> пойызының рейсіне жазылдыңыз: %s, жөнелту %s, вагон %s.",
+                "You are subscribed to train <b>%s</b> %s, departure %s, wagon %s.")
                 .formatted(esc(train), esc(route), time(departure), esc(wagon));
+        return head + " " + pick(lang,
+                "Сообщим, когда поезд отправится.",
+                "Пойыз жолға шыққанда хабарлаймыз.",
+                "We will let you know when the train departs.");
+    }
+
+    /** Пассажиру: поезд уже отправился - подписка не нужна. */
+    public static String passengerAlreadyDeparted(String lang, String train, String route, OffsetDateTime departed) {
+        return pick(lang,
+                "Поезд <b>%s</b> %s уже отправился в %s.",
+                "<b>%s</b> пойызы %s жолға шығып кетті, уақыты %s.",
+                "Train <b>%s</b> %s has already departed at %s.")
+                .formatted(esc(train), esc(route), time(departed));
+    }
+
+    /** Пассажиру: рейс отменён - подписка не нужна. */
+    public static String passengerTripCancelled(String lang, String train, String route) {
+        return pick(lang,
+                "Рейс поезда <b>%s</b> %s отменён.",
+                "<b>%s</b> пойызының рейсі %s тоқтатылды.",
+                "Train <b>%s</b> %s has been cancelled.")
+                .formatted(esc(train), esc(route));
+    }
+
+    /** Пассажиру: рейса по ссылке нет. */
+    public static String passengerTripNotFound(String lang) {
+        return pick(lang,
+                "Рейс не найден.",
+                "Рейс табылмады.",
+                "Trip not found.");
     }
 
     /** Пассажиру: у вагона нет идущего или ближайшего рейса. */

@@ -28,6 +28,8 @@ public final class TgRules {
          * роли в узле станции вагона
          */
         REQUEST_NEW,
+        /** ЛНП (начальник поезда) рейса, в составе которого вагон события */
+        TRIP_CHIEF,
         /**
          * сотрудники ролей события в узле станции события (участок станции, станция без участка - сама станция):
          * роли события, которые есть в {@link Rule#roles}. Станция рейса - станция отправления, станция акта - станция
@@ -59,6 +61,10 @@ public final class TgRules {
                     Set.of(RoleType.LNP, RoleType.CONDUCTOR, RoleType.INSTRUCTOR, RoleType.OPERATOR)),
             // работу вернули на доработку - исполнителю
             TgKind.REQUEST_RETURNED, new Rule(Scope.PERSON, Set.of()),
+            // заявку отклонили - автору, с причиной
+            TgKind.REQUEST_REJECTED, new Rule(Scope.PERSON, Set.of()),
+            // заявка вагона рейса подана, сменились статус или исполнитель - ЛНП рейса
+            TgKind.REQUEST_TRIP, new Rule(Scope.TRIP_CHIEF, Set.of(RoleType.LNP)),
             // вагоны ждут приёма по акту - принимающей стороне узла акта: на станцию - приёмщик, в депо или парк
             // отстоя - мастер депо
             TgKind.ACT_PENDING, new Rule(Scope.NODE, Set.of(RoleType.RECEIVER, RoleType.MASTER)),

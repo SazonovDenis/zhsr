@@ -7,6 +7,7 @@ import kz.zhsr.app.dto.board.BoardTrain;
 import kz.zhsr.app.dto.board.BoardTrip;
 import kz.zhsr.app.dto.board.BoardWagon;
 import kz.zhsr.app.service.board.BoardService;
+import kz.zhsr.app.service.telegram.TelegramService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -23,9 +24,11 @@ import java.util.List;
 public class BoardController {
 
     private final BoardService boardService;
+    private final TelegramService telegramService;
 
-    public BoardController(BoardService boardService) {
+    public BoardController(BoardService boardService, TelegramService telegramService) {
         this.boardService = boardService;
+        this.telegramService = telegramService;
     }
 
     /** Станции с остановкой пассажирских поездов. */
@@ -57,6 +60,12 @@ public class BoardController {
     @GetMapping("/trains")
     public List<BoardTrain> trains() throws Exception {
         return boardService.trains();
+    }
+
+    /** Бот уведомлений о рейсе: кнопка «Получать уведомления в Telegram». */
+    @GetMapping("/telegram")
+    public TelegramService.TelegramBot telegram() {
+        return telegramService.bot();
     }
 
     /** Рейс вагона по номеру вагона. */

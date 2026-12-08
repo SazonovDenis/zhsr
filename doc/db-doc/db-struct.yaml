@@ -430,7 +430,7 @@ tables:
       id: {type: bigint, required: true}
       tg_chat: {type: bigint, required: true, references: tg_chat}
       trip: {type: bigint, required: true, references: trip}
-      wagon: {type: bigint, required: true, references: wagon}
+      wagon: {type: bigint, references: wagon}
 
   train:
     primary_key: [id]
