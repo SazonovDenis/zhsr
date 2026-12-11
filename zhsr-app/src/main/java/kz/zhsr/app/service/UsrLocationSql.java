@@ -16,6 +16,21 @@ final class UsrLocationSql {
                 """;
     }
 
+    /**
+     * Депо и парк отстоя принадлежности сотрудников, которые в том же узле (участке), что и станция. Поля: usr, depot,
+     * yard. Параметры: usrs, station.
+     */
+    static String arrivalHomes() {
+        return """
+                select usr_relation.usr, usr_relation.depot, usr_relation.yard
+                from usr_relation
+                left join depot on depot.id = usr_relation.depot
+                left join yard on yard.id = usr_relation.yard
+                where usr_relation.dend is null and usr_relation.usr = any(:usrs)
+                  and coalesce(depot.section, yard.section) = (select station.section from station where station.id = :station)
+                """;
+    }
+
     /** Перенести начало записей сотрудников с from на to. Параметры: usrs, from, to. */
     static String retimeBegin() {
         return """

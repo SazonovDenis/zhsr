@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- вагоны, отданные в использование в маршрут: вагон может быть назначен на несколько маршрутов -->
+
+    <changeSet id="26-route-wagon-route_wagon" author="zhsr">
+        <createTable tableName="route_wagon">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="route" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="wagon" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="26-route-wagon-uq_route_wagon_route_wagon" author="zhsr">
+        <addUniqueConstraint tableName="route_wagon" columnNames="route, wagon"
+                             constraintName="uq_route_wagon_route_wagon"/>
+    </changeSet>
+
+    <!-- вагоны назначения удаляются вместе с маршрутом -->
+    <changeSet id="26-route-wagon-fk_route_wagon_route" author="zhsr">
+        <addForeignKeyConstraint baseTableName="route_wagon" baseColumnNames="route"
+                                 constraintName="fk_route_wagon_route"
+                                 referencedTableName="route" referencedColumnNames="id" onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="26-route-wagon-fk_route_wagon_wagon" author="zhsr">
+        <addForeignKeyConstraint baseTableName="route_wagon" baseColumnNames="wagon"
+                                 constraintName="fk_route_wagon_wagon"
+                                 referencedTableName="wagon" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="26-route-wagon-ix_route_wagon_wagon" author="zhsr">
+        <createIndex tableName="route_wagon" indexName="ix_route_wagon_wagon">
+            <column name="wagon"/>
+        </createIndex>
+    </changeSet>
+
+</databaseChangeLog>

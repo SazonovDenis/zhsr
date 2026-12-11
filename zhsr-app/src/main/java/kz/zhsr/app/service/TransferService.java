@@ -69,17 +69,14 @@ public class TransferService {
      * @param toYard           куда: парк отстоя
      * @param workType         вид работ (work_type); не вводится, null
      * @param transferredByUsr кто сдал вагоны: для акта, проведённого сразу; null - сам составитель
-     * @param transferredByName кто сдал вагоны строкой, когда сдающий не выбран из сотрудников; вместе с
-     *                         transferredByUsr не задаётся
      * @param receivedByUsr    кто принял вагоны: для акта, проведённого сразу; null - сам составитель
-     * @param receivedByName   кто принял вагоны строкой; вместе с receivedByUsr не задаётся
      * @param transferredDt  время акта, ISO с часовым поясом; null - сейчас
      * @param wagons           вагоны
      * @param responsibleUsrs  ответственные за вагоны акта; пусто - ответственный не назначен
      */
     public record TransferBody(Long fromStation, Long fromDepot, Long fromYard, Long toStation, Long toDepot,
-                               Long toYard, Long workType, Long transferredByUsr, String transferredByName,
-                               Long receivedByUsr, String receivedByName, OffsetDateTime transferredDt,
+                               Long toYard, Long workType, Long transferredByUsr, Long receivedByUsr,
+                               OffsetDateTime transferredDt,
                                List<WagonItem> wagons, List<Long> responsibleUsrs) {
 
         TransferPlace from() {
@@ -96,7 +93,7 @@ public class TransferService {
      *
      * @param responsibleUsrs ответственные за вагоны акта; пусто - ответственный не назначен
      */
-    public record AcceptBody(List<Long> responsibleUsrs, Long receivedByUsr, String receivedByName) {
+    public record AcceptBody(List<Long> responsibleUsrs, Long receivedByUsr) {
     }
 
     /**
@@ -143,12 +140,11 @@ public class TransferService {
     public List<TransferRow> list(TransferFilter filter, ListSort sort) throws Exception {
         CurrentUser me = currentUserService.get();
         Visibility.Access access = visibility.access(me, null);
-        boolean all = access.byDepot() && access.depot() == null;
-        if (!all && me.depotStation() == null) {
+        boolean all = access.byPlace() && access.depot() == null && access.section() == null;
+        if (!all && me.section() == null) {
             return List.of();
         }
-        List<Long> stations = all ? null : sectionService.node(me.depotStation()).stations();
-        SqlQuery q = TransferSql.list(filter, stations, sort);
+        SqlQuery q = TransferSql.list(filter, all ? null : me.section(), sort);
         return rows(db.loadSql(q.sql(), q.params(), TransferRow.class), me);
     }
 
@@ -196,57 +192,50 @@ public class TransferService {
     }
 
     /**
-     * Сколько вагонов стоит в каждом расположении узла станции (сама станция, другие станции участка, их депо и парки
-     * отстоя) - для выбора «откуда»; расположений без вагонов в ответе нет.
+     * Сколько вагонов стоит в каждом расположении участка (его станции, депо и парки отстоя) - для выбора «откуда»;
+     * расположений без вагонов в ответе нет.
      */
-    public List<TransferPlaceWagons> placeWagons(long station) throws Exception {
+    public List<TransferPlaceWagons> placeWagons(long section) throws Exception {
         currentUserService.get();
-        return db.loadSql(TransferSql.placeWagons(), Map.of("stations", sectionService.node(station).stations()),
-                TransferPlaceWagons.class);
+        Map<String, Object> params = new HashMap<>();
+        params.put("stations", sectionService.nodeOfSection(section).stations());
+        params.put("section", section);
+        return db.loadSql(TransferSql.placeWagons(), params, TransferPlaceWagons.class);
     }
 
     /**
-     * Сотрудники узла станции любой роли - кандидаты в ответственные за вагоны акта.
+     * Сотрудники участка любой роли - кандидаты в ответственные за вагоны акта.
      */
-    public List<TransferUser> staff(long station) throws Exception {
+    public List<TransferUser> staff(long section) throws Exception {
         currentUserService.get();
-        List<Long> node = sectionService.staff(station);
-        return users(node, node, sectionService.node(station).stations());
+        List<Long> node = sectionService.staffOfSection(section);
+        return users(node, node, sectionService.nodeOfSection(section).stations());
     }
 
     /**
      * Все включённые сотрудники - для выбора сдающего и принимающего администратором. Рекомендованные - сотрудники
-     * узла станции с ролью role; не из узла станции помечены.
+     * участка с ролью role; не из участка помечены.
      *
      * @param role роль, которой должен обладать рекомендованный сотрудник (role_type)
      */
-    public List<TransferUser> users(long station, long role) throws Exception {
+    public List<TransferUser> users(long section, long role) throws Exception {
         currentUserService.get();
         List<Long> ids = db.loadSql(TransferSql.allUsers(), Map.of()).stream().map(r -> r.getLong("id")).toList();
-        List<Long> node = sectionService.staff(station);
+        List<Long> node = sectionService.staffOfSection(section);
         List<Long> recommended = node.isEmpty() ? List.of()
                 : db.loadSql(TransferSql.roleStaff(), Map.of("role", role, "staff", node)).stream()
                 .map(r -> r.getLong("id")).toList();
-        List<TransferUser> res = users(ids, node, sectionService.node(station).stations());
+        List<TransferUser> res = users(ids, node, sectionService.nodeOfSection(section).stations());
         res.forEach(u -> u.setRecommended(recommended.contains(u.getId())));
         return res;
     }
 
-    /** ФИО строкой: без пробелов по краям; пусто - null. */
-    private static String personName(String name) {
-        return name == null || name.isBlank() ? null : name.trim();
-    }
-
     /**
-     * Сотрудник акта: usr из списка или ФИО строкой name (тогда сотрудник акта - оформивший, а ФИО хранится отдельно).
-     * Не указан никто - оформивший, а если задан required - ошибка с этим текстом.
+     * Сотрудник акта: usr из списка. Не указан - оформивший, а если задан required - ошибка с этим текстом.
      */
-    private long person(CurrentUser me, Long usr, String name, String required) throws Exception {
-        if (usr != null && name != null) {
-            throw ApiException.badRequest("Сотрудник из списка или ФИО строкой, не вместе");
-        }
+    private long person(CurrentUser me, Long usr, String required) throws Exception {
         if (usr == null) {
-            if (required != null && name == null) {
+            if (required != null) {
                 throw ApiException.badRequest(required);
             }
             return me.id();
@@ -279,15 +268,20 @@ public class TransferService {
             TransferUser u = new TransferUser(id);
             u.setRoles(roles.getOrDefault(id, List.of()));
             u.setFullName(usrs.get(id) == null ? null : usrs.get(id).getString("full_name"));
+            u.setOrganization(usrs.get(id) == null ? null : usrs.get(id).getLong("organization"));
             DbRec rel = relation.get(id);
             if (rel != null) {
+                u.setBranch(rel.getLong("branch"));
                 u.setDepot(rel.getLong("depot"));
+                u.setYard(rel.getLong("yard"));
                 u.setStation(rel.getLong("station"));
                 u.setSection(rel.getLong("section"));
             }
             DbRec loc = location.get(id);
             if (loc != null) {
                 u.setLocationStation(loc.getLong("station"));
+                u.setLocationDepot(loc.getLong("depot"));
+                u.setLocationYard(loc.getLong("yard"));
                 u.setTrip(loc.getLong("trip") == null ? null : new TripRef(loc.getLong("trip")));
             }
             u.setOutside(!node.contains(id));
@@ -347,7 +341,7 @@ public class TransferService {
     public int pendingCount() throws Exception {
         CurrentUser me = currentUserService.get();
         boolean admin = me.hasRole(RoleType.ADMIN);
-        if (!admin && me.depotStation() == null) {
+        if (!admin && me.section() == null) {
             return 0;
         }
         Map<String, Object> params = new HashMap<>();
@@ -355,8 +349,7 @@ public class TransferService {
         params.put("admin", admin);
         params.put("receiver", me.hasRole(RoleType.RECEIVER));
         params.put("master", me.hasRole(RoleType.MASTER));
-        params.put("stations", me.depotStation() == null ? List.of(0L)
-                : sectionService.node(me.depotStation()).stations());
+        params.put("section", me.section());
         return db.loadSqlRec(TransferSql.pendingForMe(), params).getLong("pending_count").intValue();
     }
 
@@ -369,9 +362,9 @@ public class TransferService {
         CurrentUser me = currentUserService.get();
         TransferPlace from = body.from();
         TransferPlace to = body.to();
-        long station = requirePlaces(from, to);
-        boolean immediate = canTake(me, to, station);
-        if (!immediate && !canGive(me, from, station)) {
+        long section = requirePlaces(from, to);
+        boolean immediate = canTake(me, to, section);
+        if (!immediate && !canGive(me, from, section)) {
             throw ApiException.forbidden("Акт оформляют приёмщик и мастер депо в участке своего депо");
         }
         List<WagonItem> items = body.wagons() == null ? List.of() : body.wagons();
@@ -391,17 +384,11 @@ public class TransferService {
         }
 
         OffsetDateTime time = ActTime.check(body.transferredDt());
-        // сдающий и принимающий акта, проведённого сразу, - оформивший; другого указывает только администратор:
-        // сотрудником или ФИО строкой (тогда сотрудник акта - оформивший, а ФИО хранится отдельно)
-        String giverName = personName(body.transferredByName());
-        String receiverName = personName(body.receivedByName());
-        long giver = person(me, body.transferredByUsr(), giverName, immediate ? "Укажите, кто сдал вагоны" : null);
+        // сдающий и принимающий акта, проведённого сразу, - сотрудники из списка
+        long giver = person(me, body.transferredByUsr(), immediate ? "Укажите, кто сдал вагоны" : null);
         // принявший указывается только в акте, проведённом сразу; в двухшаговом его отметит приём
-        long receiver = immediate ? person(me, body.receivedByUsr(), receiverName, "Укажите, кто принял вагоны") : 0;
-        if (!immediate) {
-            receiverName = null;
-        }
-        responsibleService.check(body.responsibleUsrs(), station, null,
+        long receiver = immediate ? person(me, body.receivedByUsr(), "Укажите, кто принял вагоны") : 0;
+        responsibleService.checkInSection(body.responsibleUsrs(), section,
                 items.stream().map(WagonItem::wagon).toList());
 
         Map<String, Object> act = new HashMap<>();
@@ -416,11 +403,9 @@ public class TransferService {
         act.put("act_status_type", immediate ? ActStatus.DONE : ActStatus.PENDING);
         act.put("transferred_by_usr", giver);
         act.put("created_by_usr", me.id());
-        act.put("transferred_by_name", giverName);
         act.put("transferred_dt", time);
         if (immediate) {
             act.put("received_by_usr", receiver);
-            act.put("received_by_name", receiverName);
             act.put("received_dt", time);
         }
         long id;
@@ -442,7 +427,7 @@ public class TransferService {
             if (immediate) {
                 moveWagons(id, time);
             } else {
-                tgNotify.actPending(id, station, takerRole(to), me.id(), time);
+                tgNotify.actPending(id, section, takerRole(to), me.id(), time);
             }
         } catch (ApiException e) {
             throw e;
@@ -461,13 +446,11 @@ public class TransferService {
         CurrentUser me = currentUserService.get();
         DbRec act = requirePendingForMe(id, me);
         OffsetDateTime now = OffsetDateTime.now();
-        // принявший: сотрудник из списка или ФИО строкой (тогда сотрудник акта - принимающий приём); обязателен
-        String receiverName = personName(body == null ? null : body.receivedByName());
-        long receiver = person(me, body == null ? null : body.receivedByUsr(), receiverName,
-                "Укажите, кто принял вагоны");
+        // принявший: сотрудник из списка; обязателен
+        long receiver = person(me, body == null ? null : body.receivedByUsr(), "Укажите, кто принял вагоны");
         if (body != null && body.responsibleUsrs() != null) {
             List<DbRec> actWagons = db.loadList("transfer_act_wagon", Map.of("transfer_act", id));
-            responsibleService.check(body.responsibleUsrs(), stationOf(from(act)), null,
+            responsibleService.checkInSection(body.responsibleUsrs(), sectionOf(from(act)),
                     actWagons.stream().map(r -> r.getLong("wagon")).toList());
             OffsetDateTime time = act.getDateTimeTZ("transferred_dt");
             for (DbRec row : actWagons) {
@@ -483,7 +466,6 @@ public class TransferService {
         done.put("id", id);
         done.put("act_status_type", ActStatus.DONE);
         done.put("received_by_usr", receiver);
-        done.put("received_by_name", receiverName);
         done.put("received_dt", now);
         db.updateRec("transfer_act", done);
         moveWagons(id, now);
@@ -593,28 +575,25 @@ public class TransferService {
         if (from.equals(to)) {
             throw ApiException.badRequest("Откуда и куда - одно и то же расположение");
         }
-        long station = stationOf(from);
-        if (!sectionService.sameNode(station, stationOf(to))) {
-            throw ApiException.badRequest("Откуда и куда - расположения разных участков: между участками вагоны "
-                    + "передаются только рейсом");
+        Long section = sectionOf(from);
+        if (section == null || !section.equals(sectionOf(to))) {
+            throw ApiException.badRequest("Откуда и куда - расположения разных участков или без участка: между "
+                    + "участками вагоны передаются только рейсом");
         }
-        return station;
+        return section;
     }
 
-    /** Станция расположения: сама станция или станция депо или парка отстоя. */
-    private long stationOf(TransferPlace place) throws Exception {
+    /** Участок расположения: станции, депо или парка отстоя; null - у расположения участка нет. */
+    private Long sectionOf(TransferPlace place) throws Exception {
         if (place.station() != null) {
-            return place.station();
+            return sectionService.sectionOf("station", place.station());
         }
-        DbRec rec = place.depot() != null ? db.loadRec("depot", place.depot()) : db.loadRec("yard", place.yard());
+        String table = place.depot() != null ? "depot" : "yard";
+        DbRec rec = db.loadRec(table, place.depot() != null ? place.depot() : place.yard());
         if (rec == null) {
             throw ApiException.badRequest("Депо или парк отстоя не найдены");
         }
-        Long station = rec.getLong("station");
-        if (station == null) {
-            throw ApiException.badRequest("У депо или парка отстоя не задана станция");
-        }
-        return station;
+        return rec.getLong("section");
     }
 
     private static TransferPlace from(DbRec act) {
@@ -635,7 +614,7 @@ public class TransferService {
         if (act.getLong("act_status_type") != ActStatus.PENDING) {
             throw ApiException.conflict("Акт не ожидает приёма");
         }
-        if (!canTake(me, to(act), stationOf(from(act)))) {
+        if (!canTake(me, to(act), sectionOf(from(act)))) {
             throw ApiException.forbidden("Принимает другая сторона в участке своего депо");
         }
         return act;
@@ -651,22 +630,22 @@ public class TransferService {
         return to.station() != null ? RoleType.RECEIVER : RoleType.MASTER;
     }
 
-    private boolean canGive(CurrentUser me, TransferPlace from, long station) throws Exception {
-        return me.hasRole(giverRole(from)) && sectionService.sameNode(station, me.depotStation());
+    private boolean canGive(CurrentUser me, TransferPlace from, Long section) {
+        return me.hasRole(giverRole(from)) && section != null && section.equals(me.section());
     }
 
-    private boolean canTake(CurrentUser me, TransferPlace to, long station) throws Exception {
+    private boolean canTake(CurrentUser me, TransferPlace to, Long section) {
         return me.hasRole(RoleType.ADMIN)
-                || (me.hasRole(takerRole(to)) && sectionService.sameNode(station, me.depotStation()));
+                || (me.hasRole(takerRole(to)) && section != null && section.equals(me.section()));
     }
 
     /**
      * Может ли сотрудник отменить акт: тот, кто мог его оформить, - администратор или приёмщик либо мастер депо сдающей
      * или принимающей стороны в узле акта. Отменённый акт не отменяется.
      */
-    public boolean canCancel(CurrentUser me, long actStatus, TransferPlace from, TransferPlace to, long station)
+    public boolean canCancel(CurrentUser me, long actStatus, TransferPlace from, TransferPlace to, Long section)
             throws Exception {
-        return actStatus != ActStatus.CANCELLED && (canTake(me, to, station) || canGive(me, from, station));
+        return actStatus != ActStatus.CANCELLED && (canTake(me, to, section) || canGive(me, from, section));
     }
 
     /**
@@ -674,9 +653,9 @@ public class TransferService {
      * проведённого сразу, совпадает), и сотрудник - принимающая сторона узла акта или администратор.
      */
     public boolean canUnaccept(CurrentUser me, long actStatus, OffsetDateTime transferred, OffsetDateTime received,
-                               TransferPlace to, long station) throws Exception {
+                               TransferPlace to, Long section) throws Exception {
         return actStatus == ActStatus.DONE && received != null && !received.isEqual(transferred)
-                && canTake(me, to, station);
+                && canTake(me, to, section);
     }
 
     /**
@@ -698,7 +677,7 @@ public class TransferService {
                 || act.getDateTimeTZ("received_dt").isEqual(act.getDateTimeTZ("transferred_dt"))) {
             throw ApiException.conflict("Приёмку отменяют у акта, принятого в два шага");
         }
-        if (!canTake(me, to(act), stationOf(from(act)))) {
+        if (!canTake(me, to(act), sectionOf(from(act)))) {
             throw ApiException.forbidden("Приёмку отменяет принимающая сторона узла акта или администратор");
         }
         for (DbRec row : db.loadList("transfer_act_wagon", Map.of("transfer_act", id))) {
@@ -724,7 +703,7 @@ public class TransferService {
 
     /** То же для акта-записи. */
     public boolean canCancel(CurrentUser me, DbRec act) throws Exception {
-        return canCancel(me, act.getLong("act_status_type"), from(act), to(act), stationOf(from(act)));
+        return canCancel(me, act.getLong("act_status_type"), from(act), to(act), sectionOf(from(act)));
     }
 
     private TransferRow row(long id, CurrentUser me) throws Exception {
@@ -746,11 +725,11 @@ public class TransferService {
             a.setWagons(wagons.getOrDefault(a.getId(), List.of()));
             a.setCanReceive(a.getActStatusType() == ActStatus.PENDING
                     && canTake(me, new TransferPlace(a.getToStation(), a.getToDepot(), a.getToYard()),
-                    a.getStation()));
+                    a.getSection()));
             a.setCanUnaccept(canUnaccept(me, a.getActStatusType(), a.getTransferredDt(), a.getReceivedDt(),
-                    new TransferPlace(a.getToStation(), a.getToDepot(), a.getToYard()), a.getStation()));
+                    new TransferPlace(a.getToStation(), a.getToDepot(), a.getToYard()), a.getSection()));
             a.setCanCancel(canCancel(me, a.getActStatusType(), new TransferPlace(a.getFromStation(), a.getFromDepot(), a.getFromYard()),
-                    new TransferPlace(a.getToStation(), a.getToDepot(), a.getToYard()), a.getStation()));
+                    new TransferPlace(a.getToStation(), a.getToDepot(), a.getToYard()), a.getSection()));
         }
         refResolver.resolve(acts);
         return acts;

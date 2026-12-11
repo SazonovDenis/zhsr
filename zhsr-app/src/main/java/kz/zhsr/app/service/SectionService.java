@@ -42,6 +42,27 @@ public class SectionService {
                 .map(r -> r.getLong("id")).toList());
     }
 
+    /** Узел участка: все станции участка. */
+    public Node nodeOfSection(long section) throws Exception {
+        return new Node(section, db.loadList("station", Map.of("section", section)).stream()
+                .map(r -> r.getLong("id")).toList());
+    }
+
+    /** Сотрудники узла участка ({@link SectionSql#nodeStaff}): id по ФИО. */
+    public List<Long> staffOfSection(long section) throws Exception {
+        Node node = nodeOfSection(section);
+        Map<String, Object> params = new HashMap<>();
+        params.put("stations", node.stations());
+        params.put("section", node.section());
+        return db.loadSql(SectionSql.nodeStaff(), params).stream().map(r -> r.getLong("id")).toList();
+    }
+
+    /** Участок расположения: станции, депо или парка отстоя table; null - участка нет. */
+    public Long sectionOf(String table, long id) throws Exception {
+        DbRec rec = db.loadRec(table, id);
+        return rec == null ? null : rec.getLong("section");
+    }
+
     /** Сотрудники узла станции ({@link SectionSql#nodeStaff}): id по ФИО; станции нет - никого. */
     public List<Long> staff(Long station) throws Exception {
         if (station == null) {
@@ -52,14 +73,6 @@ public class SectionService {
         params.put("stations", node.stations());
         params.put("section", node.section());
         return db.loadSql(SectionSql.nodeStaff(), params).stream().map(r -> r.getLong("id")).toList();
-    }
-
-    /** Станции в одном узле: одна и та же станция или станции одного участка. */
-    public boolean sameNode(long station, Long other) throws Exception {
-        if (other == null) {
-            return false;
-        }
-        return station == other || node(station).stations().contains(other);
     }
 
     /** Участки станций: станция - участок; станций без участка в карте нет. */

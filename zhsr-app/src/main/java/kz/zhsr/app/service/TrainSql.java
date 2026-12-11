@@ -6,27 +6,39 @@ package kz.zhsr.app.service;
  */
 final class TrainSql {
 
-    /** Станция расположения вагона по wagon_info: сама станция, станция депо или парка отстоя; в рейсе - null. */
-    static final String WAGON_STATION = """
-            coalesce(wagon_info.station,
-                     (select depot.station from depot where depot.id = wagon_info.depot),
-                     (select yard.station from yard where yard.id = wagon_info.yard))""";
+    /** Станция расположения вагона по wagon_info: только если вагон стоит на станции; в депо, парке и рейсе - null. */
+    static final String WAGON_STATION = "wagon_info.station";
+
+    /** Участок расположения вагона по wagon_info: участок станции, депо или парка отстоя; в рейсе - null. */
+    static final String WAGON_SECTION = """
+            coalesce((select station.section from station where station.id = wagon_info.station),
+                     (select depot.section from depot where depot.id = wagon_info.depot),
+                     (select yard.section from yard where yard.id = wagon_info.yard))""";
 
     private TrainSql() {
     }
 
     /**
-     * Станция расположения вагона на время по журналу расположения: station - сама станция, станция депо или парка отстоя;
-     * в рейсе - null. Записи на это время нет - строки нет. Параметры wagon, time.
+     * Расположение вагона на время по журналу расположения: location_type, station - станция, если вагон стоял на
+     * станции; в депо, парке отстоя и рейсе - null. Записи на это время нет - строки нет. Параметры wagon, time.
      */
     static String wagonStationAt() {
         return """
-                select coalesce(wagon_location.station,
-                                (select depot.station from depot where depot.id = wagon_location.depot),
-                                (select yard.station from yard where yard.id = wagon_location.yard)) as station
+                select wagon_location.location_type, wagon_location.station
                 from wagon_location
                 where wagon_location.wagon = :wagon and wagon_location.dbeg <= :time
                   and (wagon_location.dend is null or wagon_location.dend > :time)
+                """;
+    }
+
+    /** Остановка маршрута на станции участка. Параметры route, section. */
+    static String routeStopInSection() {
+        return """
+                select route_station.id
+                from route_station
+                join station on station.id = route_station.station
+                where route_station.route = :route and route_station.have_stop and station.section = :section
+                limit 1
                 """;
     }
 
@@ -49,12 +61,12 @@ final class TrainSql {
                        wagon_info.location_type, wagon_info.trip, wagon_info.wagon_status_type,
                        wagon_info.dbeg_status, wagon_info.wagon_responsible,
                        coalesce(wagon_info.station, wagon_info.depot, wagon_info.yard, wagon_info.trip) as place,
-                       %s as station
+                       %s as station, %s as section
                 from wagon_info
                 join wagon on wagon.id = wagon_info.wagon
                 join wagon_type on wagon_type.id = wagon.wagon_type
                 where wagon_info.wagon = any(:wagons)
-                """.formatted(WAGON_STATION);
+                """.formatted(WAGON_STATION, WAGON_SECTION);
     }
 
     /**
@@ -66,13 +78,13 @@ final class TrainSql {
                 select train_wagon.train, train_wagon.wagon, train_wagon.seq, train_wagon.num, wagon.number, wagon.wagon_type,
                        wagon.model_type, wagon_info.location_type,
                        coalesce(wagon_info.station, wagon_info.depot, wagon_info.yard, wagon_info.trip) as place,
-                       %s as station
+                       %s as station, %s as section
                 from train_wagon
                 join wagon on wagon.id = train_wagon.wagon
                 join wagon_info on wagon_info.wagon = wagon.id
                 where train_wagon.train = any(:trains) and train_wagon.kind = :kind and train_wagon.dend is null
                 order by train_wagon.train, train_wagon.seq
-                """.formatted(WAGON_STATION);
+                """.formatted(WAGON_STATION, WAGON_SECTION);
     }
 
     /** Открытые записи участия поезда слоя kind, по позиции. Параметры train, kind. */

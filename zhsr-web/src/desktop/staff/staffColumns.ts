@@ -18,7 +18,7 @@ export function staffColumns() {
       sortable: true,
       format: (v) => (v ? t('В рейсе') : t('Свободен')),
     },
-    { field: 'station', title: 'Местонахождение', width: 'minmax(18rem, 2.1fr)', sortable: true, cell: CellStaffFact },
+    { field: 'section', title: 'Местонахождение', width: 'minmax(18rem, 2.1fr)', sortable: true, cell: CellStaffFact },
     { field: 'planTrip', title: 'Назначен', width: 'minmax(18rem, 2.1fr)', cell: CellStaffPlan },
   ])
 }

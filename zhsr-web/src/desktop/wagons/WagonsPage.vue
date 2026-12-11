@@ -56,6 +56,7 @@
           :hidden="[WagonStatus.OUT_OF_SERVICE]"
           :max-button-count="5"
         />
+        <CbButton v-model="filter.classes" label="Класс" :values="dictChoices('WagonClass')" />
       </template>
       <template #right>{{ t('{n} вагонов', rows.length) }}</template>
     </FilterBar>
@@ -93,7 +94,7 @@ import { deleteWagon, fetchWagons, wagonQuery } from '@/api/wagons'
 import { t } from '@/boot/i18n'
 import CbButton from '@/shared/components/choice/CbButton.vue'
 import CbList from '@/shared/components/choice/CbList.vue'
-import type { RowMenuItem, TableSort } from '@/shared/components/table/types'
+import type { Column, RowMenuItem, TableSort } from '@/shared/components/table/types'
 import DataTable from '@/shared/components/table/DataTable.vue'
 import { useSearchFocus } from '@/shared/composables/searchFocus'
 import { searchEsc, usePageSearchEsc } from '@/shared/composables/searchEsc'
@@ -117,6 +118,8 @@ import WagonPanel from './WagonPanel.vue'
 import WagonNewDialog from './WagonNewDialog.vue'
 import { addWagonReason, TRANSFER_TARGETS, wagonTransfers } from './wagonActions'
 import { wagonsColumns } from './wagonsColumns'
+import CellWagonsModel from './cells/CellWagonsModel.vue'
+import CellWagonsNumber from './cells/CellWagonsNumber.vue'
 import { useKeptSelection, useKeptState } from '../frame/keptSelection'
 
 /** Список вагонов: фильтры и таблица. */
@@ -124,11 +127,16 @@ import { useKeptSelection, useKeptState } from '../frame/keptSelection'
 const dataTable = useTemplateRef<{ focus: () => void }>('dataTable')
 const searchField = useTemplateRef<InstanceType<typeof TextInput>>('searchField')
 useSearchFocus(searchField)
-// «Номер» и «Тип» — постоянной ширины, не тянутся; общие колонки (wagonsColumns) других таблиц не меняются
-const COLUMN_WIDTH: Record<string, string> = { number: '10ch', wagonType: '10rem' }
-const columns = wagonsColumns.map((c) => {
+// «Номер» (с типом вагона под ним) и «Тип» (модель и класс) — постоянной ширины, не тянутся; общие колонки
+// (wagonsColumns) других таблиц не меняются
+const COLUMN_WIDTH: Record<string, string> = { number: '9rem', wagonType: '10rem' }
+const COLUMN_CELL: Record<string, Pick<Column<WagonRow>, 'cell' | 'cellClass'>> = {
+  number: { cell: CellWagonsNumber, cellClass: '' },
+  wagonType: { cell: CellWagonsModel },
+}
+const columns = wagonsColumns.map((c): Column<WagonRow> => {
   const width = COLUMN_WIDTH[c.field]
-  return width ? { ...c, width } : c
+  return { ...c, ...(width ? { width } : {}), ...COLUMN_CELL[c.field] }
 })
 
 const router = useRouter()
@@ -182,12 +190,12 @@ const rowMenu: RowMenuItem<WagonRow>[] = [
 ]
 
 const route = useRoute()
-const filter = reactive<WagonFilter>({ number: '', station: null, trip: null, locationKinds: [], states: [] })
+const filter = reactive<WagonFilter>({ number: '', station: null, trip: null, locationKinds: [], states: [], classes: [] })
 // фильтр остаётся при возврате на страницу
 useKeptState('filter', filter)
 // ?number= — поиск по номеру (переход из чек-листа или описи), остальные фильтры сброшены; из адреса параметр убирается
 if (typeof route.query.number === 'string') {
-  Object.assign(filter, { number: route.query.number, station: null, trip: null, locationKinds: [], states: [] })
+  Object.assign(filter, { number: route.query.number, station: null, trip: null, locationKinds: [], states: [], classes: [] })
 }
 if (route.query.number !== undefined) void router.replace({ name: 'wagons' })
 // вагон, который выбрать после первой загрузки: переход по номеру — строка с этим номером выделяется

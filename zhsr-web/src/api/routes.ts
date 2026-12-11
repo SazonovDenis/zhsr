@@ -77,10 +77,19 @@ export interface RouteOption {
 /** Строка таблицы маршрутов: вариант выбора маршрута и атрибуты. Все станции — в карточке (Route). */
 export interface RouteRow extends RouteOption, RouteAttrs {}
 
+/** Вагоны одного типа, отданные в использование в маршрут. */
+export interface RouteWagonType {
+  /** тип вагона — id справочника WagonType */
+  wagonType: number
+  count: number
+}
+
 /** Карточка маршрута: атрибуты и все станции маршрута. */
 export interface Route extends RouteAttrs {
   /** все станции маршрута по порядку: остановки и станции следования */
   points: RoutePoint[]
+  /** вагоны, отданные в использование в маршрут, по типам вагона; пусто — вагонов нет */
+  wagonTypes: RouteWagonType[]
 }
 
 /** Атрибуты нового маршрута, которые вводятся в диалоге «Новый маршрут». */
@@ -186,4 +195,21 @@ export async function fetchLegs(legs: RouteLeg[]): Promise<LegStation[][]> {
 /** Удалить маршрут: на него ссылаются другие записи — ошибка 409 с причиной. */
 export async function deleteRoute(id: number): Promise<void> {
   await http.delete(`/routes/${id}`)
+}
+
+/** Маршруты, на которые назначен вагон. */
+export interface WagonRoutes {
+  wagon: number
+  routes: { id: number; trainNumber: string }[]
+}
+
+/** Маршруты, на которые назначены вагоны; вагоны без маршрутов в ответе не перечисляются. */
+export async function fetchWagonRoutes(wagons: number[]): Promise<WagonRoutes[]> {
+  if (wagons.length === 0) return []
+  return (await http.get<WagonRoutes[]>('/routes/wagon-routes', { params: { wagons } })).data
+}
+
+/** Сохранить вагоны маршрута: полный набор вагонов, отданных в использование в маршрут. Ответ — карточка маршрута. */
+export async function saveRouteWagons(id: number, wagons: number[]): Promise<Route> {
+  return (await http.put<Route>(`/routes/${id}/wagons`, { wagons })).data
 }

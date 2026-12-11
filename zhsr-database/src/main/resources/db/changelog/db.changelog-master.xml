@@ -84,4 +84,30 @@
 
     <include file="db/changelog/24-pk-id.xml"/>
 
+    <include file="db/changelog/25-wagon-class.xml"/>
+
+    <include file="db/changelog/26-route-wagon.xml"/>
+
+    <include file="db/changelog/27-trip-crew-usr-optional.xml"/>
+
+    <include file="db/changelog/28-organization.xml"/>
+
+    <include file="db/changelog/29-section-depot.xml"/>
+
+    <include file="db/changelog/30-branch.xml"/>
+
+    <include file="db/changelog/31-depot-yard-section.xml"/>
+
+    <include file="db/changelog/32-depot-yard-no-station.xml"/>
+
+    <include file="db/changelog/33-usr-relation-station-yard.xml"/>
+
+    <include file="db/changelog/34-our-organization.xml"/>
+
+    <include file="db/changelog/31-category.xml"/>
+
+    <include file="db/changelog/32-category-checks.xml"/>
+
+    <include file="db/changelog/34-usr-location-depot-yard.xml"/>
+
 </databaseChangeLog>

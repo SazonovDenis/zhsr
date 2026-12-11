@@ -3,6 +3,8 @@ import { fetchAdminOptions, fetchAdminTables } from '@/api/admin'
 import { t } from '@/boot/i18n'
 import type { Column } from '@/shared/components/table/types'
 import { defineColumns } from '@/shared/components/table/types'
+import { dictManager } from '@/shared/dict/DictManager'
+import type { DictName } from '@/shared/dict/dicts'
 import { onSessionReset } from '@/shared/sessionState'
 import { sortFields } from '../shared/adminFieldOrder'
 import { sortOrderColumn } from '../shared/sortOrder'
@@ -119,5 +121,6 @@ export function adminColumns(table: AdminTable): Column<AdminRow>[] {
 function formatValue(col: AdminColumn, value: unknown): string {
   if (value === null || value === undefined) return ''
   if (col.type === 'BOOL') return value === true ? t('Да') : ''
+  if (col.dict && typeof value === 'number') return dictManager.getValue(col.dict as DictName, value)
   return typeof value === 'string' ? value : JSON.stringify(value)
 }

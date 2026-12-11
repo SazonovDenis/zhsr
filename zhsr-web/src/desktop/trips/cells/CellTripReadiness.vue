@@ -53,8 +53,20 @@ const PROBLEM_CHIPS = [
 
 /** Проверки бригады по пометкам шаблонов: чек-листы проводят по члену бригады на рейс; у каждой пометки свой пункт. */
 const CREW_CHECKS = [
-  { code: CheckTemplateCode.MEDICAL, notDone: 'Медосмотр не пройден: {n}', done: 'Медосмотр пройден' },
-  { code: CheckTemplateCode.BRIEFING, notDone: 'Инструктаж не пройден: {n}', done: 'Инструктаж пройден' },
+  {
+    code: CheckTemplateCode.MEDICAL,
+    notDone: 'Медосмотр не пройден: {n}',
+    done: 'Медосмотр пройден',
+    tripNotDone: 'Медосмотр не проведён',
+    tripDone: 'Медосмотр проведён',
+  },
+  {
+    code: CheckTemplateCode.BRIEFING,
+    notDone: 'Инструктаж не пройден: {n}',
+    done: 'Инструктаж пройден',
+    tripNotDone: 'Инструктаж не проведён',
+    tripDone: 'Инструктаж проведён',
+  },
 ] as const
 
 /** Пункты бригады — их видят медик и инструктор (с проверками бригады своей роли). */
@@ -137,11 +149,14 @@ const items = computed<Item[]>(() => {
   else add('norm', OK, t('Проводники по норме'))
 
   // проверки бригады по пометкам шаблонов: пройдены у всех членов бригады — зелёная плашка; иначе жёлтая с числом
-  // членов бригады без проверки, ФИО — в подсказке; без бригады пункта нет
+  // членов бригады без проверки, ФИО — в подсказке; проверка рейса целиком — одна плашка без числа; без бригады пункта нет
   for (const c of CREW_CHECKS) {
     const names = r.crewNotChecked[c.code]
     if (!names) continue
-    if (names.length) add(c.code, PROBLEM, t(c.notDone, { n: names.length }), names.join('\n'))
+    // проверка рейса целиком: одна на рейс, ФИО не показываются
+    if (r.crewTripChecks.includes(c.code))
+      add(c.code, names.length ? PROBLEM : OK, t(names.length ? c.tripNotDone : c.tripDone))
+    else if (names.length) add(c.code, PROBLEM, t(c.notDone, { n: names.length }), names.join('\n'))
     else add(c.code, OK, t(c.done))
   }
 

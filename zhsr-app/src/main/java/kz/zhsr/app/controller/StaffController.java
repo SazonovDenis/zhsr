@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * Сотрудники: список, перемещение в другое депо, смена категории проводника.
+ * Сотрудники: список, добавление пользователя, перемещение в другое депо, смена категории проводника.
  */
 @RestController
 public class StaffController {
@@ -27,6 +27,11 @@ public class StaffController {
     @GetMapping("/staff")
     public List<StaffRow> list(StaffFilter filter, ListSort sort) throws Exception {
         return staffService.list(filter, sort);
+    }
+
+    @PostMapping("/staff/new")
+    public StaffRow addUser(@RequestBody StaffService.NewUserBody body) throws Exception {
+        return staffService.addUser(body);
     }
 
     @PostMapping("/staff/{id}/depot")

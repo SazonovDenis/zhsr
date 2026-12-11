@@ -39,6 +39,8 @@ export interface TripReadiness {
   crewNotChecked: Record<string, string[]>
   /** проверки бригады: время начала последнего чек-листа по пометке шаблона, ISO; чек-листов нет — пометки нет */
   crewCheckedDt: Record<string, string>
+  /** пометки шаблонов, которые проверяют рейс целиком (check_object — рейс): в crewNotChecked по ним ФИО не показывают */
+  crewTripChecks: string[]
   /** номера едущих вагонов, у которых опись экипировки не проводилась */
   equipNoList: string[]
   /** сколько позиций описей экипировки в недостаче */
@@ -67,6 +69,8 @@ export interface TripRow extends TripOption {
   readiness: TripReadiness | null
   /** пользователь записан начальником поезда в бригаде рейса */
   myLnp: boolean
+  /** записан начальником поезда в рейсе: действующим или сменённым */
+  wasLnp: boolean
 }
 
 export interface TripFilter {
@@ -234,6 +238,10 @@ export interface TripCrew {
   crewCheckedDt: Record<string, string>
   /** проверки бригады по пометке шаблона: ФИО членов бригады без чек-листа по этому рейсу; пометки нет — бригады нет */
   crewNotChecked: Record<string, string[]>
+  /** пометки шаблонов, которые проверяют рейс целиком (check_object — рейс); у них проверка одна на рейс */
+  crewTripChecks: string[]
+  /** проверки рейса целиком: пометка шаблона — id последнего чек-листа без сотрудника; чек-листа нет — пометки нет */
+  tripCheckLists: Record<string, number>
   /** неготовность вагонов рейса — тот же расчёт, что в готовности рейса; у выполненного и отменённого рейса пусто */
   problems: WagonProblem[]
   trip: {
@@ -279,6 +287,8 @@ export interface TripCrew {
   /** вагоны поезда на время рейса: до отправления — ожидаемый состав, после — факт; сначала едущие, по позиции */
   wagons: CrewWagon[]
   crew: CrewMember[]
+  /** должности, которые рейсу не требуются (CrewDuty.LNP, CrewDuty.PEM): строка бригады без сотрудника */
+  notRequired: number[]
   /** текущие отметки готовности рейса ролями, по времени */
   ready: TripReady[]
   /** прицепки и отцепки рейса: факты и ожидающие планы, по времени */
@@ -325,12 +335,19 @@ export async function fetchConductorCandidates(tripId: number): Promise<Conducto
 }
 
 /**
- * Поездная бригада рейса одной операцией: начальник поезда и ПЭМ (null — не назначен) и проводники. Проводник, которого
- * нет в списке, убирается из бригады и с вагона; новые проводники становятся нераспределёнными.
+ * Поездная бригада рейса одной операцией: начальник поезда и ПЭМ (null — не назначен; lnpNotRequired и pemNotRequired —
+ * должность рейсу не требуется, вместе с сотрудником не задаются) и проводники. Проводник, которого нет в списке,
+ * убирается из бригады и с вагона; новые проводники становятся нераспределёнными.
  */
 export async function setTripCrew(
   tripId: number,
-  crew: { lnp: number | null; pem: number | null; conductors: number[] },
+  crew: {
+    lnp: number | null
+    pem: number | null
+    lnpNotRequired: boolean
+    pemNotRequired: boolean
+    conductors: number[]
+  },
 ): Promise<TripCrew> {
   return (await http.put<TripCrew>(`/trips/${tripId}/crew`, crew)).data
 }
@@ -357,6 +374,8 @@ export interface TripCrewDuty {
   crewDutyType: number
   /** кто на должности сейчас; null — не назначен */
   usr: UserRef | null
+  /** должность рейсу не требуется; usr при этом null */
+  notRequired: boolean
   /** с какого времени на должности, ISO; null — с отправления или рейс не отправился */
   dbeg: string | null
 }

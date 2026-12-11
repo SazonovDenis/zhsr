@@ -1,6 +1,9 @@
 package kz.zhsr.app.service;
 
+import kz.kis.kiscore.model.DbRec;
+import kz.kis.kiscore.utils.UtDb;
 import kz.kis.kisdbtools.repository.Db;
+import kz.zhsr.core.constants.LocationType;
 import org.springframework.stereotype.Component;
 
 import java.time.OffsetDateTime;
@@ -9,9 +12,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Журнал расположения сотрудников (usr_location): станция или рейс. Запись действует с dbeg по dend (не включая); dend
+ * Журнал расположения сотрудников (usr_location): станция, депо, парк отстоя или рейс. Запись действует с dbeg по dend (не включая); dend
  * пуст - текущая запись. Изменение - закрыть текущую запись и открыть новую. Пополняется отметками отправления и
- * прибытия рейса: бригада рейса едет в рейсе, после прибытия - на станции прибытия.
+ * прибытия рейса: бригада рейса едет в рейсе, после прибытия - на станции прибытия или, если принадлежность сотрудника
+ * - депо или парк отстоя того же узла, что и станция прибытия, - в этом депо или парке.
  */
 @Component
 public class UsrLocationJournal {
@@ -36,14 +40,45 @@ public class UsrLocationJournal {
         }
         db.execSql(UsrLocationSql.closeCurrent(), Map.of("usrs", usrs, "time", time));
         for (Long usr : usrs) {
-            Map<String, Object> rec = new HashMap<>();
-            rec.put("usr", usr);
-            rec.put("dbeg", time);
-            rec.put("location_type", locationType);
-            rec.put("station", station);
-            rec.put("trip", trip);
-            db.insertRec("usr_location", rec);
+            insert(usr, time, locationType, station, null, null, trip);
         }
+    }
+
+    /**
+     * Перевести сотрудников в расположение после прибытия рейса на станцию station временем time: у сотрудника с
+     * принадлежностью депо или парк отстоя, которые в том же узле (участке), что и станция, - это депо или парк; у
+     * остальных (принадлежность станция, участок, филиал, депо и парк другого узла) - станция.
+     */
+    public void arrive(List<Long> usrs, OffsetDateTime time, long station) throws Exception {
+        if (usrs.isEmpty()) {
+            return;
+        }
+        db.execSql(UsrLocationSql.closeCurrent(), Map.of("usrs", usrs, "time", time));
+        Map<Long, DbRec> homes = UtDb.collectGroupBy_record(
+                db.loadSql(UsrLocationSql.arrivalHomes(), Map.of("usrs", usrs, "station", station)), "usr");
+        for (Long usr : usrs) {
+            DbRec home = homes.get(usr);
+            if (home != null && home.getLong("depot") != null) {
+                insert(usr, time, LocationType.DEPOT, null, home.getLong("depot"), null, null);
+            } else if (home != null && home.getLong("yard") != null) {
+                insert(usr, time, LocationType.YARD, null, null, home.getLong("yard"), null);
+            } else {
+                insert(usr, time, LocationType.STATION, station, null, null, null);
+            }
+        }
+    }
+
+    private void insert(long usr, OffsetDateTime time, long locationType, Long station, Long depot, Long yard,
+                        Long trip) throws Exception {
+        Map<String, Object> rec = new HashMap<>();
+        rec.put("usr", usr);
+        rec.put("dbeg", time);
+        rec.put("location_type", locationType);
+        rec.put("station", station);
+        rec.put("depot", depot);
+        rec.put("yard", yard);
+        rec.put("trip", trip);
+        db.insertRec("usr_location", rec);
     }
 
     /** Исправить время перевода сотрудников: записи, начатые и закрытые временем from, переносятся на to. */

@@ -59,7 +59,7 @@
               </button>
               <template v-if="menuState.openSubGroup === item.id">
                 <DesktopMenuItem
-                  v-for="sub in item.items"
+                  v-for="sub in item.items.filter(roleVisible)"
                   :key="sub.id"
                   :item="sub"
                   indent

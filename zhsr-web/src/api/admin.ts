@@ -23,6 +23,8 @@ export interface AdminColumn {
   ref: string | null
   /** показывается колонкой в таблице */
   listed: boolean
+  /** словарь в памяти (DictName: константы кода, без таблицы) целого поля: форма предлагает выбор из него; null — любое число */
+  dict: string | null
 }
 
 export interface AdminTable {
@@ -102,18 +104,29 @@ export async function fetchAdminOptions(ref: string): Promise<AdminOption[]> {
 /** Сотрудник: строка списка и карточка. */
 export interface AdminUser {
   id: number
-  login: string
+  /** логин; null — войти в Систему нельзя */
+  login: string | null
   /** ФИО полностью */
   fullName: string
   phone: string | null
+  /** организация сотрудника — id таблицы organization */
+  organization: number
   /** роли — id role_type (варианты — fetchAdminOptions('role_type')) */
   roles: number[]
-  /** депо текущей принадлежности; null — принадлежность участком или нет её */
+  /** депо текущей принадлежности; null — принадлежность другая или нет её */
   depot: number | null
-  /** участок текущей принадлежности; null — принадлежность депо или нет её */
+  /** филиал текущей принадлежности; null — принадлежность другая или нет её */
+  branch: number | null
+  /** участок текущей принадлежности; null — принадлежность другая или нет её */
   section: number | null
-  /** категория проводника; null — нет */
-  categoryType: number | null
+  /** станция текущей принадлежности; null — принадлежность другая или нет её */
+  station: number | null
+  /** парк отстоя текущей принадлежности; null — принадлежность другая или нет её */
+  yard: number | null
+  /** категория проводника — id справочника Category; null — нет */
+  conductorCategory: number | null
+  /** категория ЛНП — id справочника Category; null — нет */
+  lnpCategory: number | null
   disabled: boolean
   /** сменить пароль при входе */
   changePassword: boolean
@@ -124,11 +137,17 @@ export interface AdminUserDraft {
   login: string
   fullName: string
   phone: string
+  /** организация сотрудника — id таблицы organization; обязательна */
+  organization: number | null
   roles: number[]
-  /** принадлежность: депо или участок, не оба; оба пусты — принадлежности нет */
+  /** принадлежность: депо, филиал, участок, станция или парк отстоя, ровно одно; все пусты — принадлежности нет */
   depot: number | null
+  branch: number | null
   section: number | null
-  categoryType: number | null
+  station: number | null
+  yard: number | null
+  conductorCategory: number | null
+  lnpCategory: number | null
   disabled: boolean
   password: string
 }

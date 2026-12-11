@@ -140,10 +140,11 @@ public class CurrentUserService {
             }
             Map<String, Object> byUsr = Map.of("usr", usrId);
             List<CurrentUser.Role> roles = db.loadSql(CurrentUserSql.roles(), byUsr, CurrentUser.Role.class);
-            DbRec depot = db.loadSqlRec(CurrentUserSql.currentDepot(), byUsr);
+            DbRec relation = db.loadSqlRec(CurrentUserSql.currentRelation(), byUsr);
             CurrentUser.Trip[] trips = loadTrips(usrId);
             return new CurrentUser(usrId, usr.getString("login"), usr.getString("full_name"), roles,
-                    depot == null ? null : depot.getLong("depot"), depot == null ? null : depot.getLong("station"),
+                    relation == null ? null : relation.getLong("depot"),
+                    relation == null ? null : relation.getLong("section"),
                     trips[0], usr.getBoolean("change_password"), trips[1]);
         } catch (Exception e) {
             throw new IllegalStateException("Не удалось загрузить сотрудника " + usrId, e);

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- Принадлежность сотрудника: филиал, участок, станция, депо или парк отстоя - ровно одно из пяти -->
+    <changeSet id="33-usr-relation-station" author="zhsr">
+        <addColumn tableName="usr_relation">
+            <column name="station" type="bigint"/>
+            <column name="yard" type="bigint"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="33-usr-relation-fk_station" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr_relation" baseColumnNames="station"
+                                 constraintName="fk_usr_relation_station"
+                                 referencedTableName="station" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="33-usr-relation-fk_yard" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr_relation" baseColumnNames="yard"
+                                 constraintName="fk_usr_relation_yard"
+                                 referencedTableName="yard" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="33-usr-relation-ix_station" author="zhsr">
+        <createIndex tableName="usr_relation" indexName="ix_usr_relation_station">
+            <column name="station"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="33-usr-relation-ix_yard" author="zhsr">
+        <createIndex tableName="usr_relation" indexName="ix_usr_relation_yard">
+            <column name="yard"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="33-usr-relation-ck_one" author="zhsr">
+        <sql>
+            alter table usr_relation drop constraint ck_usr_relation_one;
+            alter table usr_relation add constraint ck_usr_relation_one
+                check (num_nonnulls(depot, branch, section, station, yard) = 1)
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

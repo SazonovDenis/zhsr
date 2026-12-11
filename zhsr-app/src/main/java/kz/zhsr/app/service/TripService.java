@@ -7,6 +7,7 @@ import kz.kis.kisdbtools.repository.Db;
 import kz.kis.kisdbtools.repository.DbRecMapper;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
+import kz.zhsr.app.constants.CategoryCode;
 import kz.zhsr.app.constants.CheckTemplateCode;
 import kz.zhsr.app.constants.TrainWagonPlanStatus;
 import kz.zhsr.app.constants.TripReadyRole;
@@ -27,7 +28,6 @@ import kz.zhsr.app.dto.trip.TripFilter;
 import kz.zhsr.app.dto.trip.TripReadiness;
 import kz.zhsr.app.dto.trip.TripResponsibles;
 import kz.zhsr.app.dto.trip.TripRow;
-import kz.zhsr.core.constants.ConductorCategory;
 import kz.zhsr.core.constants.CrewDuty;
 import kz.zhsr.core.constants.LocationType;
 import kz.zhsr.core.constants.RoleType;
@@ -97,11 +97,14 @@ public class TripService {
     /**
      * Поездная бригада рейса.
      *
-     * @param lnp        начальник поезда (usr.id); null - не назначен
-     * @param pem        ПЭМ (usr.id); null - не назначен
-     * @param conductors проводники (usr.id); пусто - проводников нет
+     * @param lnp           начальник поезда (usr.id); null - не назначен
+     * @param pem           ПЭМ (usr.id); null - не назначен
+     * @param lnpNotRequired начальник поезда не требуется: строка бригады без сотрудника; вместе с lnp не задаётся
+     * @param pemNotRequired ПЭМ не требуется: строка бригады без сотрудника; вместе с pem не задаётся
+     * @param conductors    проводники (usr.id); пусто - проводников нет
      */
-    public record CrewBody(Long lnp, Long pem, List<Long> conductors) {
+    public record CrewBody(Long lnp, Long pem, boolean lnpNotRequired, boolean pemNotRequired,
+                           List<Long> conductors) {
     }
 
     /**
@@ -158,14 +161,17 @@ public class TripService {
     private final SectionService sectionService;
     private final UsrLocationJournal usrLocationJournal;
     private final TripReadyService tripReadyService;
+    private final OurOrganization ourOrganization;
 
     public TripService(Db db, CurrentUserService currentUserService, Visibility visibility, RouteService routeService,
                        ListService listService, WagonJournal wagonJournal,
                        TripResponsibleService tripResponsibleService,
                        WagonRun wagonRun, TrainService trainService, TrainJournal trainJournal,
                        RefResolver refResolver, SectionService sectionService,
-                       UsrLocationJournal usrLocationJournal, TripReadyService tripReadyService) {
+                       UsrLocationJournal usrLocationJournal, TripReadyService tripReadyService,
+                       OurOrganization ourOrganization) {
         this.db = db;
+        this.ourOrganization = ourOrganization;
         this.tripReadyService = tripReadyService;
         this.currentUserService = currentUserService;
         this.visibility = visibility;
@@ -303,7 +309,8 @@ public class TripService {
         params.put("staff", sectionService.staff(crew.getTrip().getDepartureStation()));
         params.put("duty", CrewDuty.CONDUCTOR);
         params.put("role", RoleType.CONDUCTOR);
-        params.put("senior", ConductorCategory.SENIOR);
+        params.put("senior", CategoryCode.SENIOR);
+        params.put("ourOrganization", ourOrganization.id());
         List<ConductorCandidate> candidates = db.loadSql(TripSql.conductorCandidates(), params,
                 ConductorCandidate.class);
         if (candidates.isEmpty()) {
@@ -353,7 +360,7 @@ public class TripService {
      */
     public List<StaffCandidate> staffCandidates(long id, long duty) throws Exception {
         requireVisible(id);
-        List<StaffCandidate> staff = db.loadSql(TripSql.staffCandidates(), Map.of("role", roleOf(duty)),
+        List<StaffCandidate> staff = db.loadSql(TripSql.staffCandidates(), Map.of("role", roleOf(duty), "ourOrganization", ourOrganization.id()),
                 StaffCandidate.class);
         if (staff.isEmpty()) {
             return List.of();
@@ -387,6 +394,9 @@ public class TripService {
         CurrentUser me = currentUserService.get();
         DbRec trip = requirePlanEdit(id, isWagonPlanner(me) || isCrewPlanner(me),
                 "Поездную бригаду меняют планировщик вагонов и планировщик проводников");
+        if ((body.lnp() != null && body.lnpNotRequired()) || (body.pem() != null && body.pemNotRequired())) {
+            throw ApiException.badRequest("Сотрудник и отметка «не требуется» на одной должности не задаются вместе");
+        }
         List<DbRec> crew = db.loadList("trip_crew", Map.of("trip", id));
         Set<Long> keep = new LinkedHashSet<>(body.conductors() == null ? List.of() : body.conductors());
         Set<Long> conductors = new HashSet<>();
@@ -395,8 +405,8 @@ public class TripService {
                 conductors.add(r.getLong("usr"));
             }
         }
-        boolean dutiesChanged = !Objects.equals(dutyUsr(crew, CrewDuty.LNP), body.lnp())
-                || !Objects.equals(dutyUsr(crew, CrewDuty.PEM), body.pem());
+        boolean dutiesChanged = dutyChanged(crew, CrewDuty.LNP, body.lnp(), body.lnpNotRequired())
+                || dutyChanged(crew, CrewDuty.PEM, body.pem(), body.pemNotRequired());
         if (dutiesChanged && !isWagonPlanner(me)) {
             throw ApiException.forbidden("Начальника поезда и ПЭМ назначает планировщик вагонов");
         }
@@ -408,15 +418,18 @@ public class TripService {
         try {
             // сначала уходят снятые проводники: сотрудник может перейти из проводников в начальники поезда или ПЭМ
             for (DbRec r : crew) {
+                if (r.getLong("crew_duty_type") != CrewDuty.CONDUCTOR) {
+                    continue;
+                }
                 long usr = r.getLong("usr");
-                if (r.getLong("crew_duty_type") == CrewDuty.CONDUCTOR && !keep.contains(usr)) {
+                if (!keep.contains(usr)) {
                     db.deleteRec("trip_crew", r.getLong("id"));
                     removed.add(usr);
                     changed.add(usr);
                 }
             }
-            changed.addAll(applyDuty(trip, CrewDuty.LNP, body.lnp(), removed));
-            changed.addAll(applyDuty(trip, CrewDuty.PEM, body.pem(), removed));
+            changed.addAll(applyDuty(trip, CrewDuty.LNP, body.lnp(), body.lnpNotRequired(), removed));
+            changed.addAll(applyDuty(trip, CrewDuty.PEM, body.pem(), body.pemNotRequired(), removed));
             for (long usr : keep) {
                 if (conductors.contains(usr)) {
                     continue;
@@ -480,7 +493,8 @@ public class TripService {
             TripCrewDuties.Duty d = new TripCrewDuties.Duty();
             d.setCrewDutyType(duty);
             DbRec r = current.get(duty);
-            d.setUsr(r == null ? null : new UserRef(r.getLong("usr")));
+            d.setUsr(r == null || r.getLong("usr") == null ? null : new UserRef(r.getLong("usr")));
+            d.setNotRequired(r != null && r.getLong("usr") == null);
             d.setDbeg(r == null ? null : r.getDateTimeTZ("dbeg"));
             duties.add(d);
         }
@@ -496,7 +510,7 @@ public class TripService {
         // вся бригада рейса: проводник без роли виден, но назначить его нельзя
         List<Long> held = new ArrayList<>(crewDuty.keySet());
         List<CrewDutyCandidate> staff = db.loadSql(TripSql.dutyCandidates(),
-                Map.of("current", held), CrewDutyCandidate.class);
+                Map.of("current", held, "ourOrganization", ourOrganization.id()), CrewDutyCandidate.class);
         // кто сейчас в узле каждой станции рейса (фактическое расположение): смена идёт в рейсе, станцию выбирают из остановок
         Map<Long, Set<Long>> stationStaff = new LinkedHashMap<>();
         for (Long station : res.getStations()) {
@@ -623,14 +637,13 @@ public class TripService {
                     requireAfterDuty(duty, current, rows, time);
                 }
                 if (current != null) {
-                    long usr = current.getLong("usr");
                     if (fact) {
                         db.updateRec("trip_crew", Map.of("id", current.getLong("id"), "dend", time));
                     } else {
                         db.deleteRec("trip_crew", current.getLong("id"));
                     }
-                    removed.add(usr);
-                    changed.add(usr);
+                    addUsr(removed, current);
+                    addUsr(changed, current);
                 }
                 if (user != null) {
                     toAssign.add(duty);
@@ -696,7 +709,7 @@ public class TripService {
             for (DbRec r : rows) {
                 if (r.getDateTimeTZ("dbeg") != null && r.getDateTimeTZ("dbeg").isEqual(last)) {
                     db.deleteRec("trip_crew", r.getLong("id"));
-                    changed.add(r.getLong("usr"));
+                    addUsr(changed, r);
                 }
             }
             for (DbRec r : rows) {
@@ -705,7 +718,7 @@ public class TripService {
                     values.put("id", r.getLong("id"));
                     values.put("dend", arrived);
                     db.updateRec("trip_crew", values);
-                    changed.add(r.getLong("usr"));
+                    addUsr(changed, r);
                 }
             }
             if (status == TripStatus.IN_PROGRESS) {
@@ -748,35 +761,52 @@ public class TripService {
         return false;
     }
 
-    /** Сотрудник на должности duty в бригаде crew; null - должность не занята. */
-    private static Long dutyUsr(List<DbRec> crew, long duty) {
-        return crew.stream().filter(r -> r.getLong("crew_duty_type") == duty).map(r -> r.getLong("usr"))
-                .findFirst().orElse(null);
+    /**
+     * Должность duty в бригаде crew изменится: сотрудник другой или отметка «не требуется» другая. Строка должности
+     * без сотрудника - «не требуется».
+     */
+    private static boolean dutyChanged(List<DbRec> crew, long duty, Long user, boolean notRequired) {
+        DbRec row = crew.stream().filter(r -> r.getLong("crew_duty_type") == duty).findFirst().orElse(null);
+        Long current = row == null ? null : row.getLong("usr");
+        return !Objects.equals(current, user) || (row != null && current == null) != notRequired;
+    }
+
+    /** Сотрудник строки бригады попадает в set, если он указан: у строки «не требуется» сотрудника нет. */
+    private static void addUsr(Set<Long> set, DbRec row) {
+        Long usr = row.getLong("usr");
+        if (usr != null) {
+            set.add(usr);
+        }
     }
 
     /**
-     * Назначить на должность начальника поезда или ПЭМ сотрудника user (null - снять с должности) без проверки прав.
-     * Снятый с должности попадает в removed - его убирают из планов ответственных.
+     * Назначить на должность начальника поезда или ПЭМ сотрудника user (null - снять с должности) без проверки прав;
+     * notRequired - записать должность строкой без сотрудника («не требуется»). Снятый с должности попадает в removed -
+     * его убирают из планов ответственных.
      *
      * @return сотрудники, чьё дежурство изменилось
      */
-    private Set<Long> applyDuty(DbRec trip, long duty, Long user, Set<Long> removed) throws Exception {
+    private Set<Long> applyDuty(DbRec trip, long duty, Long user, boolean notRequired, Set<Long> removed)
+            throws Exception {
         long id = trip.getLong("id");
         DbRec current = db.loadRec("trip_crew", Map.of("trip", id, "crew_duty_type", duty));
-        if (current != null && user != null && Objects.equals(current.getLong("usr"), user)) {
+        if (current != null && !dutyChanged(List.of(current), duty, user, notRequired)) {
             return Set.of();
         }
         Set<Long> changed = new HashSet<>();
         if (current != null) {
             db.deleteRec("trip_crew", current.getLong("id"));
-            removed.add(current.getLong("usr"));
-            changed.add(current.getLong("usr"));
+            addUsr(removed, current);
+            addUsr(changed, current);
         }
         if (user != null) {
+            requireOurs(user);
             requireFree(trip, user);
             db.insertRec("trip_crew", Map.of("trip", id, "usr", user, "crew_duty_type", duty));
             removed.remove(user);
             changed.add(user);
+        } else if (notRequired) {
+            db.insertRec("trip_crew", Map.of("trip", id, "crew_duty_type", duty));
         }
         return changed;
     }
@@ -865,7 +895,7 @@ public class TripService {
             }
         }
         db.updateRec("trip_crew", Map.of("dend", time), nullParam("trip", id, "dend"));
-        usrLocationJournal.move(crewUsrs(id), time, LocationType.STATION, station, null);
+        usrLocationJournal.arrive(crewUsrs(id), time, station);
         tripResponsibleService.markArrival(load(id), time, body.responsibles());
         evictCrew(crew);
         return load(id);
@@ -1077,7 +1107,7 @@ public class TripService {
     /** Сотрудники бригады рейса: все строки бригады, в том числе у отправленного и прибывшего рейса. */
     private List<Long> crewUsrs(long trip) throws Exception {
         return db.loadList("trip_crew", Map.of("trip", trip)).stream()
-                .map(r -> r.getLong("usr")).distinct().toList();
+                .map(r -> r.getLong("usr")).filter(Objects::nonNull).distinct().toList();
     }
 
     /**
@@ -1249,14 +1279,21 @@ public class TripService {
                 wagons.stream().filter(TripCrew.Wagon::isRiding).map(TripCrew.Wagon::getWagon).distinct().toList());
         Map<String, Object> params = new HashMap<>();
         params.put("trip", id);
-        params.put("senior", ConductorCategory.SENIOR);
+        params.put("senior", CategoryCode.SENIOR);
         params.put("arrived", trip.getArrivedDt());
         // проверки сотрудников по рейсу: сотрудник -> пометка -> последний чек-лист (запрос - по времени, позже перекрывает)
         Map<Long, Map<String, Long>> checkLists = new HashMap<>();
+        // проверки рейса целиком (у чек-листа нет сотрудника): пометка -> последний чек-лист
+        Map<String, Long> tripCheckLists = new HashMap<>();
         for (DbRec r : db.loadSql(TripSql.crewCheckLists(), Map.of("trip", id, "medical", CheckTemplateCode.MEDICAL,
                 "briefing", CheckTemplateCode.BRIEFING))) {
             for (String code : List.of(CheckTemplateCode.MEDICAL, CheckTemplateCode.BRIEFING)) {
-                if (CheckTemplateCode.has(r.getString("code"), code)) {
+                if (!CheckTemplateCode.has(r.getString("code"), code)) {
+                    continue;
+                }
+                if (r.getLong("usr") == null) {
+                    tripCheckLists.put(code, r.getLong("id"));
+                } else {
                     checkLists.computeIfAbsent(r.getLong("usr"), k -> new HashMap<>()).put(code, r.getLong("id"));
                 }
             }
@@ -1278,8 +1315,12 @@ public class TripService {
             res.setProblems(readiness.getProblems());
             res.setCrewNotChecked(readiness.getCrewNotChecked());
             res.setCrewCheckedDt(readiness.getCrewCheckedDt());
+            res.setCrewTripChecks(readiness.getCrewTripChecks());
+            res.setTripCheckLists(tripCheckLists);
         }
         res.setCrew(new ArrayList<>(members.values()));
+        res.setNotRequired(db.loadSql(TripSql.notRequired(), params).stream()
+                .map(r -> r.getLong("crew_duty_type")).toList());
         res.setReady(tripReadyService.current(id));
         res.setWasChief(wasChief(id, currentUserService.get()));
         res.setChanges(changes);
@@ -1452,6 +1493,15 @@ public class TripService {
         if (rec == null || rec.getBoolean("disabled")
                 || db.loadRec("usr_role", Map.of("usr", usr, "role_type", role)) == null) {
             throw ApiException.badRequest("У сотрудника нет нужной роли");
+        }
+        requireOurs(usr);
+    }
+
+    /** В бригаду рейса назначают только сотрудников нашей организации. */
+    private void requireOurs(long usr) throws Exception {
+        DbRec rec = db.loadRec("usr", usr);
+        if (rec == null || !ourOrganization.isOurs(rec.getLong("organization"))) {
+            throw ApiException.badRequest("В рейс назначают только сотрудников нашей организации");
         }
     }
 

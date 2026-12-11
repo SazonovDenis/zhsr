@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- Организационная структура из трёх уровней, каждый в своей таблице: организация (organization) - филиал
+         (branch) - участок (section). Участку принадлежат станции (station.section), а через станции - депо и парки
+         отстоя. Депо филиалом не является: у депо организации больше нет, у участка вместо депо - филиал. -->
+    <changeSet id="30-branch-branch" author="zhsr">
+        <createTable tableName="branch">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="code" type="varchar(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="name" type="varchar(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="organization" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="30-branch-uq_branch_code" author="zhsr">
+        <addUniqueConstraint tableName="branch" columnNames="code" constraintName="uq_branch_code"/>
+    </changeSet>
+
+    <changeSet id="30-branch-fk_branch_organization" author="zhsr">
+        <addForeignKeyConstraint baseTableName="branch" baseColumnNames="organization"
+                                 constraintName="fk_branch_organization"
+                                 referencedTableName="organization" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="30-branch-ix_branch_organization" author="zhsr">
+        <createIndex tableName="branch" indexName="ix_branch_organization">
+            <column name="organization"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- филиал участка; пусто - участок не отнесён к филиалу. Заменяет section.depot -->
+    <changeSet id="30-branch-section-branch" author="zhsr">
+        <dropColumn tableName="section" columnName="depot"/>
+        <addColumn tableName="section">
+            <column name="branch" type="bigint"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="30-branch-fk_section_branch" author="zhsr">
+        <addForeignKeyConstraint baseTableName="section" baseColumnNames="branch" constraintName="fk_section_branch"
+                                 referencedTableName="branch" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="30-branch-ix_section_branch" author="zhsr">
+        <createIndex tableName="section" indexName="ix_section_branch">
+            <column name="branch"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- депо организации не имеет -->
+    <changeSet id="30-branch-depot-organization-drop" author="zhsr">
+        <dropColumn tableName="depot" columnName="organization"/>
+    </changeSet>
+
+    <!-- принадлежность сотрудника: депо, филиал или участок - ровно одно из трёх -->
+    <changeSet id="30-branch-usr_relation-branch" author="zhsr">
+        <addColumn tableName="usr_relation">
+            <column name="branch" type="bigint"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="30-branch-fk_usr_relation_branch" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr_relation" baseColumnNames="branch"
+                                 constraintName="fk_usr_relation_branch"
+                                 referencedTableName="branch" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="30-branch-ix_usr_relation_branch" author="zhsr">
+        <createIndex tableName="usr_relation" indexName="ix_usr_relation_branch">
+            <column name="branch"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="30-branch-ck_usr_relation_one" author="zhsr">
+        <sql>
+            alter table usr_relation drop constraint ck_usr_relation_one;
+            alter table usr_relation add constraint ck_usr_relation_one check (num_nonnulls(depot, branch, section) = 1)
+        </sql>
+    </changeSet>
+
+    <!-- справочники для фронта: Branch новый, Depot и Section изменились -->
+    <changeSet id="30-branch-dict_version" author="zhsr">
+        <sql>
+            insert into dict_version (name, version) values ('Branch', 1);
+            update dict_version set version = version + 1 where name in ('Depot', 'Section')
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

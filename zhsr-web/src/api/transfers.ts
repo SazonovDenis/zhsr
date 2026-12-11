@@ -28,8 +28,8 @@ export interface Transfer {
   toStation: number | null
   toDepot: number | null
   toYard: number | null
-  /** станция акта — станция расположения «откуда», id справочника Station */
-  station: number
+  /** участок акта — участок расположения «откуда», id справочника Section; null — у расположения участка нет */
+  section: number | null
   /** вид работ — id справочника WorkType */
   workType: number | null
   /** состояние — константы ActStatus */
@@ -75,12 +75,8 @@ export interface TransferDraft {
   toYard: number | null
   /** кто сдал вагоны — для акта, проведённого сразу */
   transferredByUsr: number | null
-  /** кто сдал вагоны строкой, когда сдающий не из списка; вместе с transferredByUsr не задаётся */
-  transferredByName: string | null
   /** кто принял вагоны — для акта, проведённого сразу */
   receivedByUsr: number | null
-  /** кто принял вагоны строкой, когда принявший не из списка; вместе с receivedByUsr не задаётся */
-  receivedByName: string | null
   /** время акта: значение DatePicker, время браузера без пояса */
   transferredDt: string
   /** вагоны — id */
@@ -111,14 +107,14 @@ export async function fetchTransferWagons(from: TransferPlace): Promise<Transfer
   return (await http.get<TransferWagon[]>('/transfers/wagons', { params: from })).data
 }
 
-/** Расположение станции и сколько вагонов в нём стоит; заполнено одно из station, depot, yard. */
+/** Расположение участка и сколько вагонов в нём стоит; заполнено одно из station, depot, yard. */
 export interface TransferPlaceWagons extends TransferPlace {
   wagonCount: number
 }
 
-/** Сколько вагонов стоит в каждом расположении станции; расположений без вагонов в ответе нет. */
-export async function fetchTransferPlaces(station: number): Promise<TransferPlaceWagons[]> {
-  return (await http.get<TransferPlaceWagons[]>('/transfers/places', { params: { station } })).data
+/** Сколько вагонов стоит в каждом расположении участка; расположений без вагонов в ответе нет. */
+export async function fetchTransferPlaces(section: number): Promise<TransferPlaceWagons[]> {
+  return (await http.get<TransferPlaceWagons[]>('/transfers/places', { params: { section } })).data
 }
 
 /** Сотрудник в выборе участников акта: принадлежность и где он сейчас. */
@@ -127,14 +123,24 @@ export interface TransferUser extends UserRef {
   fullName: string | null
   /** роли сотрудника — id справочника Role; пусто — ролей нет */
   roles: number[]
-  /** депо принадлежности — id справочника Depot; null — принадлежность участком или её нет */
+  /** организация сотрудника — id справочника Organization */
+  organization: number | null
+  /** филиал принадлежности — id справочника Branch; null — принадлежность не филиал или её нет */
+  branch: number | null
+  /** депо принадлежности — id справочника Depot; null — принадлежность не депо или её нет */
   depot: number | null
-  /** станция депо принадлежности — id справочника Station; null — депо нет */
+  /** парк отстоя принадлежности — id справочника Yard; null — принадлежность не парк или её нет */
+  yard: number | null
+  /** станция принадлежности — id справочника Station; null — принадлежность не станция или её нет */
   station: number | null
-  /** участок принадлежности — id справочника Section; null — нет */
+  /** участок принадлежности: явный или участок станции, депо или парка отстоя — id справочника Section; null — нет */
   section: number | null
-  /** станция текущего расположения — id справочника Station; null — в рейсе или расположения нет */
+  /** станция текущего расположения — id справочника Station; null — расположение не станция или его нет */
   locationStation: number | null
+  /** депо текущего расположения — id справочника Depot; null — расположение не депо или его нет */
+  locationDepot: number | null
+  /** парк отстоя текущего расположения — id справочника Yard; null — расположение не парк или его нет */
+  locationYard: number | null
   /** рейс текущего расположения; null — не в рейсе */
   trip: TripRef | null
   /** станция узла акта, на которую рейс сотрудника придёт по расписанию — id справочника Station; null — не в рейсе или рейс не заходит */
@@ -147,17 +153,17 @@ export interface TransferUser extends UserRef {
   outside: boolean
 }
 
-/** Сотрудники узла станции любой роли — кандидаты в ответственные за вагоны акта. */
-export async function fetchTransferStaff(station: number): Promise<TransferUser[]> {
-  return (await http.get<TransferUser[]>('/transfers/staff', { params: { station } })).data
+/** Сотрудники участка любой роли — кандидаты в ответственные за вагоны акта. */
+export async function fetchTransferStaff(section: number): Promise<TransferUser[]> {
+  return (await http.get<TransferUser[]>('/transfers/staff', { params: { section } })).data
 }
 
 /**
- * Все сотрудники для выбора сдающего и принимающего; не из узла станции помечены outside, сотрудники узла с ролью role —
+ * Все сотрудники для выбора сдающего и принимающего; не из участка помечены outside, сотрудники участка с ролью role —
  * recommended.
  */
-export async function fetchTransferUsers(station: number, role: number): Promise<TransferUser[]> {
-  return (await http.get<TransferUser[]>('/transfers/users', { params: { station, role } })).data
+export async function fetchTransferUsers(section: number, role: number): Promise<TransferUser[]> {
+  return (await http.get<TransferUser[]>('/transfers/users', { params: { section, role } })).data
 }
 
 /** Откуда передаются вагоны акта. */
@@ -186,12 +192,11 @@ export async function fetchTransferActWagons(id: number): Promise<TransferWagon[
   return (await http.get<TransferWagon[]>(`/transfers/${id}/wagons`)).data
 }
 
-/** Принявший вагоны при приёме акта: сотрудник из списка или ФИО строкой, одно из двух. */
+/** Принявший вагоны при приёме акта: сотрудник из списка. */
 export interface TransferAccept {
   /** ответственные за вагоны акта; пусто — не назначены */
   responsibleUsrs: number[]
   receivedByUsr: number | null
-  receivedByName: string | null
 }
 
 /** Принять все вагоны акта. */

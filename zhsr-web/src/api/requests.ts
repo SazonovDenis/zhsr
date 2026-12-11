@@ -40,8 +40,8 @@ export interface RepairRequest {
   place: number | null
   /** рейс, в составе которого вагон едет сейчас; null — вагон не в рейсе */
   wagonTrip: TripRef | null
-  /** станция расположения вагона — id справочника Station; null — вагон в рейсе */
-  wagonStation: number | null
+  /** участок места вагона (станции, депо или парка отстоя) — id справочника Section; null — вагон в рейсе или участка нет */
+  wagonSection: number | null
   /** рейс заявки */
   trip: TripRef | null
   /**

@@ -8,6 +8,8 @@ import kz.zhsr.app.dto.route.RouteDraft;
 import kz.zhsr.app.dto.route.RouteLeg;
 import kz.zhsr.app.dto.route.RouteSave;
 import kz.zhsr.app.dto.route.RouteStop;
+import kz.zhsr.app.dto.route.RouteWagonSave;
+import kz.zhsr.app.dto.route.WagonRoutes;
 import kz.zhsr.app.service.RouteService;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -46,6 +48,16 @@ public class RouteController {
     @PutMapping("/routes/{id}")
     public Route save(@PathVariable long id, @RequestBody RouteSave body) throws Exception {
         return routeService.save(id, body);
+    }
+
+    @PutMapping("/routes/{id}/wagons")
+    public Route saveWagons(@PathVariable long id, @RequestBody RouteWagonSave body) throws Exception {
+        return routeService.saveWagons(id, body);
+    }
+
+    @GetMapping("/routes/wagon-routes")
+    public List<WagonRoutes> wagonRoutes(@RequestParam List<Long> wagons) throws Exception {
+        return routeService.wagonRoutes(wagons);
     }
 
     @GetMapping("/routes/next-stations")

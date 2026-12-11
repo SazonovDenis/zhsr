@@ -8,41 +8,55 @@ import { tripRefText } from '@/shared/trips/tripRefText'
 
 /**
  * Сотрудник в выборе участников акта приёма-передачи (кто сдал, кто принял, ответственные): подписи принадлежности и
- * того, где он сейчас. Справочники Station, Section, Depot должен загрузить вызывающий.
+ * того, где он сейчас. Справочники Station, Section, Depot, Yard должен загрузить вызывающий.
  */
 
-/** Код узла станции: u12 — участок 12, t5 — станция 5 без участка (узел из одной станции). */
-export function nodeCode(station: number): string {
-  const section = stationSection(station)
-  return section !== null ? `u${section}` : `t${station}`
-}
-
-/** Узел принадлежности сотрудника (код nodeCode); неизвестен — null. */
-function belongNode(u: TransferUser): string | null {
-  if (u.section !== null) return `u${u.section}`
-  return u.station !== null ? `t${u.station}` : null
+/** Узел и после точки его тип: «Астана • Депо». */
+function node(name: string, kind: string): string {
+  return `${name} • ${t(kind)}`
 }
 
 /**
- * Принадлежность сотрудника: депо, а если депо нет — участок; нет — пусто. Участок депо отдельно не пишется: депо
- * входит в участок своей станции, и это не противоречит участку.
+ * Принадлежность сотрудника: узел и его тип - депо, парк отстоя, станция, филиал или участок; нет - пусто. Участок места
+ * отдельно не пишется: место входит в свой участок, и это не противоречит участку.
  */
 export function userBelongingText(u: TransferUser): string {
-  if (u.depot !== null) return dictManager.getValue('Depot', u.depot)
-  return u.section !== null ? t('Участок {name}', { name: dictManager.getValue('Section', u.section) }) : ''
+  if (u.branch !== null) return node(dictManager.getValue('Branch', u.branch), 'Филиал')
+  if (u.depot !== null) return node(dictManager.getValue('Depot', u.depot), 'Депо')
+  if (u.yard !== null) return node(dictManager.getValue('Yard', u.yard), 'Парк отстоя')
+  if (u.station !== null) return node(dictManager.getValue('Station', u.station), 'Станция')
+  return u.section !== null ? node(dictManager.getValue('Section', u.section), 'Участок') : ''
 }
 
-/** Принадлежность сотрудника: депо и участок; нет — «нет принадлежности». */
+/** Принадлежность сотрудника: узел и тип; нет - организация («Kazrail • Организация»); и её нет - «нет принадлежности». */
 export function userBelonging(u: TransferUser): string {
-  return userBelongingText(u) || t('нет принадлежности')
+  return (
+    userBelongingText(u) ||
+    (u.organization !== null ? node(dictManager.getValue('Organization', u.organization), 'Организация') : '') ||
+    t('нет принадлежности')
+  )
 }
 
-/** Где сотрудник сейчас, если это не станция его принадлежности: рейс или другая станция; иначе пусто. */
+/** Где сотрудник сейчас, если он не в рейсе: вид места и название; расположения нет — null. */
+function locationPlace(u: TransferUser): { kind: 'station' | 'depot' | 'yard'; name: string } | null {
+  if (u.locationStation !== null) return { kind: 'station', name: dictManager.getValue('Station', u.locationStation) }
+  if (u.locationDepot !== null) return { kind: 'depot', name: dictManager.getValue('Depot', u.locationDepot) }
+  if (u.locationYard !== null) return { kind: 'yard', name: dictManager.getValue('Yard', u.locationYard) }
+  return null
+}
+
+/**
+ * Где сотрудник сейчас, если это не место и не участок его принадлежности: рейс, станция другого участка, другое депо
+ * или парк; иначе пусто.
+ */
 export function userNow(u: TransferUser): string {
   if (u.trip) return t('рейс {trip}', { trip: tripRefText(u.trip) })
-  if (u.locationStation === null) return ''
-  const same = u.station !== null ? u.locationStation === u.station : nodeCode(u.locationStation) === belongNode(u)
-  return same ? '' : dictManager.getValue('Station', u.locationStation)
+  const place = locationPlace(u)
+  if (!place) return ''
+  if (u.locationDepot !== null) return u.locationDepot === u.depot ? '' : place.name
+  if (u.locationYard !== null) return u.locationYard === u.yard ? '' : place.name
+  const same = u.section !== null && stationSection(u.locationStation) === u.section
+  return same ? '' : place.name
 }
 
 /** Роли сотрудника строкой через запятую; ролей нет — пусто. Справочник Role должен загрузить вызывающий. */
@@ -50,15 +64,16 @@ export function userRoles(u: TransferUser): string {
   return u.roles.map((r) => dictManager.getValue('Role', r)).join(', ')
 }
 
-/** Станция, где сотрудник сейчас: текущего расположения, а без него — станция принадлежности; в рейсе и неизвестно — null. */
+/** Станция, где сотрудник сейчас: станция текущего расположения; в рейсе — null. */
 export function userEffectiveStation(u: TransferUser): number | null {
-  if (u.trip) return null
-  return u.locationStation ?? u.station
+  return u.trip ? null : u.locationStation
 }
 
 /** Локация сотрудника — заголовок группы в списке: «Рейс …», «Станция …»; не известна — «Расположение не известно». */
 export function userLocationLabel(u: TransferUser): string {
   if (u.trip) return t('Рейс {trip}', { trip: tripRefText(u.trip) })
+  if (u.locationDepot !== null) return t('Депо {name}', { name: dictManager.getValue('Depot', u.locationDepot) })
+  if (u.locationYard !== null) return t('Парк отстоя {name}', { name: dictManager.getValue('Yard', u.locationYard) })
   const station = userEffectiveStation(u)
   return station !== null
     ? t('Станция {name}', { name: dictManager.getValue('Station', station) })
@@ -68,8 +83,10 @@ export function userLocationLabel(u: TransferUser): string {
 /** Где сотрудник сейчас, если это не станция его принадлежности, кусками: название — жирное; иначе пусто. */
 function nowSegments(u: TransferUser): { text: string; bold?: boolean }[] {
   if (u.trip) return [{ text: t('сейчас: рейс') + ' ' }, { text: tripRefText(u.trip), bold: true }]
-  const station = userNow(u)
-  return station ? [{ text: t('сейчас: станция') + ' ' }, { text: station, bold: true }] : []
+  const name = userNow(u)
+  if (!name) return []
+  const kind = u.locationDepot !== null ? 'сейчас: депо' : u.locationYard !== null ? 'сейчас: парк отстоя' : 'сейчас: станция'
+  return [{ text: t(kind) + ' ' }, { text: name, bold: true }]
 }
 
 /** Когда рейс сотрудника придёт на станцию узла акта, кусками: станция и дата — жирные; не известно — пусто. */
@@ -118,6 +135,12 @@ function nowParts(u: TransferUser): WarnPart[] {
   }
   if (u.locationStation !== null) {
     return [{ text: t('на станции') + ' ' }, { text: dictManager.getValue('Station', u.locationStation), bold: true }]
+  }
+  if (u.locationDepot !== null) {
+    return [{ text: t('в депо') + ' ' }, { text: dictManager.getValue('Depot', u.locationDepot), bold: true }]
+  }
+  if (u.locationYard !== null) {
+    return [{ text: t('в парке отстоя') + ' ' }, { text: dictManager.getValue('Yard', u.locationYard), bold: true }]
   }
   if (u.depot !== null) return [{ text: t('в депо') + ' ' }, { text: dictManager.getValue('Depot', u.depot), bold: true }]
   if (u.section !== null) {

@@ -6,7 +6,7 @@ import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUserService;
 import kz.zhsr.app.dto.ref.TripRef;
 import kz.zhsr.app.dto.wagon.ResponsibleCandidate;
-import kz.zhsr.core.constants.ConductorCategory;
+import kz.zhsr.app.constants.CategoryCode;
 import kz.zhsr.core.constants.CrewDuty;
 import kz.zhsr.core.constants.TrainWagonKind;
 import kz.zhsr.core.constants.TripStatus;
@@ -26,8 +26,8 @@ import java.util.Set;
  * Ответственный за вагон: кого можно назначить. Для рейса (текущего или закончившегося) - бригада рейса и сотрудники
  * узла станции (станция прибытия, станция отцепки или прицепки); для передачи - сотрудники узла станции акта и
  * бригады рейсов поезда вагонов: последнего закончившегося, текущего и ближайшего. Сотрудник узла - сотрудник, чьё
- * текущее расположение (usr_location) - станция участка станции, а без расположения - чья принадлежность
- * (usr_relation) - депо на станции участка или сам участок; станция без участка - узел из одной станции. Роль не
+ * текущее расположение (usr_location) - станция, депо или парк отстоя участка станции, а без расположения - чья принадлежность
+ * (usr_relation) - место этого участка или сам участок; станция без участка - узел из одной станции. Роль не
  * важна.
  */
 @Service
@@ -37,9 +37,11 @@ public class ResponsibleService {
     private final CurrentUserService currentUserService;
     private final RefResolver refResolver;
     private final SectionService sectionService;
+    private final OurOrganization ourOrganization;
 
     public ResponsibleService(Db db, CurrentUserService currentUserService, RefResolver refResolver,
-                              SectionService sectionService) {
+                              SectionService sectionService, OurOrganization ourOrganization) {
+        this.ourOrganization = ourOrganization;
         this.db = db;
         this.currentUserService = currentUserService;
         this.refResolver = refResolver;
@@ -54,6 +56,25 @@ public class ResponsibleService {
      * @param wagons  id вагонов: бригады рейсов поезда вагонов; пусто - без них
      */
     public List<ResponsibleCandidate> candidates(Long station, Long trip, List<Long> wagons) throws Exception {
+        return candidates(station, null, trip, wagons);
+    }
+
+    /**
+     * Кого можно назначить ответственным: сначала бригада, затем сотрудники узла; по ФИО.
+     *
+     * @param section участок: сотрудники его узла (если не задана станция); null - без них
+     */
+    public List<ResponsibleCandidate> candidates(Long station, Long section, Long trip, List<Long> wagons)
+            throws Exception {
+        return candidates(station, section, trip, wagons, true);
+    }
+
+    /**
+     * @param ourOnly только сотрудники нашей организации: ответственные за вагоны вне передачи на сторону; false -
+     *                любые сотрудники узла: ответственные при передаче вагонов на сторону
+     */
+    private List<ResponsibleCandidate> candidates(Long station, Long section, Long trip, List<Long> wagons,
+                                                   boolean ourOnly) throws Exception {
         currentUserService.get();
         if (station == null && trip != null) {
             DbRec arrival = db.loadSqlRec(WagonSql.tripArrivalStation(), Map.of("trip", trip));
@@ -68,7 +89,7 @@ public class ResponsibleService {
         Map<Long, ResponsibleCandidate> res = new LinkedHashMap<>();
         if (!trips.isEmpty()) {
             for (DbRec r : db.loadSql(WagonSql.crewCandidates(),
-                    Map.of("trips", List.copyOf(trips), "senior", ConductorCategory.SENIOR))) {
+                    Map.of("trips", List.copyOf(trips), "senior", CategoryCode.SENIOR))) {
                 ResponsibleCandidate c = res.computeIfAbsent(r.getLong("usr"), ResponsibleCandidate::candidate);
                 // у сотрудника несколько должностей: проводник остаётся проводником - правило проводников к нему применяется
                 if (c.getTrip() == null || r.getLong("crew_duty_type") == CrewDuty.CONDUCTOR) {
@@ -78,10 +99,14 @@ public class ResponsibleService {
                 c.setSenior(r.getBoolean("senior"));
             }
         }
-        if (station != null) {
-            for (Long usr : sectionService.staff(station)) {
-                res.computeIfAbsent(usr, ResponsibleCandidate::candidate).setDepotStaff(true);
-            }
+        List<Long> staff = station != null ? sectionService.staff(station)
+                : section != null ? sectionService.staffOfSection(section) : List.of();
+        if (ourOnly && !staff.isEmpty()) {
+            staff = db.loadList("usr", Map.of("id", staff)).stream()
+                    .filter(u -> ourOrganization.isOurs(u.getLong("organization"))).map(u -> u.getLong("id")).toList();
+        }
+        for (Long usr : staff) {
+            res.computeIfAbsent(usr, ResponsibleCandidate::candidate).setDepotStaff(true);
         }
         List<ResponsibleCandidate> list = new ArrayList<>(res.values());
         refResolver.resolve(list);
@@ -89,6 +114,35 @@ public class ResponsibleService {
         list.sort(Comparator.comparing((ResponsibleCandidate c) -> c.getTrip() == null)
                 .thenComparing(c -> c.getName() == null ? "" : c.getName()));
         return list;
+    }
+
+    /**
+     * Ответственные за вагоны вне передачи на сторону - только сотрудники нашей организации.
+     *
+     * @throws ApiException 400 - есть сотрудник другой организации
+     */
+    private void requireOurs(List<Long> usrs) throws Exception {
+        for (DbRec u : db.loadList("usr", Map.of("id", usrs))) {
+            if (!ourOrganization.isOurs(u.getLong("organization"))) {
+                throw ApiException.badRequest("Ответственным за вагон вне передачи на сторону назначают только сотрудников нашей организации");
+            }
+        }
+    }
+
+    /**
+     * Проверить выбранных ответственных за вагоны передачи в участке section.
+     *
+     * @throws ApiException 400 - сотрудника нельзя назначить
+     */
+    public void checkInSection(List<Long> usrs, Long section, List<Long> wagons) throws Exception {
+        if (usrs == null || usrs.isEmpty()) {
+            return;
+        }
+        Set<Long> allowed = new HashSet<>();
+        candidates(null, section, null, wagons, false).forEach(u -> allowed.add(u.getId()));
+        if (!allowed.containsAll(usrs)) {
+            throw ApiException.badRequest("Этого сотрудника нельзя назначить ответственным за вагон");
+        }
     }
 
     /**
@@ -112,6 +166,7 @@ public class ResponsibleService {
         if (usrs == null || usrs.isEmpty()) {
             return;
         }
+        requireOurs(usrs);
         Set<Long> allowed = new HashSet<>();
         candidates(station, trip, wagons).forEach(u -> allowed.add(u.getId()));
         if (!allowed.containsAll(usrs)) {

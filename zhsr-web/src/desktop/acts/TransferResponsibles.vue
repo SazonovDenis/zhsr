@@ -4,7 +4,7 @@
     <div class="transfer-resp__scroll q-pl-md">
       <div class="column no-wrap q-gutter-y-sm">
         <GroupTitle>{{ t('Ответственные за вагоны') }}</GroupTitle>
-        <div v-if="!station" class="transfer-resp__muted">{{ t('Выберите участок') }}</div>
+        <div v-if="!section" class="transfer-resp__muted">{{ t('Выберите участок') }}</div>
         <template v-else>
           <LoadSpinner v-if="load.loading && staff.length === 0" size="1.5rem" />
           <ErrorBox v-else-if="load.error" :error="load.error" :retry="load.run" />
@@ -43,11 +43,11 @@ import { isMe } from '@/shared/user'
 
 /**
  * Ответственные за вагоны акта таблицей с галочками — правым столбцом страницы акта. Кандидаты — сотрудники узла
- * станции station по принадлежности и расположению, как и у «кто сдал»; справа от ФИО — принадлежность и, если
+ * участка section по принадлежности и расположению, как и у «кто сдал»; справа от ФИО — принадлежность и, если
  * сотрудник сейчас в другом месте, оно же. v-model — id отмеченных; никого — ответственных нет. disabled — только
  * просмотр.
  */
-const props = defineProps<{ station: number | null; disabled?: boolean }>()
+const props = defineProps<{ section: number | null; disabled?: boolean }>()
 const model = defineModel<number[]>({ default: () => [] })
 
 const staff = shallowRef<TransferUser[]>([])
@@ -55,10 +55,10 @@ const loaded = ref(false)
 // для какого участка шла последняя загрузка
 let requested: number | null | undefined
 const load = useLoad(async () => {
-  const station = (requested = props.station)
-  const list = station ? await fetchTransferStaff(station) : []
+  const section = (requested = props.section)
+  const list = section ? await fetchTransferStaff(section) : []
   // пока шла загрузка, участок изменился: ответ устарел
-  if (station !== props.station) return
+  if (section !== props.section) return
   staff.value = list
   loaded.value = true
   // отмеченные не из этого участка снимаются
@@ -68,10 +68,10 @@ const load = useLoad(async () => {
 /** Загрузить сотрудников; изменившийся за время загрузки участок грузится после неё. */
 async function reload() {
   await load.run()
-  if (requested !== props.station) await reload()
+  if (requested !== props.section) await reload()
 }
 watch(
-  () => props.station,
+  () => props.section,
   () => {
     loaded.value = false
     void reload()

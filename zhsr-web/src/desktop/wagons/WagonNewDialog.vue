@@ -21,6 +21,9 @@
           :source="dictSource('WagonType')"
         />
       </FormField>
+      <FormField label="Класс вагона">
+        <CbSegment v-model="draft.wagonClass" single required :values="dictChoices('WagonClass')" />
+      </FormField>
       <FormField label="Модель">
         <CbList
           v-model="draft.modelType"
@@ -116,6 +119,7 @@ import TextInput from '@/shared/components/form/TextInput.vue'
 import { dictChoices, dictSource } from '@/shared/dict/dictChoices'
 import type { DictName } from '@/shared/dict/dicts'
 import { LocationType, WagonStatus } from '@/shared/constants/systemDicts'
+import { WagonClass } from '@/shared/constants/WagonClass'
 
 /**
  * Диалог «Ввод вагона» (Ф-ВАГ-01): паспорт с пробегом на момент ввода, принадлежность (депо приписки или участок), начальное расположение и
@@ -135,6 +139,7 @@ const inTrip = props.wagon?.locationType === LocationType.TRIP
 const draft = reactive<WagonDraft>({
   number: props.wagon?.number ?? '',
   wagonType: props.wagon?.wagonType ?? null,
+  wagonClass: props.wagon?.wagonClass ?? WagonClass.ORDINARY,
   modelType: props.wagon?.modelType ?? null,
   buildYear: props.wagon?.buildYear?.toString() ?? '',
   maker: props.wagon?.maker ?? '',

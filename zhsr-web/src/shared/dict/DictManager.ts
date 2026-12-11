@@ -7,7 +7,9 @@ import { bus } from '@/shared/bus'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
 import { db } from '@/shared/db/db'
+import { CATEGORY_KIND_RECORDS } from '@/shared/constants/CategoryKind'
 import { ROUTE_KIND_RECORDS } from '@/shared/constants/RouteKind'
+import { WAGON_CLASS_RECORDS } from '@/shared/constants/WagonClass'
 import { SYSTEM_DICT_RECORDS } from '@/shared/constants/systemDicts'
 import { loadCurrentUser } from '@/shared/user'
 import { subscribe } from '@/shared/ws'
@@ -334,6 +336,8 @@ function systemDict(name: DictName): Dict {
   const source: Partial<Record<DictName, readonly DictRec[]>> = {
     ...SYSTEM_DICT_RECORDS,
     RouteKind: ROUTE_KIND_RECORDS,
+    CategoryKind: CATEGORY_KIND_RECORDS,
+    WagonClass: WAGON_CLASS_RECORDS,
   }
   const records = source[name]
   if (!records) throw new Error(`System dict has no records: ${name}`)

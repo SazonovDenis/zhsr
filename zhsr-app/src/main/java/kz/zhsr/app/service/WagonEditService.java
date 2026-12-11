@@ -144,15 +144,15 @@ public class WagonEditService {
         CurrentUser me = currentUserService.get();
         DbRec wagon = requireWagon(id);
         requireNotInTrip(id);
-        Long station = stationOf(id);
-        boolean master = me.hasRole(RoleType.MASTER) && station != null && station.equals(me.depotStation());
+        Long section = sectionOf(id);
+        boolean master = me.hasRole(RoleType.MASTER) && section != null && section.equals(me.section());
         if (!me.hasRole(RoleType.ADMIN) && !master) {
             throw ApiException.forbidden("Ответственного за вагон меняет мастер депо станции вагона");
         }
         if (db.loadSqlRec(WagonSql.pendingTransfer(), Map.of("wagon", id, "pending", ActStatus.PENDING)) != null) {
             throw ApiException.conflict("Вагон ждёт приёма по акту передачи - ответственного выбирают в акте");
         }
-        responsibleService.check(body.responsibleUsrs(), station, null, List.of(id));
+        responsibleService.checkInSection(body.responsibleUsrs(), section, List.of(id));
 
         OffsetDateTime now = OffsetDateTime.now();
         WagonJournal.Responsibles responsibles = wagonJournal.assign(id, now, body.responsibleUsrs());
@@ -162,21 +162,21 @@ public class WagonEditService {
         return listService.wagonByNumber(wagon.getString("number"));
     }
 
-    /** Станция вагона: сама станция, станция депо или парка отстоя; вагон в рейсе - null. */
-    private Long stationOf(long wagon) throws Exception {
+    /** Участок места вагона: станции, депо или парка отстоя; вагон в рейсе или место без участка - null. */
+    private Long sectionOf(long wagon) throws Exception {
         DbRec info = db.loadRec("wagon_info", Map.of("wagon", wagon));
         if (info == null) {
             return null;
         }
         long type = UtCnv.toLong(info.get("location_type"));
         if (type == LocationType.STATION) {
-            return info.getLong("station");
+            return db.loadRec("station", info.getLong("station")).getLong("section");
         }
         if (type == LocationType.DEPOT) {
-            return db.loadRec("depot", info.getLong("depot")).getLong("station");
+            return db.loadRec("depot", info.getLong("depot")).getLong("section");
         }
         if (type == LocationType.YARD) {
-            return db.loadRec("yard", info.getLong("yard")).getLong("station");
+            return db.loadRec("yard", info.getLong("yard")).getLong("section");
         }
         return null;
     }

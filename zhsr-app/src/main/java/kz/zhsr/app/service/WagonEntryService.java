@@ -5,6 +5,7 @@ import kz.kis.kiscore.utils.UtCnv;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
+import kz.zhsr.app.constants.WagonClass;
 import kz.zhsr.app.dto.wagon.WagonRow;
 import kz.zhsr.core.constants.ActStatus;
 import kz.zhsr.core.constants.LocationType;
@@ -32,6 +33,7 @@ public class WagonEntryService {
      *
      * @param number          номер: 5-20 знаков - цифры и дробная черта, уникален
      * @param wagonType       тип вагона (wagon_type)
+     * @param wagonClass      класс вагона (константы WagonClass); null - обычный
      * @param modelType       модель (model_type)
      * @param buildYear       год постройки; null - не указан
      * @param maker           изготовитель; пусто - не указан
@@ -43,7 +45,7 @@ public class WagonEntryService {
      * @param place           место начального расположения: station, depot или yard - по locationType
      * @param wagonStatusType начальное состояние (wagon_status_type), кроме «в пути»
      */
-    public record WagonBody(String number, Long wagonType, Long modelType, Integer buildYear, String maker, Long depot,
+    public record WagonBody(String number, Long wagonType, Integer wagonClass, Long modelType, Integer buildYear, String maker, Long depot,
                             Long section, LocalDate dbeg, Integer initialRunKm, Long locationType, Long place,
                             Long wagonStatusType) {
     }
@@ -246,6 +248,14 @@ public class WagonEntryService {
         return number;
     }
 
+    private static int wagonClass(WagonBody body) {
+        int wagonClass = body.wagonClass() == null ? WagonClass.ORDINARY : body.wagonClass();
+        if (wagonClass != WagonClass.ORDINARY && wagonClass != WagonClass.PREMIUM) {
+            throw ApiException.badRequest("Класс вагона - обычный или фирменный");
+        }
+        return wagonClass;
+    }
+
     private static int initialRunKm(WagonBody body) {
         int initialRunKm = body.initialRunKm() == null ? 0 : body.initialRunKm();
         if (initialRunKm < 0) {
@@ -259,6 +269,7 @@ public class WagonEntryService {
         Map<String, Object> wagon = new HashMap<>();
         wagon.put("number", number);
         wagon.put("wagon_type", body.wagonType());
+        wagon.put("wagon_class", wagonClass(body));
         wagon.put("model_type", body.modelType());
         wagon.put("build_year", body.buildYear());
         wagon.put("maker", body.maker() == null || body.maker().isBlank() ? null : body.maker().trim());

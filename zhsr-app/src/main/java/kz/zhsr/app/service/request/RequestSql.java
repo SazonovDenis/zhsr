@@ -41,6 +41,7 @@ final class RequestSql {
             join repair_request_info on repair_request_info.repair_request = repair_request.id
             join wagon on wagon.id = repair_request.wagon
             left join wagon_info on wagon_info.wagon = wagon.id
+            left join station on station.id = wagon_info.station
             left join depot on depot.id = wagon_info.depot
             left join yard on yard.id = wagon_info.yard
             """;
@@ -49,10 +50,10 @@ final class RequestSql {
      * Заявка видна сотруднику для исполнения (Ф-ЗАЯ-06) - единственное место этого правила: им отбирается список
      * «на исполнение» и проверяются действия «взять в работу» и «отклонить» ({@link RequestRights}). Видна, если
      * сотрудник - администратор или у одной из его ролей служба заявки и: вагон в рейсе - это текущий рейс
-     * сотрудника; вагон не в рейсе - вагон на станции депо сотрудника (станция, депо или парк отстоя этой станции).
+     * сотрудника; вагон не в рейсе - вагон в участке депо сотрудника (станция, депо или парк отстоя участка).
      * <p>
      * Параметры: admin - сотрудник администратор; services - службы ролей сотрудника; myTrip - текущий рейс
-     * сотрудника (null - нет); myDepotStation - станция депо сотрудника (null - нет); tripLocation -
+     * сотрудника (null - нет); mySection - участок депо сотрудника (null - нет); tripLocation -
      * LocationType.TRIP.
      */
     private static final String VISIBLE = """
@@ -60,14 +61,14 @@ final class RequestSql {
              or (repair_request_info.service = any(:services)
                  and ((wagon_info.location_type = :tripLocation and wagon_info.trip = :myTrip)
                       or (wagon_info.location_type <> :tripLocation
-                          and coalesce(wagon_info.station, depot.station, yard.station) = :myDepotStation))))""";
+                          and coalesce(station.section, depot.section, yard.section) = :mySection))))""";
 
     /**
      * Сотрудник принимает работу по заявке (Ф-ЗАЯ-03) - то же правило, что {@link RequestRights} canAccept: вагон в
      * рейсе - текущий рейс сотрудника, а он ЛНП рейса или проводник этого вагона; вагон не в рейсе - сотрудник
-     * инструктор поездных бригад или эксплуатационщик, депо которого на станции вагона. Администратор - всегда.
+     * инструктор поездных бригад или эксплуатационщик, депо которого в участке вагона. Администратор - всегда.
      * <p>
-     * Параметры: admin, myTrip, myDepotStation, tripLocation - как у {@link #VISIBLE}; myLnp - сотрудник ЛНП своего
+     * Параметры: admin, myTrip, mySection, tripLocation - как у {@link #VISIBLE}; myLnp - сотрудник ЛНП своего
      * рейса; myWagons - вагоны, за которыми он закреплён проводником; acceptor - роль инструктора или
      * эксплуатационщика.
      */
@@ -76,7 +77,7 @@ final class RequestSql {
              or (wagon_info.location_type = :tripLocation and wagon_info.trip = :myTrip
                  and (:myLnp or wagon.id = any(:myWagons)))
              or (wagon_info.location_type <> :tripLocation and :acceptor
-                 and coalesce(wagon_info.station, depot.station, yard.station) = :myDepotStation))""";
+                 and coalesce(station.section, depot.section, yard.section) = :mySection))""";
 
     /**
      * Заявка ждёт действия лично сотрудника - список «мне на исполнение»: назначена ему или в работе у него; выполнена
@@ -131,7 +132,7 @@ final class RequestSql {
 
     /**
      * Строка заявки: поля заявки, текущие статус, служба и исполнитель (repair_request_info), где вагон сейчас и
-     * число фото. Где вагон: place - станция, депо или парк отстоя; wagon_station - станция места (станция,
+     * число фото. Где вагон: place - станция, депо или парк отстоя; wagon_section - участок места (станции,
      * станция депо или парка отстоя); wagon_trip - рейс, если вагон в рейсе. Параметр tripLocation -
      * LocationType.TRIP.
      */
@@ -144,7 +145,7 @@ final class RequestSql {
                    repair_request_info.executor_usr,
                    wagon_info.location_type,
                    coalesce(wagon_info.station, wagon_info.depot, wagon_info.yard) as place,
-                   coalesce(wagon_info.station, depot.station, yard.station) as wagon_station,
+                   coalesce(station.section, depot.section, yard.section) as wagon_section,
                    case when wagon_info.location_type = :tripLocation then wagon_info.trip end as wagon_trip,
                    (select count(*) from repair_request_photo
                     where repair_request_photo.repair_request = repair_request.id) as photo_count
@@ -299,13 +300,14 @@ final class RequestSql {
     }
 
     /**
-     * Сотрудники службы: не отключены, у одной из ролей - эта служба. Параметр: service.
+     * Сотрудники службы: не отключены, нашей организации, у одной из ролей - эта служба. Параметры: service,
+     * ourOrganization.
      */
     static String serviceStaff() {
         return """
                 select usr.id
                 from usr
-                where usr.disabled = false
+                where usr.disabled = false and usr.organization = :ourOrganization
                   and usr.id in (select usr_role.usr from usr_role
                                  join role_type on role_type.id = usr_role.role_type
                                  where role_type.service = :service)

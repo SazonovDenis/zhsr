@@ -25,7 +25,7 @@ public class RequestRow {
     /** рейс, в составе которого вагон едет сейчас; null - вагон не в рейсе */
     private TripRef wagonTrip;
     /** станция расположения вагона - станция, станция депо или парка отстоя; null - вагон в рейсе */
-    private Long wagonStation;
+    private Long wagonSection;
     /** рейс заявки; null - без рейса */
     private TripRef trip;
     /** служба-исполнитель, определена типом неисправности (repair_request_info.service) */

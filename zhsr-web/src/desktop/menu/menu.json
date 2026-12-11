@@ -60,10 +60,33 @@
     "icon": "settings",
     "items": [
       {
-        "id": "staff",
+        "id": "admin-organization",
+        "label": "Организации",
+        "route": "admin-organization"
+      },
+      {
+        "id": "admin-branch",
+        "label": "Филиалы",
+        "route": "admin-branch"
+      },
+      {
+        "id": "admin-group-staff",
         "label": "Сотрудники",
-        "route": "staff",
-        "roles": [1, 12, 14]
+        "roles": [1, 12, 14],
+        "items": [
+          {
+            "id": "staff",
+            "label": "Пользователи",
+            "route": "staff",
+            "roles": [1, 12, 14]
+          },
+          {
+            "id": "admin-category_type",
+            "label": "Категории",
+            "route": "admin-category_type",
+            "roles": [1]
+          }
+        ]
       },
       {
         "id": "admin-group-routes",

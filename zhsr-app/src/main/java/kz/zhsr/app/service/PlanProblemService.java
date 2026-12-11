@@ -63,7 +63,7 @@ public class PlanProblemService {
         List<PlanProblem> res = new ArrayList<>();
         res.addAll(trips(to));
         Visibility.Access access = visibility.access(me, null);
-        if (!access.byDepot() && access.trip() == null) {
+        if (!access.byPlace() && access.trip() == null) {
             res.addAll(attaches(to));
         }
         res.sort(Comparator.comparing(PlanProblem::getDt));

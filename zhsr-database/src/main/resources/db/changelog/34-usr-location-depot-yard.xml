@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- Расположение сотрудника, как у вагона (wagon_location): станция, депо, парк отстоя или рейс - ровно одно из
+         четырёх, то, что задано location_type (1 - станция, 2 - депо, 3 - рейс, 4 - парк отстоя) -->
+    <changeSet id="34-usr-location-depot-yard" author="zhsr">
+        <addColumn tableName="usr_location">
+            <column name="depot" type="bigint"/>
+            <column name="yard" type="bigint"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="34-usr-location-fk_usr_location_depot" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr_location" baseColumnNames="depot"
+                                 constraintName="fk_usr_location_depot"
+                                 referencedTableName="depot" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="34-usr-location-fk_usr_location_yard" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr_location" baseColumnNames="yard"
+                                 constraintName="fk_usr_location_yard"
+                                 referencedTableName="yard" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="34-usr-location-ck" author="zhsr">
+        <sql>
+            alter table usr_location drop constraint ck_usr_location_one;
+            alter table usr_location add constraint ck_usr_location_one
+                check (num_nonnulls(station, depot, yard, trip) = 1);
+            alter table usr_location drop constraint ck_usr_location_location_type;
+            alter table usr_location add constraint ck_usr_location_location_type
+                check ((location_type = 1 and station is not null) or (location_type = 2 and depot is not null)
+                       or (location_type = 3 and trip is not null) or (location_type = 4 and yard is not null))
+        </sql>
+    </changeSet>
+
+    <changeSet id="34-usr-location-ix_usr_location_depot_current" author="zhsr">
+        <sql>create index ix_usr_location_depot_current on usr_location (depot) where dend is null</sql>
+    </changeSet>
+
+    <changeSet id="34-usr-location-ix_usr_location_yard_current" author="zhsr">
+        <sql>create index ix_usr_location_yard_current on usr_location (yard) where dend is null</sql>
+    </changeSet>
+
+</databaseChangeLog>

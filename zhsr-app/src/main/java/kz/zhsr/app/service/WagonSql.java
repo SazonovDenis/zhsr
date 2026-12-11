@@ -44,14 +44,16 @@ final class WagonSql {
 
     /**
      * Бригады рейсов, включённые сотрудники: действующие строки бригады (незакрытые или закрытые прибытием рейса).
-     * Параметры trips, senior - категория «старший проводник» (senior - старший ли сотрудник сейчас).
+     * Параметры trips, senior - пометка «старший проводник» (CategoryCode.SENIOR) (senior - старший ли сотрудник сейчас).
      */
     static String crewCandidates() {
         return """
                 select trip_crew.usr, trip_crew.trip, trip_crew.crew_duty_type,
                        exists (select 1 from usr_category
+                               join category_type on category_type.id = usr_category.category_type
                                where usr_category.usr = usr.id and usr_category.dend is null
-                                 and usr_category.category_type = :senior) as senior
+                                 and""" + TagSql.has("category_type.code", "senior") + """
+                               ) as senior
                 from trip_crew
                 join trip on trip.id = trip_crew.trip
                 join usr on usr.id = trip_crew.usr
@@ -178,11 +180,13 @@ final class WagonSql {
                        transfer_act.act_status_type,
                        transfer_act.from_station, transfer_act.from_depot, transfer_act.from_yard,
                        transfer_act.to_station, transfer_act.to_depot, transfer_act.to_yard,
-                       coalesce(transfer_act.from_station, depot.station, yard.station) as station
+                       section.id as section
                 from transfer_act_wagon
                 join transfer_act on transfer_act.id = transfer_act_wagon.transfer_act
                 left join depot on depot.id = transfer_act.from_depot
                 left join yard on yard.id = transfer_act.from_yard
+                left join station on station.id = transfer_act.from_station
+                left join section on section.id = coalesce(depot.section, yard.section, station.section)
                 where transfer_act_wagon.wagon = :wagon
                 """;
     }

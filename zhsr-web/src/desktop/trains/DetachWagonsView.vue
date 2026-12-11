@@ -147,7 +147,7 @@ async function load() {
       const ids = props.card.trainWagons.map((w) => w.wagon)
       const list = ids.length
         ? await fetchWagons(
-            { number: '', ids, station: null, trip: null, locationKinds: [], states: [], at: moment.value },
+            { number: '', ids, station: null, trip: null, locationKinds: [], states: [], classes: [], at: moment.value },
             null,
           )
         : []

@@ -45,6 +45,8 @@ public class TripCrewDuties {
         private long crewDutyType;
         /** кто на должности сейчас; null - не назначен */
         private UserRef usr;
+        /** должность рейсу не требуется: строка бригады без сотрудника; usr при этом null */
+        private boolean notRequired;
         /** с какого времени на должности; null - не отправился или с отправления */
         private OffsetDateTime dbeg;
     }

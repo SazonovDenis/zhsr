@@ -22,8 +22,8 @@ public class TransferRow {
     private Long toStation;
     private Long toDepot;
     private Long toYard;
-    /** станция акта - станция расположения «откуда» (вычисляемое) */
-    private long station;
+    /** участок акта - участок расположения «откуда»; null - у расположения участка нет (вычисляемое) */
+    private Long section;
     private Long workType;
     private long actStatusType;
     private UserRef transferredByUsr;

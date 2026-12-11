@@ -41,7 +41,7 @@
             <div class="trip-panel__list trip-panel__list--crew">
               <template v-for="m in crewLines" :key="m.key">
                 <span :class="{ 'trip-panel__muted': !m.usr }">
-                  <UserName v-if="m.usr" :user="m.usr" /><template v-else>{{ t('не назначен') }}</template>
+                  <UserName v-if="m.usr" :user="m.usr" /><template v-else>{{ m.notRequired ? t('не требуется') : t('не назначен') }}</template>
                 </span>
                 <!-- должность и «Изменить» (ЛНП и ПЭМ) одним блоком, с переносом -->
                 <span>
@@ -66,6 +66,8 @@
           v-if="crew && trip"
           :trip-id="trip.id"
           :crew-not-checked="crew.crewNotChecked"
+          :crew-trip-checks="crew.crewTripChecks"
+          :trip-check-lists="crew.tripCheckLists"
           :crew="crew.crew"
           :trip-status-type="crew.trip.tripStatusType"
           class="trip-panel__section"
@@ -254,18 +256,19 @@ const dutyText = (m: CrewMember) => crewDutyText(m.crewDutyType, m.senior)
  * ссылки «Изменить» напротив ФИО.
  */
 const crewLines = computed(() => {
-  const res: { key: string; usr: UserRef | null; duty: string; crewDutyType: number | null }[] = []
+  const res: { key: string; usr: UserRef | null; notRequired: boolean; duty: string; crewDutyType: number | null }[] = []
   for (const duty of [CrewDuty.LNP, CrewDuty.PEM]) {
     const m = crewMembers.value.find((x) => x.crewDutyType === duty)
     res.push({
       key: `duty-${duty}`,
       usr: m?.usr ?? null,
+      notRequired: !m && (crew.value?.notRequired ?? []).includes(duty),
       duty: m ? dutyText(m) : dictManager.getValue('CrewDuty', duty),
       crewDutyType: duty,
     })
   }
   for (const m of crewMembers.value.filter((x) => x.crewDutyType === CrewDuty.CONDUCTOR))
-    res.push({ key: `usr-${m.usr.id}`, usr: m.usr, duty: dutyText(m), crewDutyType: null })
+    res.push({ key: `usr-${m.usr.id}`, usr: m.usr, notRequired: false, duty: dutyText(m), crewDutyType: null })
   return res
 })
 
@@ -300,19 +303,8 @@ const crewReason = computed(() => {
   return statusReason(TripStatus.PLANNED)
 })
 
-/**
- * Почему ЛНП или ПЭМ не сменить; пусто — можно. Меняют начальник поезда этого рейса, планировщик вагонов и
- * администратор — в любом статусе, кроме «отменён».
- */
-const dutyReason = computed(() => {
-  if (
-    !isChief.value &&
-    !crew.value?.wasChief &&
-    ![RoleType.ADMIN, RoleType.WAGON_PLANNER].some((r) => hasRole(currentUser.value, r))
-  )
-    return t('Начальника поезда и ПЭМ меняют начальник поезда рейса и планировщик вагонов')
-  return statusReason(TripStatus.PLANNED, TripStatus.IN_PROGRESS, TripStatus.DONE)
-})
+/** Почему ЛНП или ПЭМ не сменить: то же правило, что у пункта меню строки (tripActions); пусто — можно. */
+const dutyReason = computed(() => actions.value.find((a) => a.label === 'Сменить ЛНП')?.reason ?? '')
 
 /** Почему пользователь не отмечает готовность за роль: нет прав или рейс не в статусе «План»; пусто — отмечает. */
 const readyReason = (role: number) =>
@@ -349,6 +341,7 @@ async function editCrew() {
     tripName: tripRefDatedText(c.trip),
     station: c.trip.departureStation ? dictManager.getValue('Station', c.trip.departureStation) : '',
     crew: c.crew,
+    notRequired: c.notRequired,
   })
   // бригада меняет готовность (ПЭМ, ЛНП, проводники): список перечитывается, панель — вслед за строкой
   if (saved) emit('changed')

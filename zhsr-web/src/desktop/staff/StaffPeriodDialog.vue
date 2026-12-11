@@ -2,7 +2,7 @@
   <FormDialog
     v-model:show="show"
     min-height="min(clamp(14rem, 30vh, 19rem), calc(100vh - 3rem))"
-    :title="depot ? 'Перемещение сотрудника' : 'Смена категории'"
+    :title="depot ? 'Перемещение сотрудника' : lnp ? 'Смена категории ЛНП' : 'Смена категории'"
     :ok-text="depot ? 'Переместить' : 'Сменить'"
     width="40rem"
     :running="running"
@@ -25,7 +25,7 @@
           single
           :placeholder="depot ? 'Выберите депо' : 'Выберите категорию'"
           :values="choices"
-          :source="dictSource(depot ? 'Depot' : 'ConductorCategory')"
+          :source="dictSource(depot ? 'Depot' : 'Category')"
         />
       </FormField>
     </FormSection>
@@ -46,6 +46,8 @@ import FormDialog from '@/shared/components/dialog/FormDialog.vue'
 import FormField from '@/shared/components/form/FormField.vue'
 import FormSection from '@/shared/components/form/FormSection.vue'
 import DatePicker from '@/shared/components/period/DatePicker.vue'
+import { CategoryKind } from '@/shared/constants/CategoryKind'
+import { categoryChoices } from '@/shared/dict/categories'
 import { dictChoices, dictSource } from '@/shared/dict/dictChoices'
 import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
@@ -55,11 +57,11 @@ import SidePanelFields from '../frame/SidePanelFields.vue'
 import { placeLabel } from './staffText'
 
 /**
- * Перемещение сотрудника в другое депо (kind = 'depot') или смена категории проводника (kind = 'category'): подпись —
+ * Перемещение сотрудника в другое депо (kind = 'depot') или смена категории проводника (kind = 'category') или ЛНП (kind = 'lnpCategory'): подпись —
  * текущее расположение или категория, ниже дата изменения (по умолчанию — сейчас) и новое значение. Проверки — на
  * сервере. Открывается через openDialog, результат — сотрудник после изменения.
  */
-const props = defineProps<{ row: StaffRow; kind: 'depot' | 'category' }>()
+const props = defineProps<{ row: StaffRow; kind: 'depot' | 'category' | 'lnpCategory' }>()
 
 const show = defineModel<boolean>('show', { default: false })
 // ожидание диалога: спиннер в подвале (FormDialog)
@@ -67,14 +69,19 @@ provideBusy()
 const emit = defineEmits<{ done: [row: StaffRow] }>()
 
 const depot = computed(() => props.kind === 'depot')
+const lnp = computed(() => props.kind === 'lnpCategory')
+// текущая категория слоя: проводника или ЛНП
+const currentCategory = computed(() => (lnp.value ? props.row.lnpCategory : props.row.conductorCategory))
 const current = computed(() =>
   depot.value
     ? placeLabel(props.row)
-    : props.row.categoryType === null
+    : currentCategory.value === null
       ? t('нет')
-      : dictManager.getValue('ConductorCategory', props.row.categoryType),
+      : dictManager.getValue('Category', currentCategory.value),
 )
-const choices = computed(() => dictChoices(depot.value ? 'Depot' : 'ConductorCategory'))
+const choices = computed(() =>
+  depot.value ? dictChoices('Depot') : categoryChoices(lnp.value ? CategoryKind.LNP : CategoryKind.CONDUCTOR),
+)
 
 // значение DatePicker — время браузера без пояса, на сервер уходит с поясом
 const time = ref<string | null>(date.formatDate(new Date(), 'YYYY-MM-DDTHH:mm'))

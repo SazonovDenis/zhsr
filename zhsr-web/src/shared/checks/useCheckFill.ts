@@ -189,10 +189,10 @@ export function useCheckFill(busy: Busy, code: string | null = null) {
   watch([templateId, () => wagon.value?.id, trip, usr], loadForm)
 
   /**
-   * Новая проверка члена бригады из перехода: рейс и сотрудник заданы, единственный шаблон (по пометке) выбран сразу.
+   * Новая проверка из панели рейса: рейс и сотрудник (у проверки рейса целиком null) заданы, единственный шаблон (по пометке) выбран сразу.
    * Вызывать после loadTemplates.
    */
-  function startFor(tripId: number, usrId: number) {
+  function startFor(tripId: number, usrId: number | null) {
     if (templates.value.length === 1) templateId.value = templates.value[0]!.id
     presetUsr = usrId
     trip.value = tripId

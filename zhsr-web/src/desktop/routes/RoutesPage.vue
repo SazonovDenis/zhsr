@@ -38,7 +38,12 @@
     />
 
     <template #right>
-      <RoutePanel :route="selected" @close="panel.close" @edit="selected && edit(selected)" />
+      <RoutePanel
+        :route="selected"
+        @close="panel.close"
+        @edit="selected && edit(selected)"
+        @wagons="selected && editWagons(selected)"
+      />
     </template>
   </DesktopFrame>
 </template>
@@ -121,12 +126,21 @@ function edit(route: RouteRow) {
   void router.push({ name: 'route-edit', params: { id: route.id } })
 }
 
+function editWagons(route: RouteRow) {
+  void router.push({ name: 'route-wagons', params: { id: route.id } })
+}
+
 // меню строки: то же, что кнопка панели маршрута, затем действие со списком «Новый маршрут»
 const rowMenu: RowMenuItem<RouteRow>[] = [
   {
     label: 'Редактировать',
     disabled: () => roleReason([RoleType.WAGON_PLANNER], 'Правит планировщик вагонов'),
     run: edit,
+  },
+  {
+    label: 'Вагоны для маршрута',
+    disabled: () => roleReason([RoleType.WAGON_PLANNER], 'Правит планировщик вагонов'),
+    run: editWagons,
   },
   // удалить можно маршрут без рейсов: иначе причина от сервера в окне
   {
@@ -154,7 +168,7 @@ async function init() {
 
 async function loadDicts() {
   try {
-    await busy.run(dictManager.prepareDict('Station'))
+    await busy.run(dictManager.prepareDicts('Station', 'WagonType'))
   } catch (e) {
     loadError.value = shownError(e)
   }

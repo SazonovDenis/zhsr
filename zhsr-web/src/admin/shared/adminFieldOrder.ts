@@ -6,7 +6,7 @@
  */
 export const ADMIN_FIELD_ORDER: Record<string, string[]> = {
   // сотрудники: свои поля, правило их не знает
-  usr: ['fullName', 'login', 'phone', 'roles', 'depot', 'section', 'categoryType', 'disabled', 'password'],
+  usr: ['login', 'password', 'disabled', 'organization', 'gap', 'fullName', 'phone', 'roles', 'relation', 'conductorCategory', 'lnpCategory'],
 }
 
 const NAME_FIELDS = ['name', 'text', 'text_ru']

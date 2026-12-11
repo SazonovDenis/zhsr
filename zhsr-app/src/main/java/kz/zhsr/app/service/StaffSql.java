@@ -4,6 +4,7 @@ import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.dto.staff.StaffFilter;
 import kz.zhsr.core.constants.TripStatus;
 
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 
@@ -20,22 +21,23 @@ final class StaffSql {
                       and trip.trip_status_type = :inProgress)""";
 
     /**
-     * Поле сортировки списка -> выражение SQL: ФИО, логин, статус («в рейсе» - после свободных), станция текущего депо.
+     * Поле сортировки списка -> выражение SQL: ФИО, логин, статус («в рейсе» - после свободных), участок.
      */
     private static final Map<String, String> SORT = Map.of(
             "fullName", "usr.full_name",
             "login", "usr.login",
             "factTrip", IN_TRIP,
-            "station", "station.name"
+            "section", "section.name"
     );
 
     private StaffSql() {
     }
 
     /**
-     * Сотрудники по фильтру. Поля: id, full_name, login, disabled, depot, station, section, category_type -
-     * текущие (незакрытые) записи usr_relation и usr_category; section - участок принадлежности: явный или участок
-     * станции депо.
+     * Сотрудники по фильтру. Поля: id, full_name, login, disabled, created_dt, organization, branch, depot, station, section,
+     * текущие (незакрытые) записи usr_relation; section - участок принадлежности: явный
+     * или участок станции, депо, парка отстоя; branch - явный филиал или филиал участка; organization - организация
+     * сотрудника (usr.organization).
      *
      * @param withDisabled показывать ли отключённых сотрудников
      * @param id           только этот сотрудник; null - все по фильтру
@@ -56,8 +58,23 @@ final class StaffSql {
                      or strpos(lower(usr.phone), lower(:search)) > 0)""",
                     "search", filter.search().trim());
         }
-        if (filter.station() != null) {
-            where.add("depot.station = :station", "station", filter.station());
+        if (filter.organization() != null) {
+            where.add("usr.organization = :organization", "organization",
+                    filter.organization());
+        }
+        if (filter.branch() != null) {
+            where.add("branch.id = :branch", "branch", filter.branch());
+        }
+        if (filter.section() != null) {
+            where.add("section.id = :section", "section", filter.section());
+        }
+        if (filter.createdFrom() != null) {
+            where.add("usr.created_dt >= :createdFrom", "createdFrom",
+                    filter.createdFrom().atStartOfDay(ZoneId.systemDefault()).toOffsetDateTime());
+        }
+        if (filter.createdTo() != null) {
+            where.add("usr.created_dt < :createdTo", "createdTo",
+                    filter.createdTo().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toOffsetDateTime());
         }
         if (filter.trip() != null) {
             where.add("exists (select 1 from trip_crew where trip_crew.usr = usr.id and trip_crew.trip = :trip)",
@@ -71,14 +88,17 @@ final class StaffSql {
             where.param("active", List.of(TripStatus.PLANNED, TripStatus.IN_PROGRESS));
         }
         return where.query("""
-                select usr.id, usr.full_name, usr.login, usr.disabled, usr_relation.depot, depot.station,
-                       coalesce(usr_relation.section, station.section) as section,
-                       usr_category.category_type
+                select usr.id, usr.full_name, usr.login, usr.disabled, usr.created_dt,
+                       usr.organization, branch.id as branch,
+                       usr_relation.depot, usr_relation.yard, usr_relation.station, section.id as section
                 from usr
                 left join usr_relation on usr_relation.usr = usr.id and usr_relation.dend is null
                 left join depot on depot.id = usr_relation.depot
-                left join station on station.id = depot.station
-                left join usr_category on usr_category.usr = usr.id and usr_category.dend is null
+                left join yard on yard.id = usr_relation.yard
+                left join station on station.id = usr_relation.station
+                left join section on section.id = coalesce(usr_relation.section, depot.section, yard.section,
+                                                           station.section)
+                left join branch on branch.id = coalesce(usr_relation.branch, section.branch)
                 """, sort.orderBy(SORT, "usr.full_name, usr.login"));
     }
 

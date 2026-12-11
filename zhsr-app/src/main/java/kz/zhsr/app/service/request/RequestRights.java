@@ -191,10 +191,10 @@ public class RequestRights {
     }
 
     /**
-     * Вагон заявки не в рейсе и стоит на станции депо сотрудника.
+     * Вагон заявки не в рейсе и стоит в участке депо сотрудника.
      */
     private static boolean atMyDepot(CurrentUser user, RequestRow r) {
-        return r.getWagonTrip() == null && r.getWagonStation() != null && r.getWagonStation().equals(user.depotStation());
+        return r.getWagonTrip() == null && r.getWagonSection() != null && r.getWagonSection().equals(user.section());
     }
 
     /**

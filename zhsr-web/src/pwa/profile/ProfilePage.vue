@@ -13,8 +13,8 @@
           <span>{{ services || '—' }}</span>
           <span>{{ t('Депо') }}</span>
           <span>{{ user.depot ? dictManager.getValue('Depot', user.depot) : '—' }}</span>
-          <span>{{ t('Станция депо') }}</span>
-          <span>{{ user.depotStation ? dictManager.getValue('Station', user.depotStation) : '—' }}</span>
+          <span>{{ t('Участок') }}</span>
+          <span>{{ user.section ? dictManager.getValue('Section', user.section) : '—' }}</span>
           <template v-if="user.trip">
             <span>{{ t('Текущий рейс') }}</span>
             <span>{{ tripText(user.trip) }}</span>

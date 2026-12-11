@@ -21,11 +21,18 @@
     <!-- начальник поезда и ПЭМ: «Список ФИО»; занятый в пересекающемся рейсе виден с пометкой, назначить его не даст сервер -->
     <FormSection columns="repeat(2, minmax(0, 1fr))">
       <FormField v-for="d in duties" :key="d.duty" :label="d.title" :title="dutyReason || undefined">
+        <q-checkbox
+          v-model="d.notRequired.value"
+          dense
+          :label="t(d.notRequiredText)"
+          :disable="!!dutyReason"
+          @update:model-value="d.notRequired.value && (d.model.value = null)"
+        />
         <CbList
           v-model="d.model.value"
           single
           placeholder="Не назначен"
-          :disabled="!!dutyReason"
+          :disabled="!!dutyReason || d.notRequired.value"
           :values="d.choices"
           :source="staffLoad"
         >
@@ -107,7 +114,14 @@ import { CREW_PICK } from './crewPick'
  * нераспределённые, снятые — уходят из бригады и с вагона. «Сохранить» записывает бригаду одной операцией.
  * Открывается через openDialog, результат — true.
  */
-const props = defineProps<{ tripId: number; tripName: string; station: string; crew: CrewMember[] }>()
+const props = defineProps<{
+  tripId: number
+  tripName: string
+  station: string
+  crew: CrewMember[]
+  /** должности с отметкой «не требуется» (TripCrew.notRequired) */
+  notRequired: number[]
+}>()
 
 const show = defineModel<boolean>('show', { default: false })
 // ожидание диалога: спиннер в подвале (FormDialog) — на всю цепочку загрузок формы
@@ -125,6 +139,9 @@ const conductorReason = computed(() =>
 
 const lnp = ref<number | null>(memberOf(CrewDuty.LNP)?.id ?? null)
 const pem = ref<number | null>(memberOf(CrewDuty.PEM)?.id ?? null)
+// отметка «не требуется»: у должности есть строка бригады без сотрудника
+const lnpNotRequired = ref(props.notRequired.includes(CrewDuty.LNP))
+const pemNotRequired = ref(props.notRequired.includes(CrewDuty.PEM))
 
 // варианты начальника поезда и ПЭМ — свои выпадающие списки, форма их не ждёт; ошибка — в самом списке
 const chiefs = shallowRef<StaffCandidate[]>([])
@@ -149,7 +166,14 @@ function staffBusy(c: StaffCandidate): string {
 }
 
 const duties = computed(() => {
-  const line = (duty: number, title: string, list: StaffCandidate[], model: typeof lnp) => {
+  const line = (
+    duty: number,
+    title: string,
+    notRequiredText: string,
+    list: StaffCandidate[],
+    model: typeof lnp,
+    notRequired: typeof lnpNotRequired,
+  ) => {
     const member = memberOf(duty)
     const choices: { id: number; text: string; data?: Record<string, unknown> }[] = list.map((c) => ({
       id: c.id,
@@ -158,9 +182,12 @@ const duties = computed(() => {
     }))
     // назначенный виден и если сейчас недоступен для выбора
     if (member && !choices.some((c) => c.id === member.id)) choices.unshift({ id: member.id, text: userName(member) })
-    return { duty, title, choices, model }
+    return { duty, title, notRequiredText, choices, model, notRequired }
   }
-  return [line(CrewDuty.LNP, 'Начальник поезда', chiefs.value, lnp), line(CrewDuty.PEM, 'ПЭМ', pems.value, pem)]
+  return [
+    line(CrewDuty.LNP, 'Начальник поезда', 'ЛНП не требуется', chiefs.value, lnp, lnpNotRequired),
+    line(CrewDuty.PEM, 'ПЭМ', 'ПЭМ не требуется', pems.value, pem, pemNotRequired),
+  ]
 })
 
 const candidates = shallowRef<ConductorCandidate[]>([])
@@ -175,9 +202,22 @@ void busy.run(async () => {
   try {
     const [list, staff] = await Promise.all([
       fetchConductorCandidates(props.tripId),
-      fetchStaff({ search: '', station: null, trip: null, train: null }, null),
+      fetchStaff(
+        {
+          search: '',
+          organization: null,
+          branch: null,
+          section: null,
+          trip: null,
+          train: null,
+          recent: false,
+          createdFrom: null,
+          createdTo: null,
+        },
+        null,
+      ),
       // справочники для колонки «Местонахождение» списка сотрудников
-      dictManager.prepareDicts('Station', 'Section', 'Depot'),
+      dictManager.prepareDicts('Station', 'Section', 'Depot', 'Organization', 'Branch', 'Category'),
     ])
     candidates.value = list
     staffRows.value = staff
@@ -209,7 +249,8 @@ const personFilter = ref(emptyPersonFilter())
 /** Роли и категория проводника строкой — по ним ищет фильтр. */
 function rolesText(row: StaffRow): string {
   const roles = row.roles.map((id) => dictManager.getValue('Role', id))
-  if (row.categoryType !== null) roles.push(dictManager.getValue('ConductorCategory', row.categoryType))
+  if (row.conductorCategory !== null) roles.push(dictManager.getValue('Category', row.conductorCategory))
+  if (row.lnpCategory !== null) roles.push(dictManager.getValue('Category', row.lnpCategory))
   return roles.join(' ')
 }
 
@@ -265,7 +306,13 @@ async function save() {
   error.value = null
   running.value = true
   try {
-    await setTripCrew(props.tripId, { lnp: lnp.value, pem: pem.value, conductors: selected.value })
+    await setTripCrew(props.tripId, {
+      lnp: lnpNotRequired.value ? null : lnp.value,
+      pem: pemNotRequired.value ? null : pem.value,
+      lnpNotRequired: lnpNotRequired.value,
+      pemNotRequired: pemNotRequired.value,
+      conductors: selected.value,
+    })
     emit('done', true)
   } catch (e) {
     error.value = shownError(e)

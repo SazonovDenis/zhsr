@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- Наша организация - организация сотрудников, которые работают в рейсах (db_info.organization); задаёт администратор -->
+    <changeSet id="34-our-organization-db_info" author="zhsr">
+        <addColumn tableName="db_info">
+            <column name="organization" type="bigint"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="34-our-organization-fk_db_info_organization" author="zhsr">
+        <addForeignKeyConstraint baseTableName="db_info" baseColumnNames="organization"
+                                 constraintName="fk_db_info_organization"
+                                 referencedTableName="organization" referencedColumnNames="id"/>
+    </changeSet>
+
+    <!-- Организация у сотрудника обязательна. Вход определяют логин с паролем (вместе или оба пусты) и disabled. -->
+    <changeSet id="34-our-organization-usr" author="zhsr">
+        <sql>
+            alter table usr drop constraint ck_usr_outsider;
+            alter table usr add constraint ck_usr_login_password check ((login is null) = (password_hash is null));
+            alter table usr alter column organization set not null
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

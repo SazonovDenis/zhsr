@@ -1,4 +1,4 @@
--- Участки (00-section.tsv): станции по крупным городам входят в участок; станция без участка - сама по себе.
+-- Участки (02-section.tsv): станции по крупным городам входят в участок; станция без участка - сама по себе.
 update station set section = 1 where id in (129, 561); -- Акмолинский
 update station set section = 2 where id in (102, 103); -- Алматинский
 update station set section = 3 where id in (382, 383); -- Карагандинский

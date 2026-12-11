@@ -14,10 +14,8 @@ final class TrainMomentSql {
                 select wagon_location.wagon, wagon_location.location_type, wagon_location.trip,
                        coalesce(wagon_location.station, wagon_location.depot, wagon_location.yard,
                                 wagon_location.trip) as place,
-                       coalesce(wagon_location.station, depot.station, yard.station) as station
+                       wagon_location.station as station
                 from wagon_location
-                left join depot on depot.id = wagon_location.depot
-                left join yard on yard.id = wagon_location.yard
                 where wagon_location.wagon = any(:wagons) and tstzrange(wagon_location.dbeg, wagon_location.dend) @> :at
                 """;
     }
@@ -73,13 +71,14 @@ final class TrainMomentSql {
                 """;
     }
 
-    /** Проводники бригады рейса trip с категорией category на момент at. Параметры trip, category, at. */
+    /** Проводники бригады рейса trip, у которых на момент at категория с пометкой senior. Параметры trip, senior, at. */
     static String crewWithCategory() {
         return """
                 select distinct trip_crew.usr
                 from trip_crew
                 join usr_category on usr_category.usr = trip_crew.usr
-                where trip_crew.trip = :trip and usr_category.category_type = :category
+                join category_type on category_type.id = usr_category.category_type
+                where trip_crew.trip = :trip and""" + TagSql.has("category_type.code", "senior") + """
                   and tstzrange(usr_category.dbeg, usr_category.dend) @> :at
                 """;
     }

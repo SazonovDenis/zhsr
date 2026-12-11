@@ -23,7 +23,7 @@
               :disabled="!!act || fixedPlaces"
               :model-value="node"
               :values="nodes"
-              @update:model-value="setNode($event as string | null)"
+              @update:model-value="setNode($event as number | null)"
             />
             <InfoBox v-if="foreignNode && !act" kind="warning" class="q-mt-xs">
               <span>{{ t('Это не ваш участок') }}</span
@@ -71,19 +71,17 @@
           <FormField label="Время акта">
             <DatePicker v-model="time" with-time date-text="Время акта" :disabled="!node || !!act" />
           </FormField>
-          <!-- сдаёт по умолчанию тот, кто сдаёт; принявший — тот, кто принимает; другого указывает любой -->
+          <!-- сдаёт по умолчанию тот, кто сдаёт; принявший — тот, кто принимает; другого выбирают из списка -->
           <FormField label="Кто сдал вагоны">
             <TransferPerson
               v-model="giver"
-              v-model:name="giverName"
-              :load="() => fetchTransferUsers(station!, fromRole)"
+              :load="() => fetchTransferUsers(node!, fromRole)"
               :load-key="fromCode ?? ''"
               :disabled="!fromCode"
               :locked="!!act"
               :node="actNode"
               :place="fromInfo"
               :role="fromRole"
-              :fallback="giverDefault"
             />
           </FormField>
           <FormField label="Кто принял вагоны">
@@ -91,15 +89,13 @@
             <TransferPerson
               v-if="receiverShown"
               v-model="receiver"
-              v-model:name="receiverName"
-              :load="() => fetchTransferUsers(station!, toRole)"
+              :load="() => fetchTransferUsers(node!, toRole)"
               :load-key="toCode ?? ''"
               :disabled="!toCode"
               :locked="kind === 'view'"
               :node="actNode"
               :place="toInfo"
               :role="toRole"
-              :fallback="receiverDefault"
             />
             <!-- кто кому сдаёт и в один или два шага -->
             <InfoBox
@@ -123,7 +119,7 @@
         </div>
 
         <!-- ответственные за вагоны акта («кому») назначаются сразу, при оформлении или приёме -->
-        <TransferResponsibles v-model="responsible" :station="station" :disabled="kind === 'view'" />
+        <TransferResponsibles v-model="responsible" :section="node" :disabled="kind === 'view'" />
       </div>
 
       <ErrorBox v-if="error" :error="error" class="q-mt-sm" />
@@ -190,17 +186,15 @@ import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
 import { useLoad } from '@/shared/loadable'
-import { sameNode, stationSection } from '@/shared/section'
 import {
   placeCode,
   placeKind,
   placeName,
   placeOfCode,
-  placeStation,
-  stationPlaceList,
+  placeSection,
+  sectionPlaceList,
   transferPlaceText,
 } from '@/shared/transferPlace'
-import { nodeCode } from '@/shared/transferUser'
 import { currentUser, hasRole, loadCurrentUser } from '@/shared/user'
 import DesktopFrame from '../frame/DesktopFrame.vue'
 import { locationColumn, stateColumn, wagonColumn } from '../wagons/compositionColumns'
@@ -247,8 +241,8 @@ const kind = computed<'new' | 'accept' | 'view'>(() => {
   return act.value.canReceive ? 'accept' : 'view'
 })
 
-// выбранный участок (узел): код nodeCode; пока не выбран, остальные поля акта недоступны
-const node = ref<string | null>(null)
+// выбранный участок — id справочника Section; пока не выбран, остальные поля акта недоступны
+const node = ref<number | null>(null)
 const fromCode = ref<string | null>(str(query.from))
 const toCode = ref<string | null>(str(query.to))
 const time = ref<string | null>(date.formatDate(new Date(), 'YYYY-MM-DDTHH:mm'))
@@ -288,68 +282,50 @@ const to = computed(() => placeOfCode(toCode.value))
 const fromRole = computed(() => (from.value.station !== null ? RoleType.RECEIVER : RoleType.MASTER))
 const toRole = computed(() => (to.value.station !== null ? RoleType.RECEIVER : RoleType.MASTER))
 
-// участки, в которых есть депо или парк отстоя, и станции без участка с ними; у каждого — станция-представитель, по
-// которой сервер находит узел
+// участки, в которых есть депо или парк отстоя: акт передаёт вагоны между расположениями одного участка
 const nodeList = computed(() => {
-  const res = new Map<string, { station: number; text: string }>()
+  const res = new Map<number, string>()
   if (!ready.value) return res
-  const withPlaces = new Set(
-    [...dictManager.getList('Depot'), ...dictManager.getList('Yard')]
-      .map((r) => (r as { station?: number }).station)
-      .filter((id): id is number => !!id),
-  )
-  for (const id of withPlaces) {
-    const code = nodeCode(id)
-    if (res.has(code)) continue
-    const section = stationSection(id)
-    res.set(code, {
-      station: id,
-      text: section !== null ? dictManager.getValue('Section', section) : dictManager.getValue('Station', id),
-    })
+  for (const r of [...dictManager.getList('Depot'), ...dictManager.getList('Yard')]) {
+    const section = (r as { section?: number | null }).section
+    if (section && !res.has(section)) res.set(section, dictManager.getValue('Section', section))
   }
   return res
 })
 // участок акта для предупреждения «сотрудник должен находиться в …»
 const actNode = computed(() => {
-  const n = node.value ? nodeList.value.get(node.value) : null
-  return n && node.value ? { section: node.value.startsWith('u'), name: n.text } : null
+  const name = node.value ? nodeList.value.get(node.value) : null
+  return name ? { section: true, name } : null
 })
-// выбран участок, не совпадающий с участком депо текущего пользователя (у кого депо нет, например у администратора, —
-// не с чем сравнивать)
-const ownNode = computed(() => {
-  const s = currentUser.value?.depotStation
-  return s !== null && s !== undefined ? nodeCode(s) : null
-})
+// выбран участок, не совпадающий с участком принадлежности текущего пользователя (у кого принадлежности нет, например
+// у администратора, — не с чем сравнивать)
+const ownNode = computed(() => currentUser.value?.section ?? null)
 const foreignNode = computed(() => !!node.value && ownNode.value !== null && node.value !== ownNode.value)
-const ownNodeName = computed(() => (ownNode.value ? (nodeList.value.get(ownNode.value)?.text ?? '') : ''))
-// локация «откуда» и «куда» для списков сотрудников: название («депо Астана») и станция
+const ownNodeName = computed(() => (ownNode.value ? dictManager.getValue('Section', ownNode.value) : ''))
+// локация «откуда» и «куда» для списков сотрудников: название («депо Астана») и станция, если это станция
 function placeInfo(p: TransferPlace) {
   const kind = placeKind(p)
   if (kind === null) return null
   const label = `${dictManager.getValue('LocationKind', kind).toLowerCase()} ${placeName(p)}`
-  return { label, station: placeStation(p) }
+  return { label, station: p.station }
 }
 const fromInfo = computed(() => placeInfo(from.value))
 const toInfo = computed(() => placeInfo(to.value))
 const nodes = computed(() =>
-  [...nodeList.value]
-    .map(([id, n]) => ({ id, text: n.text }))
-    .sort((a, b) => compareText(a.text, b.text)),
+  [...nodeList.value].map(([id, text]) => ({ id, text })).sort((a, b) => compareText(a.text, b.text)),
 )
-// станция выбранного участка: по ней сервер находит узел
-const station = computed(() => (node.value ? (nodeList.value.get(node.value)?.station ?? null) : null))
 
-// сколько вагонов стоит в каждом расположении узла станции: код расположения → число; загрузка — выпадающего списка
+// сколько вагонов стоит в каждом расположении участка: код расположения → число; загрузка — выпадающего списка
 // «Откуда»
 const placeCounts = shallowRef<Record<string, number>>({})
 const placesLoad = useLoad(async () => {
-  const list = station.value ? await fetchTransferPlaces(station.value) : []
+  const list = node.value ? await fetchTransferPlaces(node.value) : []
   placeCounts.value = Object.fromEntries(list.map((p) => [placeCode(p)!, p.wagonCount]))
 })
 
-// откуда — любое расположение узла станции (станции участка, их депо и парки отстоя), с числом вагонов в нём; куда —
-// другое расположение узла
-const places = computed(() => (ready.value && station.value ? stationPlaceList(station.value) : []))
+// откуда — любое расположение участка (его станции, депо и парки отстоя), с числом вагонов в нём; куда — другое
+// расположение участка
+const places = computed(() => (ready.value && node.value ? sectionPlaceList(node.value) : []))
 // вариант списка: в строке — название, вид расположения и сколько вагонов там стоит
 function placeChoice(p: TransferPlace) {
   const id = placeCode(p)!
@@ -372,7 +348,7 @@ const toChoices = computed(() =>
 const mode = computed<'immediate' | 'pending' | null>(() => {
   const u = currentUser.value
   if (hasRole(u, RoleType.ADMIN)) return 'immediate'
-  if (!fromCode.value || !toCode.value || !sameNode(u?.depotStation ?? null, station.value)) return null
+  if (!fromCode.value || !toCode.value || u?.section == null || u.section !== node.value) return null
   if (hasRole(u, toRole.value)) return 'immediate'
   return hasRole(u, fromRole.value) ? 'pending' : null
 })
@@ -464,7 +440,7 @@ const selText = computed(() =>
 )
 
 const emptyText = computed(() => {
-  if (!station.value) return t('Выберите участок')
+  if (!node.value) return t('Выберите участок')
   if (!fromCode.value) return t('Выберите, откуда передаются вагоны')
   return t('Вагонов нет')
 })
@@ -472,7 +448,7 @@ const emptyText = computed(() => {
 // почему оформить нельзя — подсказка на кнопке; пусто — можно
 const okHint = computed(() => {
   if (act.value) {
-    return kind.value === 'accept' && receiver.value === null && !receiverName.value.trim()
+    return kind.value === 'accept' && receiver.value === null
       ? t('Укажите, кто принял вагоны')
       : ''
   }
@@ -480,8 +456,8 @@ const okHint = computed(() => {
   if (!mode.value) return t('Ваша роль не участвует в такой передаче')
   if (!time.value) return t('Укажите время акта')
   if (selected.value.length === 0) return t('Отметьте вагоны')
-  if (immediate.value && giver.value === null && !giverName.value.trim()) return t('Укажите, кто сдал вагоны')
-  if (immediate.value && receiver.value === null && !receiverName.value.trim()) return t('Укажите, кто принял вагоны')
+  if (immediate.value && giver.value === null) return t('Укажите, кто сдал вагоны')
+  if (immediate.value && receiver.value === null) return t('Укажите, кто принял вагоны')
   return ''
 })
 const canSave = computed(() => !running.value && !okHint.value)
@@ -498,10 +474,8 @@ const back = () => void router.push({ name: 'acts' })
 // ответственные за вагоны акта; никого — не назначены
 const responsible = ref<number[]>([])
 
-// сдаёт и принимает: сотрудником из списка или ФИО строкой (одно из двух)
+// сдаёт и принимает: сотрудники из списка
 const receiver = ref<number | null>(null)
-const giverName = ref('')
-const receiverName = ref('')
 // кто по умолчанию: сдающий — вы, если вы сдаёте (двухшаговый акт); принявший — вы, если вы принимаете (одношаговый
 // акт или приём), кроме администратора: у него оба поля пустые и обязательны
 const isAdmin = computed(() => hasRole(currentUser.value, RoleType.ADMIN))
@@ -513,9 +487,7 @@ function applyDefaults() {
   // акт из списка: стороны заданы им самим
   if (act.value) return
   giver.value = giverDefault.value
-  giverName.value = ''
   receiver.value = receiverDefault.value
-  receiverName.value = ''
 }
 // другое «куда» или другая роль — другие стороны: выбор сбрасывается к значениям по умолчанию
 watch([toCode, mode], applyDefaults)
@@ -546,7 +518,7 @@ async function loadWagons() {
   }
 }
 
-function setNode(value: string | null) {
+function setNode(value: number | null) {
   node.value = value
   placeCounts.value = {}
   void placesLoad.run()
@@ -566,18 +538,15 @@ function setFrom(value: string | null) {
 /** Показать акт из списка: поля, вагоны с отметками, ответственные; принимающему — он сам принявший по умолчанию. */
 async function openAct(a: Transfer) {
   act.value = a
-  node.value = nodeCode(a.station)
+  node.value = a.section
   fromCode.value = placeCode(transferFrom(a))
   toCode.value = placeCode(transferTo(a))
   time.value = date.formatDate(new Date(a.transferredDt), 'YYYY-MM-DDTHH:mm')
-  giver.value = a.transferredByName ? null : a.transferredByUsr.id
-  giverName.value = a.transferredByName ?? ''
+  giver.value = a.transferredByUsr.id
   if (a.canReceive) {
     receiver.value = receiverDefault.value
-    receiverName.value = ''
   } else {
-    receiver.value = a.receivedByName ? null : (a.receivedByUsr?.id ?? null)
-    receiverName.value = a.receivedByName ?? ''
+    receiver.value = a.receivedByUsr?.id ?? null
   }
   chosen.value = Object.fromEntries(a.wagons.map((w) => [w.number, w.withProperty]))
   responsible.value = (a.wagons[0]?.usrs ?? []).map((u) => u.id)
@@ -592,6 +561,8 @@ void busy
       dictManager.prepareDicts(
         'Station',
         'Section',
+        'Branch',
+        'Organization',
         'Depot',
         'Yard',
         'LocationKind',
@@ -607,9 +578,8 @@ void busy
       void placesLoad.run()
       return
     }
-    // участок — по заданному «откуда», иначе участок депо сотрудника
-    const start = (fromCode.value ? placeStation(from.value) : null) ?? user.depotStation
-    node.value = start !== null && start !== undefined ? nodeCode(start) : null
+    // участок — по заданному «откуда», иначе участок принадлежности сотрудника
+    node.value = (fromCode.value ? placeSection(from.value) : null) ?? user.section ?? null
     applyDefaults()
     ready.value = true
     void placesLoad.run()
@@ -623,7 +593,6 @@ async function accept() {
   await acceptTransfer(a.id, {
     responsibleUsrs: responsible.value,
     receivedByUsr: receiver.value,
-    receivedByName: receiverName.value.trim() || null,
   })
   Notify.create({ message: t('Вагоны приняты'), type: 'positive', position: 'bottom' })
 }
@@ -655,9 +624,7 @@ async function save() {
       toDepot: to.value.depot,
       toYard: to.value.yard,
       transferredByUsr: giver.value,
-      transferredByName: giverName.value.trim() || null,
       receivedByUsr: receiver.value,
-      receivedByName: receiverName.value.trim() || null,
       transferredDt: time.value!,
       wagons: selected.value.map((number) => ({
         wagon: wagons.value.find((w) => w.number === number)!.id,

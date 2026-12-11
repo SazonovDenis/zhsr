@@ -138,7 +138,7 @@ public class SessionService {
                 user.roles().stream().map(CurrentUser.Role::id).toList(),
                 user.roles().stream().map(CurrentUser.Role::service).filter(s -> s != null).distinct().toList(),
                 user.depot(),
-                user.depotStation(),
+                user.section(),
                 userTrip(t),
                 userTrip(user.otherTrip()),
                 dbGuid(),

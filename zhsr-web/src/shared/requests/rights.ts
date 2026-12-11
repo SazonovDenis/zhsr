@@ -95,9 +95,9 @@ function inMyTrip(user: CurrentUser, r: RepairRequest): boolean {
   return !!user.trip && r.wagonTrip?.id === user.trip.id
 }
 
-/** Вагон заявки не в рейсе и стоит на станции депо пользователя. */
+/** Вагон заявки не в рейсе и стоит в участке депо пользователя. */
 function atMyDepot(user: CurrentUser, r: RepairRequest): boolean {
-  return !r.wagonTrip && !!r.wagonStation && r.wagonStation === user.depotStation
+  return !r.wagonTrip && !!r.wagonSection && r.wagonSection === user.section
 }
 
 /** ЛНП рейса, в составе которого вагон заявки сейчас. */

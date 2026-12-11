@@ -14,6 +14,7 @@ import kz.zhsr.app.dto.route.MapPoint;
 import kz.zhsr.app.service.ApiException;
 import kz.zhsr.app.service.DbErrors;
 import kz.zhsr.app.service.SqlQuery;
+import kz.zhsr.app.service.OurOrganization;
 import kz.zhsr.app.service.dict.DictService;
 import kz.zhsr.core.constants.RoleType;
 import org.springframework.stereotype.Service;
@@ -45,11 +46,14 @@ public class AdminService {
     private final Db db;
     private final CurrentUserService currentUserService;
     private final DictService dictService;
+    private final OurOrganization ourOrganization;
 
-    public AdminService(Db db, CurrentUserService currentUserService, DictService dictService) {
+    public AdminService(Db db, CurrentUserService currentUserService, DictService dictService,
+                        OurOrganization ourOrganization) {
         this.db = db;
         this.currentUserService = currentUserService;
         this.dictService = dictService;
+        this.ourOrganization = ourOrganization;
     }
 
     /**
@@ -94,6 +98,7 @@ public class AdminService {
     public Map<String, Object> create(String tableName, Map<String, Object> body) throws Exception {
         requireAdmin();
         AdminTable table = table(tableName);
+        requireNotDbInfo(table);
         Map<String, Object> values = values(table, body);
         normalize(table, values);
         // порядок показа в форме не вводится: новая запись - последней
@@ -135,6 +140,9 @@ public class AdminService {
         }
         setFavorite(id, favorite);
         setStationPoint(table, id, point.orElse(null));
+        if (table.name().equals("db_info")) {
+            ourOrganization.reload();
+        }
         changed(table);
         return row(table, id);
     }
@@ -146,6 +154,7 @@ public class AdminService {
     public void delete(String tableName, long id) throws Exception {
         requireAdmin();
         AdminTable table = table(tableName);
+        requireNotDbInfo(table);
         row(table, id);
         try {
             db.deleteRec(table.name(), id);
@@ -153,6 +162,13 @@ public class AdminService {
             throw DbErrors.translate(e);
         }
         changed(table);
+    }
+
+    /** Строка db_info одна: её меняют, но не добавляют и не удаляют. */
+    private static void requireNotDbInfo(AdminTable table) {
+        if (table.name().equals("db_info")) {
+            throw ApiException.conflict("Наша организация одна: её меняют, а не добавляют и не удаляют");
+        }
     }
 
     /**
@@ -429,7 +445,13 @@ public class AdminService {
                     }
                     yield s;
                 }
-                case AdminTables.INT -> raw instanceof Number n ? n.intValue() : Integer.parseInt(raw.toString().trim());
+                case AdminTables.INT -> {
+                    int n = raw instanceof Number num ? num.intValue() : Integer.parseInt(raw.toString().trim());
+                    if (c.allowed() != null && !c.allowed().contains(n)) {
+                        throw ApiException.badRequest("Неверное значение поля «" + c.title() + "»");
+                    }
+                    yield n;
+                }
                 case AdminTables.REF -> raw instanceof Number n ? n.longValue() : Long.parseLong(raw.toString().trim());
                 case AdminTables.DECIMAL -> new BigDecimal(raw.toString().trim());
                 case AdminTables.BOOL -> raw instanceof Boolean b ? b : Boolean.parseBoolean(raw.toString().trim());

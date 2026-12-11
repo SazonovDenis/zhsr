@@ -10,12 +10,18 @@ export function wagonsText(wagons: WagonRef[]): string {
   return wagons.length ? t('ваг. {list}', { list: wagons.map((w) => w.number).join(', ') }) : ''
 }
 
-/** Где сотрудник сейчас, первой строкой: в рейсе — рейс, иначе станция текущего депо; ничего — тире. */
+/** Место принадлежности: станция, парк отстоя, депо или участок; нет — пусто. */
+function belongText(row: StaffRow): string {
+  if (row.station !== null) return dictManager.getValue('Station', row.station)
+  if (row.yard !== null) return dictManager.getValue('Yard', row.yard)
+  if (row.depot !== null) return dictManager.getValue('Depot', row.depot)
+  return row.section !== null ? sectionText(row.section) : ''
+}
+
+/** Где сотрудник сейчас, первой строкой: в рейсе — рейс, иначе место принадлежности; ничего — тире. */
 export function factMain(row: StaffRow): string {
   if (row.factTrip) return t('Рейс {trip}', { trip: tripRefText(row.factTrip) })
-  if (row.station !== null) return dictManager.getValue('Station', row.station)
-  if (row.depot !== null) return dictManager.getValue('Depot', row.depot)
-  return row.section !== null ? sectionText(row.section) : '—'
+  return belongText(row) || '—'
 }
 
 /** Участок: «Участок Акмолинский». */
@@ -23,14 +29,15 @@ function sectionText(section: number): string {
   return t('Участок {name}', { name: dictManager.getValue('Section', section) })
 }
 
-/** Где сотрудник сейчас, второй строкой: в рейсе — должность и вагоны, иначе депо и вагоны по факту. */
+/** Где сотрудник сейчас, второй строкой: в рейсе — должность и вагоны, иначе участок места принадлежности и вагоны по факту. */
 export function factSub(row: StaffRow): string {
   const parts = row.factTrip
     ? [row.factDuty !== null ? dictManager.getValue('CrewDuty', row.factDuty) : '', wagonsText(row.factWagons)]
     : [
-        row.station !== null && row.depot !== null ? dictManager.getValue('Depot', row.depot) : '',
-        // участок: у сотрудника с депо - после депо, у остальных он уже в первой строке
-        row.depot !== null && row.section !== null ? sectionText(row.section) : '',
+        // участок: у сотрудника с участком вместо места он уже в первой строке
+        row.section !== null && (row.station !== null || row.yard !== null || row.depot !== null)
+          ? sectionText(row.section)
+          : '',
         wagonsText(row.factWagons),
       ]
   return parts.filter(Boolean).join(' • ')
@@ -53,9 +60,7 @@ export function planSub(row: StaffRow): string {
     .join(' • ')
 }
 
-/** Текущая принадлежность сотрудника для подписи в окне перемещения: станция и депо или участок. */
+/** Текущая принадлежность сотрудника для подписи в окне перемещения. */
 export function placeLabel(row: StaffRow): string {
-  if (row.depot === null) return row.section !== null ? sectionText(row.section) : t('депо не задано')
-  const depot = dictManager.getValue('Depot', row.depot)
-  return row.station !== null ? `${dictManager.getValue('Station', row.station)} • ${depot}` : depot
+  return belongText(row) || t('депо не задано')
 }

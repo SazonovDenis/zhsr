@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -90,8 +91,11 @@ public class CouplingService {
         if (station == null) {
             return List.of();
         }
-        List<DbRec> recs = db.loadSql(TripSql.attachCandidates(),
-                Map.of("stations", sectionService.node(station).stations()));
+        SectionService.Node node = sectionService.node(station);
+        Map<String, Object> params = new HashMap<>();
+        params.put("stations", node.stations());
+        params.put("section", node.section());
+        List<DbRec> recs = db.loadSql(TripSql.attachCandidates(), params);
         List<CouplingWagon> res = DbRecMapper.toList(recs, CouplingWagon.class);
         Map<String, WagonBusy> busy = trainService.factBusy(res.stream().map(CouplingWagon::getWagon).toList())
                 .stream().collect(Collectors.toMap(WagonBusy::getNumber, b -> b, (a, b) -> a));

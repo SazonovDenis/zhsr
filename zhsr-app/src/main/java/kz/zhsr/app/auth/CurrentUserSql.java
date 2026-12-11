@@ -26,14 +26,18 @@ final class CurrentUserSql {
     }
 
     /**
-     * Текущее депо сотрудника (depot, station) - депо незакрытой записи usr_relation: запись одна или её нет; у записи с
-     * участком вместо депо depot пуст. Параметр: usr.
+     * Текущая принадлежность сотрудника (depot, section) - незакрытая запись usr_relation: запись одна или её нет;
+     * depot - депо, если принадлежность депо, иначе пусто; section - явный участок или участок станции, депо или парка
+     * отстоя. Параметр: usr.
      */
-    static String currentDepot() {
+    static String currentRelation() {
         return """
-                select usr_relation.depot, depot.station
+                select usr_relation.depot,
+                       coalesce(usr_relation.section, depot.section, yard.section, station.section) as section
                 from usr_relation
                 left join depot on depot.id = usr_relation.depot
+                left join yard on yard.id = usr_relation.yard
+                left join station on station.id = usr_relation.station
                 where usr_relation.usr = :usr and usr_relation.dend is null
                 """;
     }

@@ -49,6 +49,10 @@ public class TripReadiness extends Ref {
      * чек-листа с этой пометкой по этому рейсу; пометка есть и список пуст - прошли все; бригады нет - пусто */
     private Map<String, List<String>> crewNotChecked = Map.of();
 
+    /** пометки проверок бригады, шаблон которых проверяет рейс целиком (check_object - рейс): по ним в crewNotChecked
+     * - все члены бригады без проверки рейса, ФИО не показывают */
+    private List<String> crewTripChecks = List.of();
+
     /** проверки бригады: пометка - время начала последнего чек-листа с этой пометкой по рейсу; чек-листов нет - пометки нет */
     private Map<String, OffsetDateTime> crewCheckedDt = Map.of();
 

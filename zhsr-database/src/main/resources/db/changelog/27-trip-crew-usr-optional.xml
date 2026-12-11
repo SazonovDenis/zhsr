@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- отметка рейса «ПЭМ не требуется» / «ЛНП не требуется»: строка trip_crew с нужной должностью и пустым usr;
+         исключающее ограничение ex_trip_crew_trip_usr_duty_period пустой usr не затрагивает, а уникальность
+         действующей строки должности (trip, crew_duty_type) сохраняется -->
+    <changeSet id="27-trip-crew-usr-optional" author="zhsr">
+        <dropNotNullConstraint tableName="trip_crew" columnName="usr" columnDataType="bigint"/>
+    </changeSet>
+
+</databaseChangeLog>

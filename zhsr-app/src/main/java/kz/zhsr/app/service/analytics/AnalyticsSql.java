@@ -23,7 +23,7 @@ final class AnalyticsSql {
                 from trip_crew
                 join trip on trip.id = trip_crew.trip
                 join route on route.id = trip.route
-                where trip.departed_dt >= :from
+                where trip.departed_dt >= :from and trip_crew.usr is not null
                   and trip_crew.crew_duty_type in (:lnp, :conductor)""";
     }
 

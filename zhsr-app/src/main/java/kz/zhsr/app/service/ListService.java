@@ -88,7 +88,7 @@ public class ListService {
      */
     public WagonRow wagonByNumber(String number) throws Exception {
         String value = number == null ? "" : number.trim();
-        WagonFilter filter = new WagonFilter(null, value, null, null, null, null, null, null, null, null);
+        WagonFilter filter = new WagonFilter(null, value, null, null, null, null, null, null, null, null, null, null);
         List<WagonRow> rows = wagonRows(filter, new ListSort(null, false), WagonRow.class, false).stream()
                 .filter(w -> w.getNumber().equals(value))
                 .toList();
@@ -255,7 +255,7 @@ public class ListService {
      */
     public List<RouteOption> routeOptions(RouteFilter filter, ListSort sort) throws Exception {
         currentUserService.get();
-        Visibility.Access all = new Visibility.Access(true, filter.depot(), null, null, null, null, null);
+        Visibility.Access all = new Visibility.Access(true, filter.depot(), null, null, null, null, null, null);
         return routeRows(filter, all, sort, RouteOption.class);
     }
 
@@ -278,7 +278,7 @@ public class ListService {
         Visibility.Access access = visibility.access(currentUserService.get(), filter.depot());
         boolean search = pick && filter.number() != null && !filter.number().isBlank();
         if (search) {
-            access = new Visibility.Access(true, null, null, null, null, null, null);
+            access = new Visibility.Access(true, null, null, null, null, null, null, null);
         }
         SqlQuery q = ListSql.wagons(filter, access, sort, search ? WAGON_SEARCH_LIMIT : null);
         List<T> res = db.loadSql(q.sql(), q.params(), clazz);
@@ -301,9 +301,11 @@ public class ListService {
         Set<Long> routes = trips.stream().map(TripOption::getRoute).collect(Collectors.toSet());
         Map<Long, List<DbRec>> stations = routeService.stations(routes);
         Set<Long> lnpTrips = clazz == TripRow.class ? lnpTrips(me.id()) : Set.of();
+        Set<Long> wasLnpTrips = clazz == TripRow.class ? wasLnpTrips(me.id()) : Set.of();
         for (T trip : trips) {
             if (trip instanceof TripRow row) {
                 row.setMyLnp(lnpTrips.contains(row.getId()));
+                row.setWasLnp(wasLnpTrips.contains(row.getId()));
             }
             List<DbRec> points = stations.getOrDefault(trip.getRoute(), List.of());
             trip.setKm(RouteService.km(points));
@@ -316,6 +318,13 @@ public class ListService {
         }
         refResolver.resolve(trips);
         return trips;
+    }
+
+    /** Рейсы, где сотрудник записан начальником поезда: действующим или сменённым. */
+    private Set<Long> wasLnpTrips(long usr) throws Exception {
+        return db.loadSql(TripSql.wasDutyTrips(), Map.of("usr", usr, "duty", CrewDuty.LNP)).stream()
+                .map(r -> r.getLong("trip"))
+                .collect(Collectors.toSet());
     }
 
     /** Рейсы, в бригаде которых сотрудник сейчас начальник поезда (сменённый в рейсе - нет). */

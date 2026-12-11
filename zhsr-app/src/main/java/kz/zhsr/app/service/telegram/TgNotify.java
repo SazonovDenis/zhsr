@@ -20,6 +20,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Map;
 import java.util.Set;
 
@@ -55,7 +56,7 @@ public class TgNotify {
         Set<Long> to = new HashSet<>();
         if (rule != null) {
             if (r.getWagonTrip() == null) {
-                to.addAll(nodeRoles(rule, r.getWagonStation(), Set.of(RoleType.MASTER)));
+                to.addAll(nodeRolesInSection(rule, r.getWagonSection(), Set.of(RoleType.MASTER)));
             } else if (rule.roles().contains(RoleType.LNP)) {
                 to.addAll(chiefs(r.getWagonTrip().getId()));
             }
@@ -100,7 +101,7 @@ public class TgNotify {
                     to.addAll(wagonConductors(trip, r.getWagon().getId()));
                 }
             } else {
-                to.addAll(nodeRoles(rule, r.getWagonStation(), Set.of(RoleType.INSTRUCTOR, RoleType.OPERATOR)));
+                to.addAll(nodeRolesInSection(rule, r.getWagonSection(), Set.of(RoleType.INSTRUCTOR, RoleType.OPERATOR)));
             }
             to.remove(by);
         }
@@ -207,13 +208,15 @@ public class TgNotify {
     /**
      * Вагоны ждут приёма по акту.
      *
-     * @param station   станция узла акта
+     * @param section   участок акта
      * @param takerRole роль принимающей стороны: приёмщик или мастер депо
      * @param by        кто оформил акт
      * @param at        время акта
      */
-    public void actPending(long act, long station, long takerRole, long by, OffsetDateTime at) throws Exception {
-        Set<Long> to = recipients(TgKind.ACT_PENDING, List.of(), station, Set.of(takerRole), by);
+    public void actPending(long act, long section, long takerRole, long by, OffsetDateTime at) throws Exception {
+        TgRules.Rule rule = TgRules.RULES.get(TgKind.ACT_PENDING);
+        Set<Long> to = rule == null ? new HashSet<>() : nodeRolesInSection(rule, section, Set.of(takerRole));
+        to.remove(by);
         if (to.isEmpty()) {
             return;
         }
@@ -293,10 +296,22 @@ public class TgNotify {
      * @param station станция; null - никого
      */
     private Set<Long> nodeRoles(TgRules.Rule rule, Long station, Set<Long> eventRoles) throws Exception {
+        return rolesOf(rule, station == null ? List.of() : sectionService.staff(station), eventRoles);
+    }
+
+    /**
+     * Сотрудники ролей события, которые есть в правиле, в узле участка.
+     *
+     * @param section участок; null - никого
+     */
+    private Set<Long> nodeRolesInSection(TgRules.Rule rule, Long section, Set<Long> eventRoles) throws Exception {
+        return rolesOf(rule, section == null ? List.of() : sectionService.staffOfSection(section), eventRoles);
+    }
+
+    private Set<Long> rolesOf(TgRules.Rule rule, List<Long> staff, Set<Long> eventRoles) throws Exception {
         Set<Long> res = new HashSet<>();
         Set<Long> roles = new HashSet<>(eventRoles);
         roles.retainAll(rule.roles());
-        List<Long> staff = station == null ? List.of() : sectionService.staff(station);
         if (!roles.isEmpty() && !staff.isEmpty()) {
             for (DbRec r : db.loadList("usr_role", Map.of("usr", staff, "role_type", List.copyOf(roles)))) {
                 res.add(r.getLong("usr"));
@@ -320,7 +335,7 @@ public class TgNotify {
         key.put("trip", trip);
         key.put("crew_duty_type", CrewDuty.LNP);
         key.put("dend", null);
-        return db.loadList("trip_crew", key).stream().map(r -> r.getLong("usr")).toList();
+        return db.loadList("trip_crew", key).stream().map(r -> r.getLong("usr")).filter(Objects::nonNull).toList();
     }
 
     private String url(String path) {

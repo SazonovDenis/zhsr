@@ -157,8 +157,10 @@ function shownStatus(
 
 /** Место вагона вне поезда. */
 interface WagonPlace {
-  /** станция, на которой стоит значок, — id справочника Station */
-  station: number
+  /** станция, на которой стоит значок, — id справочника Station; для вагона в депо или парке отстоя — null */
+  station: number | null
+  /** точка депо или парка отстоя (широта, долгота); вне их — null */
+  point: [number, number] | null
   /** где вагон, словами для фразы: «на станции …», «в депо …», «в парке отстоя …» */
   where: string
   /** рейс, в котором вагон сейчас на деле: на станции его нет; null — вагон на станции */
@@ -187,8 +189,8 @@ function stopFor(route: GeoRoute, km: number, board: boolean): GeoStop | null {
 }
 
 /**
- * По плану — станция записи; по факту — станция, где вагон на момент по журналу расположения (депо и парк отстоя — их
- * станция). Вагон по факту в другом рейсе — на станции записи, с этим рейсом.
+ * По плану — станция записи; по факту — где вагон на момент по журналу расположения: станция, депо или парк отстоя
+ * (у них своя точка, а нет — точка участка). Вагон по факту в другом рейсе — на станции записи, с этим рейсом.
  */
 function wagonPlace(
   chart: GeoChart,
@@ -198,7 +200,12 @@ function wagonPlace(
   plan: boolean,
   now: number,
 ): WagonPlace {
-  const res: WagonPlace = { station: status.change.station, where: stationText(status.change.station), away: null }
+  const res: WagonPlace = {
+    station: status.change.station,
+    point: null,
+    where: stationText(status.change.station),
+    away: null,
+  }
   if (plan) return res
   const moment = Math.min(at, now)
   const location = chart.locations.find(
@@ -206,11 +213,14 @@ function wagonPlace(
   )
   if (location?.station) {
     res.station = location.station
+    res.where = stationText(location.station)
+  } else if (location?.depot || location?.yard) {
+    // в депо или парке отстоя: точка своя или участка; точки нет — значка нет
+    res.station = null
+    res.point = location.x !== null && location.y !== null ? [location.y, location.x] : null
     res.where = location.depot
       ? t('в депо {name}', { name: bold(dictManager.getValue('Depot', location.depot)) })
-      : location.yard
-        ? t('в парке отстоя {name}', { name: bold(dictManager.getValue('Yard', location.yard)) })
-        : stationText(location.station)
+      : t('в парке отстоя {name}', { name: bold(dictManager.getValue('Yard', location.yard)) })
   } else if (location?.trip && location.trip.id !== trip.id) res.away = location.trip
   return res
 }
@@ -350,7 +360,7 @@ export function cycleItems(
     if (!status) continue
     // неотмеченная отцепка — на станции плана
     const place = wagonPlace(chart, trip, status, at, plan || status.unmarked, now)
-    const point = stationAt(chart, place.station)
+    const point = place.station !== null ? stationAt(chart, place.station) : place.point
     if (!point) continue
     res.push({
       kind: status.state,
@@ -377,7 +387,7 @@ export function cycleItems(
     const status = shownStatus(trip, wagon, moment, byPlan, same ? later : new Set())
     if (status) {
       const place = wagonPlace(chart, trip, status, moment, byPlan || status.unmarked, now)
-      const point = stationAt(chart, place.station)
+      const point = place.station !== null ? stationAt(chart, place.station) : place.point
       return point ? { at: point, where: place.where, to: status.state === 'wait', change: status.change } : null
     }
     const spot = join === null ? null : trainAt(chart, route, trip, moment, now)

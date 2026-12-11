@@ -677,16 +677,17 @@ public class WagonProblems {
                 moved = new Move(last, arrivedTrip, detachedTrain);
             }
         }
-        int type;
-        if (!Objects.equals(station, need.station())) {
-            // другая станция своего участка - достаточно передачи, другой участок - нужен рейс
-            type = SectionService.sameNode(data.sections(), station, need.station())
-                    ? WagonProblemType.STATION : WagonProblemType.SECTION;
-        } else if (UtCnv.toLong(locationType) != LocationType.STATION) {
-            type = WagonProblemType.YARD;
-        } else {
+        boolean onStation = locationType != null && locationType == LocationType.STATION;
+        if (onStation && Objects.equals(station, need.station())) {
             return null;
         }
+        // участок места вагона: у запланированной станции - её участок, иначе - участок станции, депо или парка отстоя
+        Long section = moved != null ? data.sections().get(station) : info.getLong("section");
+        Long needSection = data.sections().get(need.station());
+        // место того же участка - достаточно передачи (с другой станции участка, из депо или парка отстоя), другой
+        // участок - нужен рейс
+        int type = section != null && section.equals(needSection)
+                ? (onStation ? WagonProblemType.STATION : WagonProblemType.YARD) : WagonProblemType.SECTION;
         WagonProblem p = problem(need, type);
         p.setLocationType(locationType);
         p.setPlace(place);

@@ -182,7 +182,10 @@ function isHub(station: number): boolean {
 const hubWarnings = computed(() => {
   const last = stops.value.length - 1
   return [
-    { keypath: 'Начальная станция {station} не является узловой — не входит в участок.', station: stops.value[0]?.station },
+    {
+      keypath: 'Начальная станция {station} не является узловой — не входит в участок.',
+      station: stops.value[0]?.station,
+    },
     {
       keypath: 'Конечная станция {station} не является узловой — не входит в участок.',
       // единственная остановка — начальная

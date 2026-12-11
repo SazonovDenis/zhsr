@@ -48,7 +48,7 @@
       <SidePanel
         :empty="selected ? '' : 'Выберите акт в списке'"
         :title="selected ? t('Акт № {n}', { n: selected.number }) : ''"
-        :subtitle="selected ? nodeName(selected.station) : ''"
+        :subtitle="selected ? nodeName(selected.section) : ''"
         @close="panel.close"
       >
         <template v-if="selected">
@@ -154,7 +154,6 @@ import { shownError } from '@/shared/errors'
 import { transferPlaceText } from '@/shared/transferPlace'
 import { formatDateTime } from '@/shared/format'
 import { roleReason } from '@/shared/roleReason'
-import { stationSection } from '@/shared/section'
 import { loadCurrentUser } from '@/shared/user'
 import DesktopFrame from '../frame/DesktopFrame.vue'
 import SidePanel from '../frame/SidePanel.vue'
@@ -188,10 +187,9 @@ const STATUS_TEXT: Record<number, string> = {
 const statusText = (status: number) => t(STATUS_TEXT[status] ?? '')
 const stateChoices = Object.entries(STATUS_TEXT).map(([id, text]) => ({ id: Number(id), text }))
 
-/** Участок станции акта; у станции без участка — сама станция. */
-function nodeName(station: number): string {
-  const section = stationSection(station)
-  return section !== null ? dictManager.getValue('Section', section) : dictManager.getValue('Station', station)
+/** Участок акта; не задан — пусто. */
+function nodeName(section: number | null): string {
+  return section !== null ? dictManager.getValue('Section', section) : ''
 }
 
 /** Сдавший — сам оформитель: выбран сотрудником, а не введён строкой. */
@@ -245,11 +243,11 @@ const columns = defineColumns<Transfer>([
     format: (_, row) => `${row.number}\n${badgeText(row)}`,
   },
   {
-    field: 'station',
+    field: 'section',
     title: 'Участок',
     width: 'minmax(8rem, 1fr)',
     sortable: true,
-    format: (v) => nodeName(v as number),
+    format: (v) => nodeName(v as number | null),
   },
   {
     field: 'fromStation',
@@ -345,10 +343,10 @@ function receiveReasonOf(act: Transfer): string {
   if (act.actStatusType !== ActStatus.PENDING) {
     return t('Недоступно в состоянии «{status}»', { status: statusText(act.actStatusType) })
   }
-  const station = dictManager.getValue('Station', act.station)
+  const section = nodeName(act.section)
   return act.toStation !== null
-    ? t('Принимает приёмщик станции {station}', { station })
-    : t('Принимает мастер депо станции {station}', { station })
+    ? t('Принимает приёмщик участка {section}', { section })
+    : t('Принимает мастер депо участка {section}', { section })
 }
 
 async function load() {

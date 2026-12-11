@@ -87,7 +87,8 @@ import { crewNorm } from '@/shared/trips/crewNorm'
 import CellMomentPlans from './cells/CellMomentPlans.vue'
 import CellMomentState from './cells/CellMomentState.vue'
 import { locationColumn, stateColumn, wagonColumn } from '../wagons/compositionColumns'
-import { sameNode } from '@/shared/section'
+import { stationSection } from '@/shared/section'
+import { sectionOfPlace } from '@/shared/transferPlace'
 import CellWagonReadiness from './cells/CellWagonReadiness.vue'
 import type { MomentWagonDetails, ReadinessEntry, TripMoment } from './tripMoment'
 import { MOMENT_PLANS, TRIP_READINESS } from './tripMoment'
@@ -402,18 +403,21 @@ function departureEntries(wagon: number): ReadinessEntry[] {
   }))
   const r = rows.value.find((x) => x.wagon === wagon)
   if (r?.ghost && own.length && r.locationType !== null && r.locationType !== LocationType.TRIP) {
-    const elsewhere = r.station !== props.trip!.departureStation
-    // другой участок - нужен рейс, другая станция своего участка - передача; обе мешают отправлению (красная)
-    const otherSection = elsewhere && !sameNode(r.station, props.trip!.departureStation)
-    if (elsewhere || r.locationType !== LocationType.STATION)
+    const onDeparture = r.locationType === LocationType.STATION && r.station === props.trip!.departureStation
+    const elsewhere = !onDeparture
+    // другой участок - нужен рейс, другое место своего участка - передача; обе мешают отправлению (красная)
+    const section = sectionOfPlace(r.locationType, r.place)
+    const otherSection = elsewhere && (section === null || section !== stationSection(props.trip!.departureStation))
+    const onStation = r.locationType === LocationType.STATION
+    if (elsewhere)
       res.push({
         title: otherSection
           ? t('В другом участке')
-          : elsewhere
+          : onStation
             ? t('На другой станции')
             : t('Нужна передача на станцию'),
         icon: PROBLEM_ICONS[
-          otherSection ? WagonProblemType.SECTION : elsewhere ? WagonProblemType.STATION : WagonProblemType.YARD
+          otherSection ? WagonProblemType.SECTION : onStation ? WagonProblemType.STATION : WagonProblemType.YARD
         ],
         level: ReadinessLevel.CRITICAL,
         lines: [

@@ -84,7 +84,7 @@ final class TransferSql {
 
     /**
      * Сколько вагонов стоит в каждом расположении узла: на его станциях, в их депо и парках отстоя. Расположений
-     * без вагонов нет. Параметр: stations - станции узла.
+     * без вагонов нет. Параметры: stations - станции узла, section - участок узла.
      */
     static String placeWagons() {
         return """
@@ -92,7 +92,7 @@ final class TransferSql {
                 from wagon_info
                 left join depot on depot.id = wagon_info.depot
                 left join yard on yard.id = wagon_info.yard
-                where coalesce(wagon_info.station, depot.station, yard.station) = any(:stations)
+                where wagon_info.station = any(:stations) or depot.section = :section or yard.section = :section
                 group by wagon_info.station, wagon_info.depot, wagon_info.yard
                 """;
     }
@@ -123,26 +123,27 @@ final class TransferSql {
     }
 
     /**
-     * Текущая принадлежность сотрудников. Поля: usr, depot, station (станция депо), section (явный участок или участок
-     * станции депо). Параметр: usrs.
+     * Текущая принадлежность сотрудников. Поля: usr, branch - филиал, depot, yard, station - место принадлежности,
+     * section - участок (явный или участок места). Параметр: usrs.
      */
     static String usersRelation() {
         return """
-                select usr_relation.usr, usr_relation.depot, depot.station,
-                       coalesce(usr_relation.section, station.section) as section
+                select usr_relation.usr, usr_relation.branch, usr_relation.depot, usr_relation.yard, usr_relation.station,
+                       coalesce(usr_relation.section, depot.section, yard.section, station.section) as section
                 from usr_relation
                 left join depot on depot.id = usr_relation.depot
-                left join station on station.id = depot.station
+                left join yard on yard.id = usr_relation.yard
+                left join station on station.id = usr_relation.station
                 where usr_relation.dend is null and usr_relation.usr = any(:usrs)
                 """;
     }
 
     /**
-     * Текущее расположение сотрудников. Поля: usr, station, trip. Параметр: usrs.
+     * Текущее расположение сотрудников. Поля: usr, station, depot, yard, trip. Параметр: usrs.
      */
     static String usersLocation() {
         return """
-                select usr_location.usr, usr_location.station, usr_location.trip
+                select usr_location.usr, usr_location.station, usr_location.depot, usr_location.yard, usr_location.trip
                 from usr_location
                 where usr_location.dend is null and usr_location.usr = any(:usrs)
                 """;
@@ -150,13 +151,13 @@ final class TransferSql {
 
     private static final Map<String, String> ACT_SORT = Map.of(
             "number", "transfer_act.number",
-            "station", "coalesce(section.name, station.name)",
+            "section", "section.name",
             "transferredDt", "transfer_act.transferred_dt",
             "receivedDt", "transfer_act.received_dt"
     );
 
     /**
-     * Акт: поля акта и станция акта - станция расположения «откуда».
+     * Акт: поля акта и участок акта (section) - участок расположения «откуда».
      */
     private static final String ACT_SELECT = """
                 select transfer_act.id, transfer_act.number,
@@ -166,12 +167,12 @@ final class TransferSql {
                        transfer_act.reject_reason, transfer_act.transferred_by_usr, transfer_act.received_by_usr,
                        transfer_act.created_by_usr,
                        transfer_act.transferred_by_name, transfer_act.received_by_name,
-                       coalesce(transfer_act.from_station, depot.station, yard.station) as station
+                       section.id as section
                 from transfer_act
                 left join depot on depot.id = transfer_act.from_depot
                 left join yard on yard.id = transfer_act.from_yard
-                left join station on station.id = coalesce(transfer_act.from_station, depot.station, yard.station)
-                left join section on section.id = station.section
+                left join station on station.id = transfer_act.from_station
+                left join section on section.id = coalesce(depot.section, yard.section, station.section)
                 """;
 
     /**
@@ -186,15 +187,14 @@ final class TransferSql {
      *
      * @param filter   состояния; номер вагона - в акте есть вагон, номер которого содержит строку; период - акт сдан
      *                 или принят в период
-     * @param stations станции узла сотрудника: акт со станцией «откуда» в узле; null - все акты
-     * @param sort     сортировка: номер, участок (название участка станции акта, без участка - станции), дата сдачи,
+     * @param section  участок узла сотрудника: акт с расположением «откуда» в участке; null - все акты
+     * @param sort     сортировка: номер, участок (название участка акта), дата сдачи,
      *                 дата приёма; по умолчанию новые сдачи первыми
      */
-    static SqlQuery list(TransferFilter filter, List<Long> stations, ListSort sort) {
+    static SqlQuery list(TransferFilter filter, Long section, ListSort sort) {
         SqlWhere where = new SqlWhere();
-        if (stations != null) {
-            where.add("coalesce(transfer_act.from_station, depot.station, yard.station) = any(:stations)", "stations",
-                    stations);
+        if (section != null) {
+            where.add("section.id = :section", "section", section);
         }
         where.any("transfer_act.act_status_type", "states", filter.states());
         if (filter.query() != null && !filter.query().isBlank()) {
@@ -232,8 +232,8 @@ final class TransferSql {
 
     /**
      * Сколько актов ждёт приёма сотрудником: на станцию принимает приёмщик, в депо или парк отстоя - мастер депо, на
-     * станции узла своего депо; администратор - все. Станция акта - станция расположения «откуда». Параметры: pending -
-     * статус «ожидает приёма»; admin; receiver, master - роли сотрудника; stations - станции узла его депо.
+     * станции узла своего депо; администратор - все. Станция акта - расположение «откуда». Параметры: pending -
+     * статус «ожидает приёма»; admin; receiver, master - роли сотрудника; section - участок его депо.
      */
     static String pendingForMe() {
         return """
@@ -241,9 +241,10 @@ final class TransferSql {
                 from transfer_act
                 left join depot on depot.id = transfer_act.from_depot
                 left join yard on yard.id = transfer_act.from_yard
+                left join station on station.id = transfer_act.from_station
                 where transfer_act.act_status_type = :pending
                   and (:admin
-                       or (coalesce(transfer_act.from_station, depot.station, yard.station) = any(:stations)
+                       or (coalesce(depot.section, yard.section, station.section) = :section
                            and ((transfer_act.to_station is not null and :receiver)
                                 or (transfer_act.to_station is null and :master))))
                 """;

@@ -1,8 +1,8 @@
 package kz.zhsr.app.service.admin;
 
+import kz.zhsr.app.constants.CategoryKind;
 import kz.zhsr.app.dto.admin.AdminColumn;
 import kz.zhsr.app.dto.admin.AdminTable;
-import kz.zhsr.core.constants.ConductorCategory;
 import kz.zhsr.core.constants.RoleType;
 import kz.zhsr.core.constants.ServiceType;
 import kz.zhsr.core.constants.Severity;
@@ -56,10 +56,12 @@ public final class AdminTables {
      */
     private static final Map<String, String> TEXT_COLUMN = Map.ofEntries(
             Map.entry(RoleType.TABLE, "text"),
-            Map.entry(ConductorCategory.TABLE, "text"),
+            Map.entry("category_type", "text"),
             Map.entry("station", "name"),
             Map.entry("section", "name"),
             Map.entry("depot", "name"),
+            Map.entry("organization", "name"),
+            Map.entry("branch", "name"),
             Map.entry("fault_group_type", "name"),
             Map.entry("fault_type", "name"),
             Map.entry("wagon_type", "text"),
@@ -71,31 +73,58 @@ public final class AdminTables {
     /**
      * Справочник фронта (DictManager) по таблице: его версия в dict_version растёт при каждом изменении таблицы.
      */
-    private static final Map<String, String> DICT_NAME = Map.of(
-            "depot", "Depot",
-            "yard", "Yard",
-            "station", "Station",
-            "section", "Section",
-            "wagon_type", "WagonType",
-            "model_type", "WagonModel",
-            "fault_group_type", "FaultGroup",
-            "fault_type", "FaultType",
+    private static final Map<String, String> DICT_NAME = Map.ofEntries(
+            Map.entry("depot", "Depot"),
+            Map.entry("organization", "Organization"),
+            Map.entry("branch", "Branch"),
+            Map.entry("category_type", "Category"),
+            Map.entry("yard", "Yard"),
+            Map.entry("station", "Station"),
+            Map.entry("section", "Section"),
+            Map.entry("wagon_type", "WagonType"),
+            Map.entry("model_type", "WagonModel"),
+            Map.entry("fault_group_type", "FaultGroup"),
+            Map.entry("fault_type", "FaultType"),
             // избранное - часть справочника неисправностей фронта (FaultType.favoriteOrder)
-            "fault_type_favorite", "FaultType"
+            Map.entry("fault_type_favorite", "FaultType")
     );
 
     static {
+        // наша организация - единственная строка db_info; db_guid в редакторе не виден
+        add(new AdminTable("db_info", "Наша организация", List.of(
+                ref("organization", "Организация", true, "organization"))));
+        add(new AdminTable("organization", "Организации", List.of(
+                text("code", "Код", true, 20),
+                text("name", "Название", true, 255))));
+        add(new AdminTable("branch", "Филиалы", List.of(
+                text("code", "Код", true, 20),
+                text("name", "Название", true, 255),
+                ref("organization", "Организация", true, "organization"))));
+        // слои справочника: kind - CategoryKind (1 - проводник, 2 - ЛНП); code - пометки через запятую (CategoryCode)
+        add(new AdminTable("category_type", "Категории", List.of(
+                choice("kind", "Для кого", true, "CategoryKind", List.of(CategoryKind.CONDUCTOR, CategoryKind.LNP)),
+                text("text", "Название", true, 255),
+                text("code", "Код", false, 255),
+                col(SORT_ORDER, "Порядок показа", INT, true),
+                formOnly(DISABLED, "Отключена", BOOL, true))));
         add(new AdminTable("depot", "Депо", List.of(
                 text("code", "Код", false, 20),
                 text("name", "Название", true, 255),
-                ref("station", "Станция", false, "station"))));
+                ref("section", "Участок", false, "section"),
+                // точка на карте: необязательна, а нет - берётся точка участка
+                col("x", "Долгота", DECIMAL, false),
+                col("y", "Широта", DECIMAL, false))));
         add(new AdminTable("yard", "Парки отстоя", List.of(
                 text("code", "Код", true, 20),
                 text("name", "Название", true, 255),
-                ref("station", "Станция", false, "station"))));
+                ref("section", "Участок", false, "section"),
+                // точка на карте: необязательна, а нет - берётся точка участка
+                col("x", "Долгота", DECIMAL, false),
+                col("y", "Широта", DECIMAL, false))));
         add(new AdminTable("section", "Участки", List.of(
                 text("code", "Код", true, 20),
                 text("name", "Название", true, 255),
+                ref("branch", "Филиал", false, "branch"),
                 // координаты участка на карте: необязательны, оба или ни одного
                 col("x", "Долгота", DECIMAL, false),
                 col("y", "Широта", DECIMAL, false))));
@@ -189,19 +218,28 @@ public final class AdminTables {
     }
 
     private static AdminColumn text(String name, String title, boolean required, int maxLength) {
-        return new AdminColumn(name, title, TEXT, required, maxLength, null, true);
+        return new AdminColumn(name, title, TEXT, required, maxLength, null, true, null, null);
     }
 
     private static AdminColumn ref(String name, String title, boolean required, String ref) {
-        return new AdminColumn(name, title, REF, required, null, ref, true);
+        return new AdminColumn(name, title, REF, required, null, ref, true, null, null);
     }
 
     private static AdminColumn col(String name, String title, String type, boolean required) {
-        return new AdminColumn(name, title, type, required, null, null, true);
+        return new AdminColumn(name, title, type, required, null, null, true, null, null);
     }
 
     private static AdminColumn formOnly(String name, String title, String type, boolean required) {
-        return new AdminColumn(name, title, type, required, null, null, false);
+        return new AdminColumn(name, title, type, required, null, null, false, null, null);
+    }
+
+    /**
+     * Целое поле с фиксированным набором значений: словарь в памяти фронта dict (DictManager), форма предлагает выбор из
+     * него, сервер принимает только значения allowed.
+     */
+    private static AdminColumn choice(String name, String title, boolean required, String dict,
+                                      List<Integer> allowed) {
+        return new AdminColumn(name, title, INT, required, null, null, true, dict, allowed);
     }
 
 }

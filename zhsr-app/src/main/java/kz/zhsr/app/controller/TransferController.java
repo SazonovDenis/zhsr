@@ -52,25 +52,25 @@ public class TransferController {
         return transferService.wagons(from);
     }
 
-    /** Сколько вагонов стоит в каждом расположении станции. */
+    /** Сколько вагонов стоит в каждом расположении участка. */
     @GetMapping("/transfers/places")
-    public List<TransferPlaceWagons> places(@RequestParam long station) throws Exception {
-        return transferService.placeWagons(station);
+    public List<TransferPlaceWagons> places(@RequestParam long section) throws Exception {
+        return transferService.placeWagons(section);
     }
 
-    /** Сотрудники узла станции любой роли - кандидаты в ответственные за вагоны акта. */
+    /** Сотрудники участка любой роли - кандидаты в ответственные за вагоны акта. */
     @GetMapping("/transfers/staff")
-    public List<TransferUser> staff(@RequestParam long station) throws Exception {
-        return transferService.staff(station);
+    public List<TransferUser> staff(@RequestParam long section) throws Exception {
+        return transferService.staff(section);
     }
 
     /**
-     * Все сотрудники для выбора сдающего и принимающего: station - станция узла акта, по ней отмечены сотрудники не из
-     * него; role - роль рекомендованных сотрудников узла.
+     * Все сотрудники для выбора сдающего и принимающего: section - участок акта, по нему отмечены сотрудники не из
+     * него; role - роль рекомендованных сотрудников участка.
      */
     @GetMapping("/transfers/users")
-    public List<TransferUser> users(@RequestParam long station, @RequestParam long role) throws Exception {
-        return transferService.users(station, role);
+    public List<TransferUser> users(@RequestParam long section, @RequestParam long role) throws Exception {
+        return transferService.users(section, role);
     }
 
     @PostMapping("/transfers")

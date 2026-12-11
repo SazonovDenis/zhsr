@@ -25,4 +25,6 @@ public class TripRow extends TripOption {
     private TripReadiness readiness;
     /** вошедший сотрудник записан начальником поезда в бригаде рейса - вычисляемое */
     private boolean myLnp;
+    /** вошедший сотрудник записан начальником поезда в рейсе: действующим или сменённым - вычисляемое */
+    private boolean wasLnp;
 }

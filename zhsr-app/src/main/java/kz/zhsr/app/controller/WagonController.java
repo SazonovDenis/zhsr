@@ -73,15 +73,16 @@ public class WagonController {
     }
 
     /**
-     * Кого можно назначить ответственным за вагон: сотрудники депо станции station, бригада рейса trip и бригады
+     * Кого можно назначить ответственным за вагон: сотрудники депо станции station или участка section, бригада рейса trip и бригады
      * рейсов поезда вагонов wagons; без station у рейса - сотрудники депо станции прибытия.
      */
     @GetMapping("/wagons/responsibles")
     public List<ResponsibleCandidate> responsibles(@RequestParam(required = false) Long station,
+                                                   @RequestParam(required = false) Long section,
                                                    @RequestParam(required = false) Long trip,
                                                    @RequestParam(required = false) List<Long> wagons)
             throws Exception {
-        return responsibleService.candidates(station, trip, wagons);
+        return responsibleService.candidates(station, section, trip, wagons);
     }
 
     /** Журнал вагона за период: from - начало, to - конец, не включая; оба необязательны. */

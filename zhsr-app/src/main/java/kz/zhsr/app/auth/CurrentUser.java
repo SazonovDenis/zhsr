@@ -11,8 +11,9 @@ import java.util.List;
  * @param login        логин - ИИН
  * @param fullName     ФИО полностью, как в usr.full_name
  * @param roles        роли сотрудника по порядку role_type.id; пусто - ролей нет
- * @param depot        депо сотрудника, действующее сейчас (usr_relation); null - депо нет
- * @param depotStation станция депо сотрудника; null - депо нет или у депо не задана станция
+ * @param depot        депо принадлежности, действующее сейчас (usr_relation); null - принадлежность не депо
+ * @param section     участок принадлежности сотрудника: явный или участок его станции, депо или парка отстоя;
+ *                     null - принадлежности нет, она филиалом или у места нет участка
  * @param trip         текущий рейс сотрудника: выполняется или ближайший к сейчас из последнего выполненного и
  *                     ближайшего запланированного; null - рейсов нет. По нему считаются права и видимость
  * @param mustChangePassword сотрудник должен сменить пароль (usr.change_password): до смены пароля разрешена только
@@ -26,7 +27,7 @@ public record CurrentUser(
         String fullName,
         List<Role> roles,
         Long depot,
-        Long depotStation,
+        Long section,
         Trip trip,
         boolean mustChangePassword,
         Trip otherTrip

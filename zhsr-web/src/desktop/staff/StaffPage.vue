@@ -1,7 +1,7 @@
 <template>
   <DesktopFrame>
     <template #header>
-      <h1 class="desktop-frame__title">{{ t('Сотрудники') }}</h1>
+      <h1 class="desktop-frame__title">{{ t('Пользователи') }}</h1>
       <div class="desktop-frame__actions">
         <q-btn
           unelevated
@@ -25,13 +25,15 @@
         @keydown.down.prevent="dataTable?.focus()"
         @keydown.esc="searchEsc($event, filter.search, () => (filter.search = ''))"
       />
+      <!-- двухуровневый: организация и её филиалы (депо), участки -->
       <CbList
-        v-model="filter.station"
+        :model-value="staffPlaceId(filter)"
         single
-        placeholder="Станция"
-        :values="dictChoices('Station')"
-        :source="dictSource('Station')"
-        style="width: 11.9rem"
+        placeholder="Организация / участок"
+        :values="placeChoices"
+        :source="staffPlaceSource"
+        style="width: 14rem"
+        @update:model-value="onPlace($event as string | null)"
       />
       <TripCbList
         v-model="filter.trip"
@@ -47,6 +49,14 @@
         :values="trainChoices"
         :source="trainLoad"
         style="width: 11.9rem"
+      />
+      <!-- только администратору: включённые пользователи, добавленные за период; период — рядом, когда включено -->
+      <CbButton v-if="!adminReason" v-model="recentModel" :values="recentChoices" />
+      <PeriodPicker
+        v-if="filter.recent && !adminReason"
+        v-model:start-date="filter.createdFrom"
+        v-model:end-date="filter.createdTo"
+        label="Период:"
       />
       <template #right>{{ t('{n} сотрудников', rows.length) }}</template>
     </FilterBar>
@@ -72,6 +82,7 @@
 </template>
 
 <script setup lang="ts">
+import { date } from 'quasar'
 import { computed, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 
 import type { AdminUser } from '@/api/admin'
@@ -86,16 +97,17 @@ import { t } from '@/boot/i18n'
 import AdminUserDialog from '@/admin/users/AdminUserDialog.vue'
 import { ActiveState } from '@/shared/constants/ActiveState'
 import { provideBusy } from '@/shared/busy'
+import CbButton from '@/shared/components/choice/CbButton.vue'
 import CbList from '@/shared/components/choice/CbList.vue'
 import { openDialog } from '@/shared/components/dialog/openDialog'
 import FilterBar from '@/shared/components/FilterBar.vue'
 import TextInput from '@/shared/components/form/TextInput.vue'
+import PeriodPicker from '@/shared/components/period/PeriodPicker.vue'
 import DataTable from '@/shared/components/table/DataTable.vue'
 import { useSearchFocus } from '@/shared/composables/searchFocus'
 import { searchEsc, usePageSearchEsc } from '@/shared/composables/searchEsc'
 import type { RowMenuItem, TableSort } from '@/shared/components/table/types'
 import { RoleType, TripStatus } from '@/shared/constants/systemDicts'
-import { dictChoices, dictSource } from '@/shared/dict/dictChoices'
 import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
 import { notifyError, shownError } from '@/shared/errors'
@@ -106,11 +118,12 @@ import { roleReason } from '@/shared/roleReason'
 import { loadCurrentUser } from '@/shared/user'
 import DesktopFrame from '../frame/DesktopFrame.vue'
 import { staffColumns } from './staffColumns'
+import { staffPlaceChoices, staffPlaceId, staffPlaceOf, staffPlaceSource } from './staffPlace'
 import StaffPeriodDialog from './StaffPeriodDialog.vue'
 import { useKeptSelection, useKeptState } from '../frame/keptSelection'
 
 /**
- * Сотрудники: фильтры (поиск по ФИО, логину и телефону, станция текущего депо, рейс, поезд) и таблица — ФИО, роли,
+ * Сотрудники: фильтры (поиск по ФИО, логину и телефону, организация, филиал или участок, рейс, поезд) и таблица — ФИО, роли,
  * категория, статус («Свободен» или «В рейсе»), где сотрудник сейчас (факт) и на какой ближайший рейс назначен (план).
  * Доступно планировщикам и администратору. Меню строки: «Переместить» (сотрудника не в рейсе — в другое депо),
  * «Сменить категорию»; администратору — «Редактировать» (карточка пользователя, она же по двойному клику) и «Новый
@@ -128,6 +141,13 @@ const plannerReason = () => roleReason([RoleType.WAGON_PLANNER, RoleType.CREW_PL
 
 const columns = staffColumns()
 
+// фильтр «Организация / участок»: варианты из справочников; загрузка и ошибка — состояние справочников
+const placeChoices = computed(() => staffPlaceChoices())
+
+function onPlace(id: string | null) {
+  Object.assign(filter, staffPlaceOf(id))
+}
+
 /** Меню строки: недоступное — с причиной. */
 const rowMenu: RowMenuItem<StaffRow>[] = [
   {
@@ -142,6 +162,11 @@ const rowMenu: RowMenuItem<StaffRow>[] = [
     run: (row: StaffRow) => void changePeriod(row, 'category'),
   },
   {
+    label: 'Сменить категорию ЛНП',
+    disabled: () => plannerReason(),
+    run: (row: StaffRow) => void changePeriod(row, 'lnpCategory'),
+  },
+  {
     label: 'Редактировать',
     separator: true,
     disabled: () => adminReason.value,
@@ -150,7 +175,17 @@ const rowMenu: RowMenuItem<StaffRow>[] = [
   { label: 'Новый пользователь', disabled: () => adminReason.value, run: () => void edit(null) },
 ]
 
-const filter = reactive<StaffFilter>({ search: '', station: null, trip: null, train: null })
+const filter = reactive<StaffFilter>({
+  search: '',
+  organization: null,
+  branch: null,
+  section: null,
+  trip: null,
+  train: null,
+  recent: false,
+  createdFrom: null,
+  createdTo: null,
+})
 // фильтр и сортировка остаются при возврате на страницу
 useKeptState('filter', filter)
 const rows = shallowRef<StaffRow[]>([])
@@ -186,10 +221,29 @@ function replaceRow(row: StaffRow) {
   rows.value = rows.value.map((r) => (r.id === row.id ? row : r))
 }
 
-async function changePeriod(row: StaffRow, kind: 'depot' | 'category') {
+async function changePeriod(row: StaffRow, kind: 'depot' | 'category' | 'lnpCategory') {
   const saved = await openDialog<StaffRow>(StaffPeriodDialog, { row, kind })
   if (saved) replaceRow(saved)
 }
+
+// «Недавно добавленные пользователи»: одна опция; включена - появляется период (по умолчанию последние семь дней)
+const RECENT = 'recent'
+const recentChoices = [{ id: RECENT, text: 'Недавно добавленные пользователи' }]
+const DAY = 24 * 60 * 60 * 1000
+const recentModel = computed({
+  get: () => (filter.recent ? [RECENT] : []),
+  set: (value: (string | number)[]) => {
+    filter.recent = value.includes(RECENT)
+    if (filter.recent && !filter.createdFrom && !filter.createdTo) {
+      filter.createdFrom = date.formatDate(Date.now() - 6 * DAY, 'YYYY-MM-DD')
+      filter.createdTo = date.formatDate(Date.now(), 'YYYY-MM-DD')
+    }
+    if (!filter.recent) {
+      filter.createdFrom = null
+      filter.createdTo = null
+    }
+  },
+})
 
 // двойной клик — карточка пользователя (администратору)
 function onDblclick(row: StaffRow) {
@@ -244,7 +298,7 @@ async function init() {
 
 async function loadDicts() {
   try {
-    await busy.run(Promise.all([dictManager.prepareDicts('Station', 'Section', 'Depot'), loadCurrentUser()]))
+    await busy.run(Promise.all([dictManager.prepareDicts('Station', 'Section', 'Depot', 'Organization', 'Branch', 'Category'), loadCurrentUser()]))
   } catch (e) {
     loadError.value = shownError(e)
   }

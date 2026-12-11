@@ -10,10 +10,10 @@ final class TripSql {
     private static final String ARRIVAL = "trip.planned_dt + make_interval(mins => " + RouteSql.DURATION + ") as arrival";
 
     // старший проводник: текущая категория сотрудника usr
-    private static final String SENIOR = """
-            exists (select 1 from usr_category
-                    where usr_category.usr = usr.id and usr_category.dend is null
-                      and usr_category.category_type = :senior) as senior""";
+    private static final String SENIOR = "exists (select 1 from usr_category"
+            + " join category_type on category_type.id = usr_category.category_type"
+            + " where usr_category.usr = usr.id and usr_category.dend is null and "
+            + TagSql.has("category_type.code", "senior") + ") as senior";
 
     private TripSql() {
     }
@@ -93,15 +93,30 @@ final class TripSql {
     }
 
     /**
-     * Чек-листы проверки сотрудников по рейсу с шаблоном с пометкой MEDICAL или BRIEFING: сотрудник, пометки шаблона
-     * (code, может быть несколько через запятую), по времени начала. Параметры: trip, medical, briefing.
+     * Должности рейса с отметкой «не требуется»: действующие строки бригады без сотрудника. Поле crew_duty_type.
+     * Параметры: trip, arrived - как у {@link #crew}.
+     */
+    static String notRequired() {
+        return """
+                select trip_crew.crew_duty_type
+                from trip_crew
+                where trip_crew.trip = :trip and trip_crew.usr is null
+                  and (trip_crew.dend is null or trip_crew.dend = :arrived)
+                order by trip_crew.crew_duty_type
+                """;
+    }
+
+    /**
+     * Чек-листы проверки бригады по рейсу с шаблоном с пометкой MEDICAL или BRIEFING: сотрудник (null - проверка
+     * рейса целиком), пометки шаблона (code, может быть несколько через запятую), по времени начала. Параметры: trip,
+     * medical, briefing.
      */
     static String crewCheckLists() {
         return """
                 select check_list.id, check_list.usr, check_list_template.code
                 from check_list
                 join check_list_template on check_list_template.id = check_list.check_list_template
-                where check_list.trip = :trip and check_list.usr is not null
+                where check_list.trip = :trip
                   and (""" + TagSql.has("check_list_template.code", "medical") + " or "
                + TagSql.has("check_list_template.code", "briefing") + """
                   )
@@ -111,7 +126,8 @@ final class TripSql {
 
     /**
      * Проводники узла станции отправления и уже назначенные в рейс. Параметры: trip, staff - сотрудники узла
-     * ({@link SectionService#staff}), duty - должность «проводник», role - роль «проводник», senior.
+     * ({@link SectionService#staff}), duty - должность «проводник», role - роль «проводник», senior, ourOrganization -
+     * наша организация: в рейс назначают только её сотрудников.
      */
     static String conductorCandidates() {
         return """
@@ -120,12 +136,24 @@ final class TripSql {
                 from usr
                 where usr.id in (select trip_crew.usr from trip_crew
                                  where trip_crew.trip = :trip and trip_crew.crew_duty_type = :duty)
-                   or (not usr.disabled
+                   or (not usr.disabled and usr.organization = :ourOrganization
                        and exists (select 1 from usr_role
                                    where usr_role.usr = usr.id and usr_role.role_type = :role)
                        and usr.id = any(:staff))
                 order by usr.full_name, usr.login
                 """.formatted(SENIOR);
+    }
+
+    /**
+     * Рейсы, где сотрудник записан с должностью, в том числе сменённый (закрытая строка). Поле trip. Параметры: usr,
+     * duty.
+     */
+    static String wasDutyTrips() {
+        return """
+                select distinct trip_crew.trip
+                from trip_crew
+                where trip_crew.usr = :usr and trip_crew.crew_duty_type = :duty
+                """;
     }
 
     /**
@@ -183,13 +211,14 @@ final class TripSql {
 
     /**
      * Сотрудники для диалога смены начальника поезда или ПЭМ: все включённые и вся бригада рейса; роль на должность не
-     * проверяется. Поле id. Параметр: current - сотрудники бригады.
+     * проверяется. Поле id. Параметры: current - сотрудники бригады, ourOrganization - наша организация: в рейс
+     * назначают только её сотрудников.
      */
     static String dutyCandidates() {
         return """
                 select usr.id
                 from usr
-                where usr.id = any(:current) or not usr.disabled
+                where usr.id = any(:current) or (not usr.disabled and usr.organization = :ourOrganization)
                 order by usr.full_name, usr.login
                 """;
     }
@@ -208,14 +237,14 @@ final class TripSql {
     }
 
     /**
-     * Включённые сотрудники с ролью. Параметр: role.
+     * Включённые сотрудники нашей организации с ролью. Параметры: role, ourOrganization.
      */
     static String staffCandidates() {
         return """
                 select usr.id
                 from usr
                 join usr_role on usr_role.usr = usr.id
-                where usr_role.role_type = :role and not usr.disabled
+                where usr_role.role_type = :role and not usr.disabled and usr.organization = :ourOrganization
                 order by usr.full_name, usr.login
                 """;
     }
@@ -239,20 +268,20 @@ final class TripSql {
     }
 
     /**
-     * Вагоны узла станции: его станций, их депо и парков отстоя - для прицепки. Поле station - станция расположения
-     * вагона. Параметр: stations - станции узла.
+     * Вагоны участка: на его станциях, в его депо и парках отстоя - для прицепки. Поле station - станция, если вагон
+     * стоит на станции. Параметры: stations - станции участка, section - участок.
      */
     static String attachCandidates() {
         return """
                 select wagon_info.wagon, wagon.number, wagon.wagon_type, wagon_info.location_type,
                        coalesce(wagon_info.station, wagon_info.depot, wagon_info.yard) as place,
-                       coalesce(wagon_info.station, depot.station, yard.station) as station,
+                       wagon_info.station as station,
                        wagon_info.wagon_status_type
                 from wagon
                 join wagon_info on wagon_info.wagon = wagon.id
                 left join depot on depot.id = wagon_info.depot
                 left join yard on yard.id = wagon_info.yard
-                where coalesce(wagon_info.station, depot.station, yard.station) = any(:stations)
+                where (wagon_info.station = any(:stations) or depot.section = :section or yard.section = :section)
                   and (wagon.dend is null or wagon.dend >= current_date)
                 order by wagon.number
                 """;

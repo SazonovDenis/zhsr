@@ -12,6 +12,14 @@
     @search="query = $event"
   >
     <!-- строка — «Список ФИО»: слева ФИО, справа где сотрудник -->
+    <!-- после всех строк: пока ничего не набрано - просьба сначала искать по ФИО, иначе ссылка «добавить», ФИО - набранный текст -->
+    <template v-if="addable" #after-options="{ query: typed, close }">
+      <!-- мягкая ссылка справа; mousedown не отбирает фокус у поля, иначе список закрылся бы до клика -->
+      <div class="text-right" @mousedown.prevent @click.stop>
+        <SoftLink v-if="typed.trim()" text="Добавить нового сотрудника" @click="add(typed, close)" />
+        <span v-else class="zs-sub">{{ t('Выполните поиск по ФИО, прежде чем добавить нового сотрудника') }}</span>
+      </div>
+    </template>
     <template #option="{ item }">
       <UserOption v-if="item.data?.user" v-bind="rowOf(item)" :no-duty="!rowOf(item).duty" place-lines />
       <UserOption v-else :name="item.text ?? ''" plain />
@@ -21,6 +29,12 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
+
+import type { StaffRow } from '@/api/staff'
+import { t } from '@/boot/i18n'
+import { openDialog } from '@/shared/components/dialog/openDialog'
+import SoftLink from '@/shared/components/form/SoftLink.vue'
+import UserAddDialog from '@/shared/components/dialog/UserAddDialog.vue'
 
 import type { Loadable } from '@/shared/loadable'
 import type { UserPlacePart } from '@/shared/components/UserOption.vue'
@@ -59,6 +73,9 @@ export interface CbUserItem {
  * shortlist — id сотрудников, которых список показывает, пока ничего не набрано (рекомендованные); выбранный другой
  * в список не подмешивается: в поле он виден (hiddenValues), а в списке только рекомендованные. Набрали текст —
  * поиск идёт по всем users. Рекомендованных нет — вместо них строка emptyText. Поле можно очистить: v-model — null.
+ *
+ * addable — сразу после всех строк списка: пока ничего не набрано, подсказка «Выполните поиск по ФИО…», набрали — ссылка «Добавить нового сотрудника»: окно добавления
+ * пользователя (UserAddDialog, ФИО из поля); заведённый сразу выбран. Войти в Систему он не может.
  */
 const props = withDefaults(
   defineProps<{
@@ -70,10 +87,25 @@ const props = withDefaults(
     shortlist?: number[] | null
     /** что написать вместо рекомендованных, если shortlist пуст; на русском */
     emptyText?: string
+    /** после всех строк списка предлагать «Добавить нового сотрудника», который сразу выбирается */
+    addable?: boolean
   }>(),
-  { placeholder: 'Выберите…', disabled: false, source: null, shortlist: null, emptyText: '' },
+  { placeholder: 'Выберите…', disabled: false, source: null, shortlist: null, emptyText: '', addable: false },
 )
 const emit = defineEmits<{ 'update:modelValue': [usr: number | null] }>()
+
+// добавленные здесь пользователи: в списке они есть, хотя вызывающий их не загружал
+const added = ref<CbUserItem[]>([])
+const all = computed(() => [...props.users, ...added.value])
+
+/** «Добавить нового сотрудника»: окно ввода по набранному тексту; заведённый сотрудник выбирается. */
+async function add(typed: string, close: () => void) {
+  close()
+  const row = await openDialog<StaffRow>(UserAddDialog, { fullName: typed })
+  if (!row) return
+  added.value = [...added.value, { id: row.id, name: row.fullName, fullName: row.fullName }]
+  emit('update:modelValue', row.id)
+}
 
 const list = useTemplateRef<InstanceType<typeof CbList>>('list')
 
@@ -93,14 +125,14 @@ function choiceOf(u: CbUserItem): ChoiceItem {
 
 /** Сотрудники списка: набран текст — все; иначе только рекомендованные. */
 const visible = computed(() => {
-  if (props.shortlist === null || query.value) return props.users
+  if (props.shortlist === null || query.value) return all.value
   const keep = new Set(props.shortlist)
-  return props.users.filter((u) => keep.has(u.id))
+  return all.value.filter((u) => keep.has(u.id))
 })
 
 // выбранный сотрудник, которого нет в списке: в поле он виден, в список не подмешивается
 const hidden = computed<ChoiceItem[]>(() => {
-  const picked = props.users.find((u) => u.id === props.modelValue)
+  const picked = all.value.find((u) => u.id === props.modelValue)
   return picked && !visible.value.some((u) => u.id === picked.id) ? [choiceOf(picked)] : []
 })
 

@@ -119,7 +119,7 @@ import { useKeptSelection, useKeptState } from '../frame/keptSelection'
 
 /** Список рейсов: фильтры и таблица. */
 
-// по умолчанию — план и выполняется, неделя вперёд
+// по умолчанию — план и выполняется, период не задан
 const router = useRouter()
 const route = useRoute()
 const dataTable = useTemplateRef<{ focus: () => void }>('dataTable')
@@ -128,7 +128,8 @@ useSearchFocus(searchField)
 const filter = reactive<TripFilter & { wagon: string }>({
   route: null,
   station: null,
-  ...sidePeriod(statesSide(FUTURE_STATES)),
+  from: null,
+  to: null,
   states: [...FUTURE_STATES],
   wagon: '',
 })

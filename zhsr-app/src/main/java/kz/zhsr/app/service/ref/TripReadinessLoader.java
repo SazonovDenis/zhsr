@@ -5,6 +5,8 @@ import kz.kis.kiscore.utils.UtCnv;
 import kz.kis.kiscore.utils.UtDb;
 import kz.kis.kisdbtools.ref.RefLoader;
 import kz.kis.kisdbtools.repository.Db;
+import kz.zhsr.app.constants.CategoryCode;
+import kz.zhsr.app.constants.CheckObject;
 import kz.zhsr.app.constants.CheckTemplateCode;
 import kz.zhsr.app.constants.TrainWagonChangeType;
 import kz.zhsr.app.constants.TrainWagonPlanStatus;
@@ -22,7 +24,6 @@ import kz.zhsr.app.service.TripReadyService;
 import kz.zhsr.app.service.TripService;
 import kz.zhsr.app.service.WagonProblems;
 import kz.zhsr.app.service.request.WagonRequests;
-import kz.zhsr.core.constants.ConductorCategory;
 import kz.zhsr.core.constants.CrewDuty;
 import kz.zhsr.core.constants.LocationType;
 import kz.zhsr.core.constants.TrainWagonKind;
@@ -174,7 +175,8 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
             requests.put(c.getWagon(), c);
         }
 
-        // проверки бригады: рейс -> пометка -> сотрудники с чек-листом по этому рейсу
+        // проверки бригады: рейс -> пометка -> сотрудники с чек-листом по этому рейсу; чек-лист без сотрудника -
+        // проверка рейса целиком (null среди сотрудников)
         Map<Long, Map<String, Set<Long>>> crewChecked = new HashMap<>();
         Map<Long, Map<String, OffsetDateTime>> crewCheckedDt = new HashMap<>();
         for (DbRec r : db.loadSql(crewChecks(), Map.of("trips", ids, "medical", CheckTemplateCode.MEDICAL,
@@ -188,6 +190,18 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                         .computeIfAbsent(code, k -> new HashSet<>()).add(r.getLong("usr"));
                 crewCheckedDt.computeIfAbsent(r.getLong("trip"), k -> new HashMap<>())
                         .merge(code, r.getDateTimeTZ("dt"), (a, b) -> a.isAfter(b) ? a : b);
+            }
+        }
+        // пометки, шаблон которых сейчас проверяет рейс целиком: первый включённый шаблон с пометкой по порядку
+        List<String> tripCodes = new ArrayList<>();
+        Set<String> seenCodes = new HashSet<>();
+        for (DbRec r : db.loadSql(crewTemplates(), Map.of("medical", CheckTemplateCode.MEDICAL,
+                "briefing", CheckTemplateCode.BRIEFING))) {
+            for (String code : CREW_CODES) {
+                if (CheckTemplateCode.has(r.getString("code"), code) && seenCodes.add(code)
+                    && r.getInt("check_object") == CheckObject.TRIP) {
+                    tripCodes.add(code);
+                }
             }
         }
 
@@ -211,7 +225,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                     "cancelled", TripStatus.CANCELLED)), "train");
         }
         Map<Long, List<DbRec>> crew = UtDb.collectGroupBy_records(db.loadSql(crew(),
-                Map.of("trips", ids, "senior", ConductorCategory.SENIOR)), "trip");
+                Map.of("trips", ids, "senior", CategoryCode.SENIOR)), "trip");
         Map<String, Object> params = TripLayerSql.params();
         params.put("trips", ids);
         Map<Long, List<DbRec>> responsibles = UtDb.collectGroupBy_records(db.loadSql(crewWagons(), params), "id");
@@ -249,7 +263,13 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
             }
             Map<String, TripCrew.Member> members = new LinkedHashMap<>();
             Map<Long, String> usrNames = new HashMap<>();
+            // должности с отметкой «не требуется» - строки бригады без сотрудника
+            Set<Long> notRequired = new HashSet<>();
             for (DbRec r : crew.getOrDefault(id, List.of())) {
+                if (r.getLong("usr") == null) {
+                    notRequired.add(r.getLong("crew_duty_type"));
+                    continue;
+                }
                 usrNames.putIfAbsent(r.getLong("usr"), r.getString("name"));
                 TripCrew.Member m = new TripCrew.Member();
                 m.setUsr(new UserRef(r.getLong("usr")));
@@ -309,8 +329,10 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                     .filter(w -> !Objects.equals(w.getLocationType(), placeType) || place == null || !place.equals(w.getPlace()))
                     .map(TripCrew.Wagon::getNumber)
                     .toList());
-            rec.put("lnp", members.values().stream().anyMatch(m -> m.getCrewDutyType() == CrewDuty.LNP));
-            rec.put("pem", members.values().stream().anyMatch(m -> m.getCrewDutyType() == CrewDuty.PEM));
+            rec.put("lnp", members.values().stream().anyMatch(m -> m.getCrewDutyType() == CrewDuty.LNP)
+                    || notRequired.contains(CrewDuty.LNP));
+            rec.put("pem", members.values().stream().anyMatch(m -> m.getCrewDutyType() == CrewDuty.PEM)
+                    || notRequired.contains(CrewDuty.PEM));
             rec.put("conductors", members.values().stream().anyMatch(m -> m.getCrewDutyType() == CrewDuty.CONDUCTOR));
             // позиции с недостачей: по каждому шаблону - в последней описи каждого едущего вагона
             Set<Long> shortItems = new HashSet<>();
@@ -334,11 +356,16 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
             if (!members.isEmpty()) {
                 for (String code : CREW_CODES) {
                     Set<Long> checked = crewChecked.getOrDefault(id, Map.of()).getOrDefault(code, Set.of());
-                    crewNotChecked.put(code, members.values().stream().map(m -> m.getUsr().getId()).distinct()
+                    // проверка рейса целиком (usr = null) проходит всей бригаде; прежние проверки сотрудников
+                    // остаются за ними
+                    boolean tripChecked = tripCodes.contains(code) && checked.stream().anyMatch(Objects::isNull);
+                    crewNotChecked.put(code, tripChecked ? List.of()
+                            : members.values().stream().map(m -> m.getUsr().getId()).distinct()
                             .filter(usr -> !checked.contains(usr)).map(usrNames::get).toList());
                 }
             }
             rec.put("crew_not_checked", crewNotChecked);
+            rec.put("crew_trip_checks", tripCodes);
             rec.put("crew_checked_dt", members.isEmpty() ? Map.of() : crewCheckedDt.getOrDefault(id, Map.of()));
             rec.put("equip_no_list", composition.stream().filter(w -> !listed.contains(w.getWagon()))
                     .map(TripCrew.Wagon::getNumber).toList());
@@ -363,6 +390,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
         ref.setConductors(rec.getBoolean("conductors"));
         ref.setCrewNotChecked((Map<String, List<String>>) rec.get("crew_not_checked"));
         ref.setCrewCheckedDt((Map<String, OffsetDateTime>) rec.get("crew_checked_dt"));
+        ref.setCrewTripChecks((List<String>) rec.get("crew_trip_checks"));
         ref.setEquipNoList((List<String>) rec.get("equip_no_list"));
         ref.setEquipShortage(rec.getInt("equip_shortage"));
         ref.setRequestOpen(rec.getInt("request_open"));
@@ -514,15 +542,32 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
     }
 
     /**
-     * Сотрудники, у которых есть чек-лист по рейсу с шаблоном с пометкой MEDICAL или BRIEFING, пометки шаблона (code,
-     * может быть несколько через запятую) и время последнего такого чек-листа. Параметры trips, medical, briefing.
+     * Включённые шаблоны с пометкой MEDICAL или BRIEFING по порядку: пометки (code, может быть несколько через
+     * запятую) и объект проверки. Параметры medical, briefing.
+     */
+    private static String crewTemplates() {
+        return """
+                select check_list_template.code, check_list_template.check_object
+                from check_list_template
+                where not check_list_template.disabled
+                  and (""" + TagSql.has("check_list_template.code", "medical") + " or "
+               + TagSql.has("check_list_template.code", "briefing") + """
+                  )
+                order by check_list_template.sort_order, check_list_template.id
+                """;
+    }
+
+    /**
+     * Сотрудники (null - проверка рейса целиком), у которых есть чек-лист по рейсу с шаблоном с пометкой MEDICAL или
+     * BRIEFING, пометки шаблона (code, может быть несколько через запятую) и время последнего такого чек-листа.
+     * Параметры trips, medical, briefing.
      */
     private static String crewChecks() {
         return """
                 select check_list.trip, check_list.usr, check_list_template.code, max(check_list.created_dt) as dt
                 from check_list
                 join check_list_template on check_list_template.id = check_list.check_list_template
-                where check_list.trip = any(:trips) and check_list.usr is not null
+                where check_list.trip = any(:trips)
                   and (""" + TagSql.has("check_list_template.code", "medical") + " or "
                + TagSql.has("check_list_template.code", "briefing") + """
                   )
@@ -581,10 +626,12 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                 select trip_crew.trip, trip_crew.usr, trip_crew.crew_duty_type,
                        coalesce(usr.full_name, usr.login) as name,
                        exists (select 1 from usr_category
+                               join category_type on category_type.id = usr_category.category_type
                                where usr_category.usr = usr.id and usr_category.dend is null
-                                 and usr_category.category_type = :senior) as senior
+                                 and""" + TagSql.has("category_type.code", "senior") + """
+                               ) as senior
                 from trip_crew
-                join usr on usr.id = trip_crew.usr
+                left join usr on usr.id = trip_crew.usr
                 where trip_crew.trip = any(:trips) and trip_crew.dend is null
                 order by usr.full_name, usr.login
                 """;

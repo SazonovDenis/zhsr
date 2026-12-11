@@ -25,6 +25,8 @@ public class TripCrew {
      * «выполнен» и «отменён» пусто */
     private List<WagonProblem> problems = List.of();
     private List<Member> crew = List.of();
+    /** должности, которые рейсу не требуются (CrewDuty: начальник поезда или ПЭМ): строка бригады без сотрудника */
+    private List<Long> notRequired = List.of();
     /** текущие отметки готовности рейса ролями (trip_ready), по времени - вычисляемое */
     private List<TripReady> ready = List.of();
     /** вошедший сотрудник записан начальником поезда рейса: действующим или сменённым в рейсе */
@@ -34,6 +36,11 @@ public class TripCrew {
     private Map<String, List<String>> crewNotChecked = Map.of();
     /** время начала последнего чек-листа проверки бригады по пометке шаблона (как TripReadiness.crewCheckedDt) */
     private Map<String, OffsetDateTime> crewCheckedDt = Map.of();
+    /** пометки проверок бригады, которые проводят по рейсу целиком, не по каждому сотруднику (как
+     * TripReadiness.crewTripChecks) */
+    private List<String> crewTripChecks = List.of();
+    /** проверки рейса целиком: пометка шаблона -> id последнего чек-листа без сотрудника; чек-листа нет - пометки нет */
+    private Map<String, Long> tripCheckLists = Map.of();
     /** прицепки и отцепки рейса: факты и ожидающие планы, по времени */
     private List<TrainChange> changes = List.of();
     /** ожидающие планы, которые надо отметить или отменить до отправления: на станции отправления рейса и вне рейса

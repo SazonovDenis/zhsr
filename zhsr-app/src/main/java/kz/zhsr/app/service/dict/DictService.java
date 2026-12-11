@@ -38,7 +38,7 @@ public class DictService {
     private record Def(String table, Function<DbRec, Map<String, Object>> record) {
     }
 
-    private static final Map<String, Def> DICTS = Map.of(
+    private static final Map<String, Def> BASE_DICTS = Map.of(
             // shortText - кратко, рядом с номером вагона: «54956 куп.»
             "WagonType", new Def("wagon_type", r -> {
                 Map<String, Object> res = rec(r, "text", r.getString("text"));
@@ -48,7 +48,14 @@ public class DictService {
             "WagonModel", new Def("model_type", r -> rec(r, "text", r.getString("text"))),
             "Depot", new Def("depot", r -> {
                 Map<String, Object> res = rec(r, "text", multiText(r.getString("name"), null, null));
-                res.put("station", r.getLong("station"));
+                res.put("section", r.getLong("section"));
+                return res;
+            }),
+            "Organization", new Def("organization", r -> rec(r, "text", r.getString("name"))),
+            // organization - организация филиала
+            "Branch", new Def("branch", r -> {
+                Map<String, Object> res = rec(r, "text", r.getString("name"));
+                res.put("organization", r.getLong("organization"));
                 return res;
             }),
             // hub - узловая станция: станция в составе участка (RouteNetwork.hubs), его добавляет records
@@ -57,10 +64,15 @@ public class DictService {
                 res.put("section", r.getLong("section"));
                 return res;
             }),
-            "Section", new Def("section", r -> rec(r, "text", r.getString("name"))),
+            // branch - филиал участка
+            "Section", new Def("section", r -> {
+                Map<String, Object> res = rec(r, "text", r.getString("name"));
+                res.put("branch", r.getLong("branch"));
+                return res;
+            }),
             "Yard", new Def("yard", r -> {
                 Map<String, Object> res = rec(r, "text", r.getString("name"));
-                res.put("station", r.getLong("station"));
+                res.put("section", r.getLong("section"));
                 return res;
             }),
             "FaultGroup", new Def("fault_group_type", r -> {
@@ -77,6 +89,21 @@ public class DictService {
                 return res;
             })
     );
+
+    // kind - слой категорий (CategoryKind), code - пометки (CategoryCode), sortOrder - порядок показа, disabled - отключена
+    private static final Map<String, Def> DICTS = withCategory();
+
+    private static Map<String, Def> withCategory() {
+        Map<String, Def> res = new HashMap<>(BASE_DICTS);
+        res.put("Category", new Def("category_type", r -> {
+            Map<String, Object> rec = rec(r, "text", r.getString("text"));
+            rec.put("kind", r.getInt("kind"));
+            rec.put("sortOrder", r.getInt("sort_order"));
+            rec.put("disabled", r.getBoolean("disabled"));
+            return rec;
+        }));
+        return Map.copyOf(res);
+    }
 
     private final Db db;
     private final CurrentUserService currentUserService;

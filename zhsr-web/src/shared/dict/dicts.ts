@@ -34,10 +34,11 @@ export const dictDefs = {
   LocationKind: { translate: 'i18n', system: true },
   TripState: { translate: 'i18n', system: true },
   RouteKind: { translate: 'i18n', system: true },
+  // слой справочника категорий (проводник, ЛНП): словарь в памяти, без таблицы
+  CategoryKind: { translate: 'i18n', system: true },
+  WagonClass: { translate: 'i18n', system: true },
   TransportType: { translate: 'i18n', system: true },
   CrewDuty: { translate: 'i18n', system: true },
-  // категория проводника
-  ConductorCategory: { translate: 'i18n', system: true },
   WorkType: { translate: 'i18n', system: true },
   // роли сотрудников; service — служба роли (id справочника Service), может не быть
   Role: { translate: 'i18n', system: true },
@@ -48,13 +49,21 @@ export const dictDefs = {
   // WagonType, Depot, Yard, Station нужны мобильной части без сети — строки выбора вагона при подаче заявки
   WagonType: { translate: 'none', offline: true },
   WagonModel: { translate: 'none' },
-  // station — станция депо
+  // section — участок депо (id справочника Section), может не быть; x, y — точка на карте, нет — точка участка
   Depot: { translate: 'multilang', offline: true },
-  // hub — узловая станция: входит в участок; section — участок станции (id справочника Section), может не быть
+  // организация — верхний уровень структуры: организация, филиал, участок
+  Organization: { translate: 'none' },
+  // филиал; organization — организация филиала (id справочника Organization)
+  Branch: { translate: 'none' },
+  // hub — узловая станция; станция входит в участок: section — участок станции (id справочника Section), может не быть
   Station: { translate: 'none', offline: true },
   // участок (узел): группа станций, между которыми вагоны и сотрудники передаются без рейса
+  // branch — филиал участка (id справочника Branch), может не быть
   Section: { translate: 'none' },
-  // station — станция парка отстоя
+  // категория сотрудника: kind — слой (CategoryKind: проводник, ЛНП), code — пометки через запятую, sortOrder — порядок
+  // показа, disabled — отключена: не предлагается при выборе
+  Category: { translate: 'none' },
+  // section — участок парка (id справочника Section), может не быть; x, y — точка на карте, нет — точка участка
   Yard: { translate: 'none', offline: true },
   // группа неисправностей; sortOrder — порядок показа; нужна мобильной части без сети — подача заявки
   FaultGroup: { translate: 'multilang', offline: true },

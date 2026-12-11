@@ -8,7 +8,8 @@
       :shortlist="shortlist"
       empty-text="Нет подходящих по роли в расположении, ищите по ФИО"
       :source="usersLoad"
-      :disabled="disabled || locked || !!name.trim()"
+      addable
+      :disabled="disabled || locked"
     />
     <InfoBox v-if="warning.length" kind="warning">
       <span v-for="(part, i) in warning" :key="i" :class="part.bold ? 'text-weight-bold' : 'text-weight-regular'">{{
@@ -20,14 +21,6 @@
         part.text
       }}</span>
     </InfoBox>
-    <!-- другого сотрудника — окном выбора или ФИО строкой; указывает только администратор; выбор и строка взаимно
-         блокируются -->
-    <TextInput
-      v-model="name"
-      placeholder="Или введите ФИО"
-      :disabled="disabled || locked || otherPicked"
-      @update:model-value="onName"
-    />
   </div>
 </template>
 
@@ -38,7 +31,6 @@ import type { TransferUser } from '@/api/transfers'
 import { t } from '@/boot/i18n'
 import type { CbUserItem } from '@/shared/components/choice/CbUser.vue'
 import CbUser from '@/shared/components/choice/CbUser.vue'
-import TextInput from '@/shared/components/form/TextInput.vue'
 import { RoleType } from '@/shared/constants/systemDicts'
 import { compareText } from '@/shared/format'
 import { useLoad } from '@/shared/loadable'
@@ -48,8 +40,8 @@ import { currentUser, isMe } from '@/shared/user'
 import InfoBox from '@/shared/components/InfoBox.vue'
 
 /**
- * Сдающий или принявший вагоны в акте (v-model — id сотрудника): выбором в CbUser из сотрудников (load) или ФИО строкой
- * (v-model:name); выбор и строка взаимно блокируются. В списке сотрудники по расположениям: первая группа — расположение акта (place), затем остальные по
+ * Сдающий или принявший вагоны в акте (v-model — id сотрудника): выбором в CbUser из сотрудников (load); нужного нет —
+ * «Добавить нового сотрудника» в конце списка. В списке сотрудники по расположениям: первая группа — расположение акта (place), затем остальные по
  * названию. Без набранного текста — сотрудники узла с нужной ролью; при поиске — все. Выбранный сотрудник не из участка акта — предупреждение под полем.
  * disabled — не хватает параметров акта (расположение).
  */
@@ -60,8 +52,6 @@ const props = defineProps<{
   disabled: boolean
   /** только просмотр: список грузится, чтобы показать сотрудника, но менять его нельзя */
   locked?: boolean
-  /** кого выбирать, когда ФИО строкой стёрто: id сотрудника или null — никого */
-  fallback: number | null
   /** участок акта: где сотрудник должен находиться; null — не выбран */
   node: ActNode | null
   /** расположение акта, где сотрудник должен находиться: название («депо Астана») и станция; null — не выбрано */
@@ -71,7 +61,6 @@ const props = defineProps<{
 }>()
 
 const model = defineModel<number | null>({ default: null })
-const name = defineModel<string>('name', { default: '' })
 
 const users = shallowRef<TransferUser[]>([])
 
@@ -127,9 +116,6 @@ const rows = computed<CbUserItem[]>(() => {
 // рекомендованные: сотрудники узла акта с нужной ролью; пока ничего не набрано, список показывает их
 const shortlist = computed(() => users.value.filter((u) => u.recommended).map((u) => u.id))
 
-// выбран сотрудник, не выбираемый по умолчанию: строка ФИО заблокирована
-const otherPicked = computed(() => model.value !== null && model.value !== props.fallback)
-
 const warning = computed(() =>
   userWarning(
     users.value.find((u) => u.id === model.value),
@@ -143,10 +129,5 @@ const roleWarning = computed(() => {
   if (!u || u.roles.includes(RoleType.ADMIN) || u.roles.includes(props.role)) return []
   return userRoleWarning(props.role)
 })
-
-/** Ввод ФИО строкой снимает выбор сотрудника, а при пустой строке выбран снова текущий пользователь. */
-function onName(value: string) {
-  model.value = value.trim() ? null : props.fallback
-}
 </script>
 

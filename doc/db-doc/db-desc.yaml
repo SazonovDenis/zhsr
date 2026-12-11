@@ -13,13 +13,13 @@ diagrams:
   wagon_location_status:
     title: "Вагоны: перемещение и смена состояния"
     description: "Главные журналы для любых изменений вагона. Другие таблицы могут хранить дополнительную информацию, но ссылаются сюда."
-    tables: [ wagon_location, wagon_status, wagon_responsible: { hide_references: [ "created_by_usr" ] }, wagon_responsible_usr, wagon_edit: { hide_references: [ "wagon", "created_by_usr" ] }, wagon, depot: { hide_references: [ "station" ] }, yard: { hide_references: [ "station" ] }, station, trip, location_type, usr ]
+    tables: [ wagon_location, wagon_status, wagon_responsible: { hide_references: [ "created_by_usr" ] }, wagon_responsible_usr, wagon_edit: { hide_references: [ "wagon", "created_by_usr" ] }, wagon, depot, yard, station, trip, location_type, usr ]
     hide_fields: [ "depot", "yard", "station" , "wagon", "trip", "location_type", "usr" ]
 
   transfer_act:
     title: "Передача вагонов между депо, станцией и парком отстоя"
     description: "Акт приёма-передачи вагонов между станцией, её депо и парками отстоя"
-    tables: [ wagon, transfer_act, transfer_act_wagon, transfer_act_check_list, check_list, act_status_type, act_cancellation, station, depot: { hide_references: [ "station" ] }, yard: { hide_references: [ "station" ] }, wagon_location: { hide_references: [ "station", "depot", "wagon", "yard" ] }, wagon_responsible: { hide_references: [ "wagon", "created_by_usr" ] } ]
+    tables: [ wagon, transfer_act, transfer_act_wagon, transfer_act_check_list, check_list, act_status_type, act_cancellation, station, depot, yard, wagon_location: { hide_references: [ "station", "depot", "wagon", "yard" ] }, wagon_responsible: { hide_references: [ "wagon", "created_by_usr" ] } ]
     hide_fields: [ "wagon", "act_status_type", "station", "depot", "yard", "wagon_location", "wagon_responsible" ]
     top: [ transfer_act_wagon, act_cancellation, act_status_type ]
 
@@ -67,7 +67,7 @@ diagrams:
   system_dict:
     title: "Справочники: системные константы"
     description: "Значения отражены в константах кода (kz.zhsr.core.constants) и меняются только вместе с кодом. Данные - zhsr-database/src/main/resources/db/dict/*.tsv, загружаются при создании БД. В администрировании не редактируются."
-    tables: [ role_type, service, category_type, transport_type, location_type, trip_status_type, crew_duty_type, act_status_type, work_type, wagon_status_type, request_status_type, severity_type ]
+    tables: [ role_type, service, transport_type, location_type, trip_status_type, crew_duty_type, act_status_type, work_type, wagon_status_type, request_status_type, severity_type ]
 
   fault_type:
     title: "Справочник: типы неисправностей"
@@ -76,13 +76,13 @@ diagrams:
 
   wagon:
     title: "Справочник: вагоны"
-    tables: [ wagon, wagon_type, model_type, wagon_relation, depot, section, station, wagon_info: { hide_references: [ station, depot ] } ]
-    hide_fields: [ station ]
+    tables: [ wagon, wagon_type, model_type, wagon_relation, route_wagon, route, depot, section, station, wagon_info: { hide_references: [ station, depot ] } ]
+    hide_fields: [ station, route ]
 
   route:
     title: "Справочник: маршруты"
-    tables: [ route, route_station, depot, station, transport_type ]
-    hide_fields: [ "transport_type" ]
+    tables: [ route, route_station, route_wagon, wagon, depot, station, transport_type ]
+    hide_fields: [ "transport_type", "wagon" ]
 
   stage:
     title: "Железные дороги: станции и перегоны"
@@ -90,11 +90,33 @@ diagrams:
     tables: [ station, station_point, stage, stage_point, route_station, route ]
     hide_fields: [ "route" ]
 
-  usr:
-    title: "Сотрудники: роли, депо, службы и категории"
-    tables: [ usr, usr_role, role_type, usr_relation, usr_location, usr_category, depot: { hide_references: [ "station" ] }, section, service, category_type ]
-    hide_fields: [ role_type, depot, section, service, category_type ]
-    top: [ role_type, depot, section, service, category_type ]
+  org_struct:
+    title: "Организационная структура"
+    description: |
+      Организация - обычная запись organization; у организации не нашей филиалов и участков нет. Наша организация -
+      организация сотрудников рейсов: db_info.organization.
+    tables: [ organization, branch, section, station, depot, yard ]
+    #top: [ organization, branch, section ]
+
+  usr_org:
+    title: "Сотрудники: принадлежность и расположение"
+    description: |
+      Организация сотрудника - usr.organization, обязательна; наша организация - db_info.organization. Принадлежность
+      (usr_relation) и расположение (usr_location) у сотрудников нашей организации обычно есть, у остальных - как
+      задано. Расположение сотрудника (usr_location) - станция или рейс.
+    tables: [ usr, usr_relation, usr_location, db_info, organization, branch: { hide_references: [ organization ] }, depot: { hide_references: [ section ] }, yard: { hide_references: [ section ] }, station: { hide_references: [ section ] }, section: { hide_references: [ branch ] }, trip: { hide_references: [ departed_by_usr, arrived_by_usr ] } ]
+    hide_fields: [ organization, branch, depot, yard, section, station, trip ]
+    #top: [ usr_location, station, depot, yard, trip ]
+    top: [ usr_relation, station, depot, yard, trip, section, branch ]
+
+  usr_role:
+    title: "Сотрудники: роли, службы и категории"
+    description: |
+      Роли сотрудника задают usr_role, категории - usr_category. Войти в Систему может сотрудник с логином и паролем,
+      учётная запись которого включена; принадлежность организации и наличие ролей на возможность входа не влияют.
+    tables: [ usr, usr_role, usr_category, category_type, role_type, service ]
+    hide_fields: [ role_type, service, category_type ]
+    bottom: [ usr_role, role_type, service ]
 
   check_list_struct:
     title: "Чек-листы: структура"
@@ -167,28 +189,35 @@ tables:
         constants_from: zhsr-database/src/main/resources/db/dict/role_type.tsv
 
   category_type:
-    title: "Категория проводника"
+    title: "Категория сотрудника"
     description: |
-      Системный справочник.
-    constants_from: zhsr-database/src/main/resources/db/dict/category_type.tsv
+      Справочник ведёт администратор. Поле `kind` ("Для кого"): 1 - категории проводника, 2 - категории ЛНП
+      (константы CategoryKind в коде). В `code` - код: пометки через запятую (см. tz.entities.md, раздел "Пометки (теги) справочников"):
+      `category:senior` отмечает категорию "старший проводник".
     columns:
+      kind:
+        title: "Для кого"
+        description: "1 - проводник, 2 - ЛНП"
       text:
         title: "Значение"
       code:
         title: "Код"
-        description: "Уникален"
+        description: "Пометки через запятую; не уникальны, можно не указывать"
+      sort_order:
+        title: "Порядок показа"
+      disabled:
+        title: "Отключена"
 
   usr_category:
-    title: "Категория проводника у сотрудника"
+    title: "Категория сотрудника"
     description: |
       Запись действует с dbeg по dend (не включая); dend пуст - текущая запись. У сотрудника в каждый момент не больше
-      одной категории.
+      одной категории каждого вида (`category_type.kind`, "Для кого"): периоды одного вида не пересекаются (триггер).
     columns:
       usr:
         title: "Сотрудник"
       category_type:
         title: "Категория"
-        constants_from: zhsr-database/src/main/resources/db/dict/category_type.tsv
       dbeg:
         title: "Начало периода"
       dend:
@@ -198,27 +227,33 @@ tables:
   usr_relation:
     title: "Принадлежность сотрудника"
     description: |
-      Депо или участок, к которым сотрудник приписан постоянно, как вагон к депо приписки; заполняется редко. Ровно одно
-      из depot и section; участок сотрудника с депо - участок станции депо. Запись действует с dbeg по dend (не
+      Филиал, участок, станция, депо или парк отстоя, к которым сотрудник приписан постоянно, как вагон к депо
+      приписки; заполняется редко. Ровно одно из branch, section, station, depot и yard. Запись действует с dbeg по dend (не
       включая); dend пуст - текущая запись. Сотрудник в каждый момент имеет не больше одной записи.
     columns:
       usr:
         title: "Сотрудник"
-      depot:
-        title: "Депо"
-      section:
-        title: "Участок"
       dbeg:
         title: "Начало периода"
       dend:
         title: "Конец периода"
         description: "Пусто - текущая запись"
+      branch:
+        title: "Филиал"
+      section:
+        title: "Участок"
+      depot:
+        title: "Депо"
+      station:
+        title: "Станция"
+      yard:
+        title: "Парк отстоя"
 
   usr_location:
     title: "Расположение сотрудника"
     description: |
-      Журнал текущего расположения сотрудника: станция или рейс, как wagon_location; пополняется отметками рейсов
-      бригады и ручной правкой. Записей нет - сотрудник на станции депо из usr_relation. Запись действует с dbeg по
+      Журнал текущего расположения сотрудника: станция, депо, парк отстоя или рейс, как wagon_location; пополняется отметками рейсов
+      бригады и ручной правкой; расположение есть у каждого сотрудника. Запись действует с dbeg по
       dend (не включая); dend пуст - текущая запись.
     columns:
       usr:
@@ -230,23 +265,29 @@ tables:
         description: "Пусто - текущая запись"
       location_type:
         title: "Вид расположения"
-        description: "Задаёт, какая из ссылок заполнена: станция или рейс"
+        description: "Задаёт, какая из ссылок заполнена: станция, депо, парк отстоя или рейс"
         constants_from: zhsr-database/src/main/resources/db/dict/location_type.tsv
       station:
         title: "Расположение: станция"
+      depot:
+        title: "Расположение: депо"
+      yard:
+        title: "Расположение: парк отстоя"
       trip:
         title: "Расположение: рейс"
 
   section:
     title: "Участок"
     description: |
-      Узел: группа станций, между которыми вагоны и сотрудники передаются без рейса; между участками - только рейсом.
-      Участок депо и парка отстоя - участок их станции.
+      Транспортный узел: группа станций, между которыми вагоны и сотрудники передаются без рейса; между участками - только рейсом.
     columns:
       code:
         title: "Код участка"
       name:
         title: "Название"
+      branch:
+        title: "Филиал"
+        description: "Пусто - участок не отнесён к филиалу"
       x:
         title: "Долгота"
         description: "Градусы, WGS 84; пусто - координат нет; x и y заданы вместе"
@@ -299,6 +340,35 @@ tables:
       lang:
         title: "Язык интерфейса"
         description: "ru, kk, en; на этом языке сотрудник получает уведомления в Telegram; пусто - ru"
+      organization:
+        title: "Организация сотрудника"
+        description: "Обязательна; совпадает с db_info.organization - сотрудник нашей организации"
+
+  organization:
+    title: "Организация"
+    description: |
+      Верхний уровень организационной структуры; указывает организацию сотрудника. Список задаёт
+      заказчик, администратор правит его в администрировании.
+    columns:
+      code:
+        title: "Код организации"
+        description: "Уникален"
+      name:
+        title: "Название"
+
+  branch:
+    title: "Филиал"
+    description: |
+      Филиал организации. Депо филиалом не является. Список задаёт заказчик, администратор правит его в
+      администрировании.
+    columns:
+      code:
+        title: "Код филиала"
+        description: "Уникален"
+      name:
+        title: "Название"
+      organization:
+        title: "Организация"
 
   depot:
     title: "Депо"
@@ -310,23 +380,33 @@ tables:
         description: "Уникален в компании; пусто - не задан"
       name:
         title: "Название"
-      station:
-        title: "Расположение депо"
-        description: "Задаёт территориальную привязку"
+      section:
+        title: "Участок"
+      x:
+        title: "Долгота"
+        description: "Точка на карте; пусто - точка участка"
+      y:
+        title: "Широта"
+        description: "Точка на карте; пусто - точка участка"
 
   yard:
     title: "Парк отстоя"
     description: |
-      Место расположения вагонов при станции, как депо.
+      Место расположения вагонов, равноправное со станцией и депо.
     columns:
       code:
         title: "Код парка отстоя"
         description: "Уникален в компании"
       name:
         title: "Название"
-      station:
-        title: "Расположение парка отстоя"
-        description: "Задаёт территориальную привязку"
+      section:
+        title: "Участок"
+      x:
+        title: "Долгота"
+        description: "Точка на карте; пусто - точка участка"
+      y:
+        title: "Широта"
+        description: "Точка на карте; пусто - точка участка"
 
   wagon:
     title: "Вагон"
@@ -654,6 +734,18 @@ tables:
         title: "Пассажирский или грузовой"
         constants_from: zhsr-database/src/main/resources/db/dict/transport_type.tsv
 
+  route_wagon:
+    title: "Вагон маршрута"
+    description: |
+      Вагоны, отобранные для назначения в рейсы по маршруту. Один вагон может быть назначен на несколько маршрутов, на маршруте может быть
+      много вагонов.
+    columns:
+      route:
+        title: "Маршрут"
+      wagon:
+        title: "Вагон"
+        description: "Пара маршрут и вагон уникальна"
+
   route_station:
     title: "Станция маршрута"
     description: |
@@ -686,12 +778,15 @@ tables:
   db_info:
     title: "Идентификатор БД"
     description: |
-      Одна строка: идентификатор серверной БД, новый при каждом пересоздании БД. Локальная БД браузера сверяет его с
-      сервером: идентификатор другой - локальные данные стираются.
+      Одна строка: идентификатор серверной БД, новый при каждом пересоздании БД, и наша организация. Локальная БД
+      браузера сверяет идентификатор с сервером: идентификатор другой - локальные данные стираются.
     columns:
       db_guid:
         title: "Идентификатор БД"
         description: "zhsr-<имя tenant>-<8 случайных hex-символов>"
+      organization:
+        title: "Наша организация"
+        description: "Организация сотрудников, которые работают в рейсах; указывает администратор, загружается при старте приложения"
       demo:
         title: "Демо-БД"
         description: "БД загружена с демо-данными: страница входа показывает быстрый вход демо-пользователями"
@@ -1137,10 +1232,10 @@ tables:
         constants_from: zhsr-database/src/main/resources/db/dict/act_status_type.tsv
       transferred_by_usr:
         title: "Кто сдал"
-        description: "Сотрудник, оформивший акт или выбранный в списке; если сдающий введён строкой - оформивший акт"
+        description: "Сотрудник, оформивший акт или выбранный в списке"
       transferred_by_name:
         title: "Кто сдал: строкой"
-        description: "ФИО сдающего, когда он не выбран из сотрудников; тогда показывается вместо transferred_by_usr"
+        description: "Не заполняется: ФИО строкой больше не вводят; значения в прежних актах показываются вместо transferred_by_usr"
       transferred_dt:
         title: "Когда сдан"
       created_by_usr:
@@ -1151,7 +1246,7 @@ tables:
         description: "Пусто, пока приём не подтверждён (когда находится в процессе передачи)"
       received_by_name:
         title: "Кто принял: строкой"
-        description: "ФИО принявшего, когда он не выбран из сотрудников; тогда показывается вместо received_by_usr"
+        description: "Не заполняется: ФИО строкой больше не вводят; значения в прежних актах показываются вместо received_by_usr"
       received_dt:
         title: "Когда принят или отказано"
         description: "Пусто, пока приём не подтверждён (когда находится в процессе передачи)"

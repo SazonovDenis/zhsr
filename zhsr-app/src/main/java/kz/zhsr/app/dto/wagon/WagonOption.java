@@ -15,6 +15,8 @@ public class WagonOption {
     private String number;
     /** тип вагона (wagon_type) */
     private long wagonType;
+    /** класс вагона (константы WagonClass) */
+    private int wagonClass;
     /** вид расположения (location_type); null - расположение не задано */
     private Long locationType;
     /** место расположения по виду: станция (station), депо (depot), парк отстоя (yard) или рейс (trip); null - не задано */

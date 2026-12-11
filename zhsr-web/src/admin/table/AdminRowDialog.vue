@@ -1,9 +1,9 @@
 <template>
   <FormDialog
     v-model:show="show"
-    min-height="lg"
+    :min-height="isOurs ? '0' : 'lg'"
     :width="hasMap ? '70rem' : '35rem'"
-    :title="row ? 'Изменение записи' : 'Новая запись'"
+    :title="isOurs ? 'Наша организация' : row ? 'Изменение записи' : 'Новая запись'"
     :ok-text="row ? 'Сохранить' : 'Добавить'"
     :running="running"
     :error="error"
@@ -11,9 +11,17 @@
   >
     <div class="admin-row__body" :class="{ 'admin-row__body--map': hasMap }">
       <div class="admin-row__fields">
-        <FormSection v-for="g in groups" :key="g.title" :title="g.title">
+        <FormSection v-for="(g, i) in groups" :key="i" :title="g.title">
           <FormField v-for="f in g.fields" :key="f.col.name" :label="label(f.col)" @focusin="onFocus(f)">
             <CbSegment v-if="f.col.type === 'BOOL'" v-model="f.choice" single required :values="yesNo" />
+            <CbList
+              v-else-if="f.col.dict"
+              v-model="f.choice"
+              single
+              placeholder="Выберите…"
+              :values="dictChoices(f.col.dict as DictName)"
+              :source="dictSource(f.col.dict as DictName)"
+            />
             <CbList
               v-else-if="f.col.type === 'REF'"
               :ref="(el) => setList(f, el)"
@@ -31,6 +39,7 @@
             />
           </FormField>
         </FormSection>
+        <div v-if="isOurs" class="zs-sub">{{ t(OURS_HINT) }}</div>
         <!-- пояснение к карте: внизу, у её края -->
         <div v-if="hint" class="admin-row__hint zs-sub">{{ t(hint) }}</div>
       </div>
@@ -51,7 +60,7 @@
 
     <template #actions-left>
       <q-btn
-        v-if="row"
+        v-if="row && !isOurs"
         no-caps
         unelevated
         outline
@@ -75,6 +84,8 @@ import { t } from '@/boot/i18n'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
 import type { ChoiceId, ChoiceItem } from '@/shared/components/choice/choice'
+import { dictChoices, dictSource } from '@/shared/dict/dictChoices'
+import type { DictName } from '@/shared/dict/dicts'
 import CbList from '@/shared/components/choice/CbList.vue'
 import CbSegment from '@/shared/components/choice/CbSegment.vue'
 import { provideBusy } from '@/shared/busy'
@@ -149,7 +160,10 @@ const hasPoint = !!fieldX && !!fieldY
 const mapDef = ADMIN_MAPS[props.table.name] ?? null
 const hasMap = !!mapDef
 // разделы формы; поле вне разделов — в первом
-const sections = mapDef?.sections ?? [{ title: props.table.title, fields: [] }]
+// наша организация (db_info): заголовок диалога уже называет её, у раздела заголовка нет
+const isOurs = props.table.name === 'db_info'
+const OURS_HINT = 'Наша организация — определяет принадлежность сотрудников, которые смогут работать в рейсах'
+const sections = mapDef?.sections ?? [{ title: isOurs ? '' : props.table.title, fields: [] }]
 const groups = sections.map((section, i) => ({
   title: section.title,
   fields: fields.filter((f) => {
@@ -258,7 +272,7 @@ function values(): Record<string, unknown> {
   const res: Record<string, unknown> = {}
   for (const f of fields) {
     if (f.col.type === 'BOOL') res[f.col.name] = f.choice === 'yes'
-    else if (f.col.type === 'REF') res[f.col.name] = f.choice
+    else if (f.col.type === 'REF' || f.col.dict) res[f.col.name] = f.choice
     else if (f.col.type === 'DATE') res[f.col.name] = f.date
     else res[f.col.name] = f.text.trim() || null
   }

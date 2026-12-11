@@ -48,7 +48,9 @@ final class ListSql {
     static SqlQuery wagons(WagonFilter filter, Visibility.Access access, ListSort sort, Integer limit) {
         SqlWhere where = new SqlWhere();
         where.visible(
-                access.byDepot() ? (access.depot() == null ? "true" : "wagon_relation.depot = :visDepot") : null,
+                place(access, "wagon_relation.depot = :visDepot", """
+                        coalesce(wagon_relation.section,
+                                 (select depot.section from depot where depot.id = wagon_relation.depot)) = :visSection"""),
                 access.wagonTrips().isEmpty() ? null : "wagon.id in " + TripWagonSql.wagonsOfAny("visWagonTrips"),
                 access.wagons().isEmpty() ? null : "wagon.id = any(:visWagons)",
                 access);
@@ -69,38 +71,21 @@ final class ListSql {
         }
         String place = plan ? "wagon_at" : "wagon_info";
         if (filter.station() != null) {
-            where.add(plan ? """
-                    ((wagon_at.location_type = :stationType and wagon_at.place = :station)
-                     or (wagon_at.location_type = :depotType
-                         and wagon_at.place in (select depot.id from depot where depot.station = :station))
-                     or (wagon_at.location_type = :yardType
-                         and wagon_at.place in (select yard.id from yard where yard.station = :station)))"""
-                    : """
-                    (wagon_info.station = :station
-                     or wagon_info.depot in (select depot.id from depot where depot.station = :station)
-                     or wagon_info.yard in (select yard.id from yard where yard.station = :station))""",
-                    "station", filter.station());
+            where.add(plan ? "(wagon_at.location_type = :stationType and wagon_at.place = :station)"
+                    : "wagon_info.station = :station", "station", filter.station());
         }
         if (filter.section() != null) {
             where.add(plan ? """
                     ((wagon_at.location_type = :stationType
                       and wagon_at.place in (select station.id from station where station.section = :section))
                      or (wagon_at.location_type = :depotType
-                         and wagon_at.place in (select depot.id from depot
-                                                join station on station.id = depot.station
-                                                where station.section = :section))
+                         and wagon_at.place in (select depot.id from depot where depot.section = :section))
                      or (wagon_at.location_type = :yardType
-                         and wagon_at.place in (select yard.id from yard
-                                                join station on station.id = yard.station
-                                                where station.section = :section)))"""
+                         and wagon_at.place in (select yard.id from yard where yard.section = :section)))"""
                     : """
                     (wagon_info.station in (select station.id from station where station.section = :section)
-                     or wagon_info.depot in (select depot.id from depot
-                                             join station on station.id = depot.station
-                                             where station.section = :section)
-                     or wagon_info.yard in (select yard.id from yard
-                                            join station on station.id = yard.station
-                                            where station.section = :section))""",
+                     or wagon_info.depot in (select depot.id from depot where depot.section = :section)
+                     or wagon_info.yard in (select yard.id from yard where yard.section = :section))""",
                     "section", filter.section());
         }
         if (filter.trip() != null) {
@@ -108,11 +93,16 @@ final class ListSql {
             where.add("wagon.id in " + TripWagonSql.wagonsOf("trip"), "trip", filter.trip());
             TripWagonSql.PARAMS.forEach(where::param);
         }
+        if (filter.route() != null) {
+            where.add("wagon.id in (select route_wagon.wagon from route_wagon where route_wagon.route = :route)",
+                    "route", filter.route());
+        }
         where.any(place + ".location_type", "locationKinds", filter.locationKinds());
         where.any(place + ".wagon_status_type", "states", filter.states());
+        where.any("wagon.wagon_class", "classes", filter.classes());
 
         return where.query(with + """
-                select wagon.id, wagon.number, wagon.wagon_type, wagon.model_type,
+                select wagon.id, wagon.number, wagon.wagon_type, wagon.wagon_class, wagon.model_type,
                        wagon_relation.depot, wagon_relation.section,
                        wagon_info.location_type,
                        coalesce(wagon_info.station, wagon_info.depot, wagon_info.yard, wagon_info.trip) as place,
@@ -248,7 +238,7 @@ final class ListSql {
     static SqlQuery trips(TripFilter filter, Visibility.Access access, ListSort sort) {
         SqlWhere where = new SqlWhere();
         where.visible(
-                access.byDepot() ? (access.depot() == null ? "true" : routeViaDepot("trip.route")) : null,
+                place(access, routeViaDepot("trip.route"), routeViaSection("trip.route")),
                 access.trips().isEmpty() ? null : "trip.id = any(:visTrips)",
                 access.lnp() == null ? null : lnpTrip(),
                 access);
@@ -275,9 +265,10 @@ final class ListSql {
                     exists (select 1 from train_wagon
                             join wagon on wagon.id = train_wagon.wagon
                             where train_wagon.train = trip.train and strpos(wagon.number, :wagon) > 0
-                              and (train_wagon.dend is null
-                                   or train_wagon.dend >= coalesce(trip.departed_dt, trip.planned_dt)))""",
+                              and""" + " " + TripWagonSql.WHERE.replace("\n", " ") + ")",
                     "wagon", filter.wagon().trim());
+            // состав рейса по слою его статуса, как у вагонов рейса: вагон, которого в составе нет, рейс не находит
+            TripWagonSql.PARAMS.forEach(where::param);
         }
         if (filter.from() != null) {
             // рейс, идущий в периоде, виден и если отправился раньше from
@@ -325,7 +316,7 @@ final class ListSql {
     static SqlQuery routes(RouteFilter filter, Boolean active, Visibility.Access access, ListSort sort) {
         SqlWhere where = new SqlWhere();
         where.visible(
-                access.byDepot() ? (access.depot() == null ? "true" : routeViaDepot("route.id")) : null,
+                place(access, routeViaDepot("route.id"), routeViaSection("route.id")),
                 access.trip() == null ? null : "route.id = (select trip.route from trip where trip.id = :visTrip)",
                 null,
                 access);
@@ -344,11 +335,33 @@ final class ListSql {
     }
 
     /**
-     * Маршрут route идёт через станцию депо :visDepot.
+     * Условие видимости по месту: открыт участок сотрудника - sectionCond; депо из фильтра - depotCond; открыто всё -
+     * "true"; по месту не открыто - null.
+     */
+    private static String place(Visibility.Access access, String depotCond, String sectionCond) {
+        if (!access.byPlace()) {
+            return null;
+        }
+        return access.section() != null ? sectionCond : access.depot() != null ? depotCond : "true";
+    }
+
+    /**
+     * Маршрут route идёт через станцию участка :visSection.
+     */
+    private static String routeViaSection(String route) {
+        return """
+                exists (select 1 from route_station join station on station.id = route_station.station
+                        where route_station.route = %s and station.section = :visSection)""".formatted(route);
+    }
+
+    /**
+     * Маршрут route идёт через станцию участка депо :visDepot.
      */
     private static String routeViaDepot(String route) {
         return """
-                exists (select 1 from route_station join depot on depot.station = route_station.station
+                exists (select 1 from route_station
+                        join station on station.id = route_station.station
+                        join depot on depot.section = station.section
                         where route_station.route = %s and depot.id = :visDepot)""".formatted(route);
     }
 

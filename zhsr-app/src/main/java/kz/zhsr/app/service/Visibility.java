@@ -15,8 +15,9 @@ import java.util.Map;
  * Настройка - карта {@link #BY_ROLE} «роль - область видимости». Сотрудник с несколькими ролями видит
  * объединение того, что открывает каждая роль. Роль, которой нет в карте, ничего не открывает.
  * <p>
- * Фильтр по депо приходит от фронта всегда как id депо или пусто. Роль с {@link Scope#OWN_DEPOT} подменяет его депо
- * сотрудника; роль с {@link Scope#ANY_DEPOT} оставляет как пришло (пусто - все депо).
+ * Фильтр по депо приходит от фронта всегда как id депо или пусто. Роль с {@link Scope#OWN_SECTION} открывает только
+ * участок сотрудника (участок его места принадлежности), фильтр по депо ей не нужен; роль с {@link Scope#ANY_DEPOT}
+ * оставляет фильтр как пришёл (пусто - все депо).
  */
 @Service
 public class Visibility {
@@ -30,9 +31,10 @@ public class Visibility {
          */
         ANY_DEPOT,
         /**
-         * Только депо сотрудника, принудительно; депо нет - роль ничего не открывает.
+         * Только участок сотрудника, принудительно: вагоны, приписанные к участку, и рейсы через станции участка;
+         * участка нет - роль ничего не открывает.
          */
-        OWN_DEPOT,
+        OWN_SECTION,
         /**
          * Только текущий рейс сотрудника: рейс, его маршрут и все вагоны его состава; рейса нет - ничего.
          */
@@ -61,10 +63,10 @@ public class Visibility {
             Map.entry(RoleType.SCHEDULER, Scope.ANY_DEPOT),
             Map.entry(RoleType.MEDIC, Scope.ANY_DEPOT),
             Map.entry(RoleType.OPERATOR, Scope.ANY_DEPOT),
-            Map.entry(RoleType.MASTER, Scope.OWN_DEPOT),
-            Map.entry(RoleType.RECEIVER, Scope.OWN_DEPOT),
-            Map.entry(RoleType.EQUIPPER, Scope.OWN_DEPOT),
-            Map.entry(RoleType.CLEANING, Scope.OWN_DEPOT),
+            Map.entry(RoleType.MASTER, Scope.OWN_SECTION),
+            Map.entry(RoleType.RECEIVER, Scope.OWN_SECTION),
+            Map.entry(RoleType.EQUIPPER, Scope.OWN_SECTION),
+            Map.entry(RoleType.CLEANING, Scope.OWN_SECTION),
             Map.entry(RoleType.LNP, Scope.OWN_LNP_TRIPS),
             Map.entry(RoleType.PEM, Scope.OWN_TRIP),
             Map.entry(RoleType.CONDUCTOR, Scope.OWN_WAGON)
@@ -73,8 +75,9 @@ public class Visibility {
     /**
      * Что открыто сотруднику. Пустые части ничего не открывают; всё пусто - сотрудник не видит ничего.
      *
-     * @param byDepot      открыты данные по депо
-     * @param depot        депо для фильтра, если byDepot; null - все депо
+     * @param byPlace      открыты данные по месту: по депо из фильтра, по участку сотрудника или все
+     * @param depot        депо из фильтра, если открыты любые депо; null - все депо
+     * @param section      участок сотрудника, если открыт только он; null - участок не ограничивает
      * @param trip         открыт текущий рейс сотрудника и его маршрут; null - нет
      * @param wagonTrips   рейсы, чей состав открыт целиком: текущий рейс trip и плановый рейс сотрудника, по которому
      *                     он выбирает вагон в заявке; пусто - нет
@@ -83,7 +86,7 @@ public class Visibility {
      *                     если открыт текущий; пусто - нет
      * @param lnp          в списке рейсов открыты все рейсы, где этот сотрудник (usr.id) - начальник поезда; null - нет
      */
-    public record Access(boolean byDepot, Long depot, Long trip, List<Long> wagonTrips, List<Long> wagons,
+    public record Access(boolean byPlace, Long depot, Long section, Long trip, List<Long> wagonTrips, List<Long> wagons,
                          List<Long> trips, Long lnp) {
         public Access {
             wagonTrips = wagonTrips == null ? List.of() : List.copyOf(wagonTrips);
@@ -106,7 +109,7 @@ public class Visibility {
      */
     public Access access(CurrentUser user, Long requestedDepot) {
         boolean anyDepot = false;
-        boolean ownDepot = false;
+        boolean ownSection = false;
         boolean ownTrip = false;
         boolean ownWagon = false;
         boolean ownLnpTrips = false;
@@ -117,15 +120,16 @@ public class Visibility {
             }
             switch (scope) {
                 case ANY_DEPOT -> anyDepot = true;
-                case OWN_DEPOT -> ownDepot = true;
+                case OWN_SECTION -> ownSection = true;
                 case OWN_TRIP -> ownTrip = true;
                 case OWN_WAGON -> ownWagon = true;
                 case OWN_LNP_TRIPS -> ownLnpTrips = true;
             }
         }
 
-        boolean byDepot = anyDepot || (ownDepot && user.depot() != null);
-        Long depot = anyDepot ? requestedDepot : user.depot();
+        boolean byPlace = anyDepot || (ownSection && user.section() != null);
+        Long depot = anyDepot ? requestedDepot : null;
+        Long section = anyDepot ? null : user.section();
 
         CurrentUser.Trip trip = user.trip();
         List<Long> wagons = ownWagon && trip != null ? trip.wagons() : List.of();
@@ -160,7 +164,7 @@ public class Visibility {
                 }
             }
         }
-        return new Access(byDepot, byDepot ? depot : null, tripId, wagonTrips, wagons, trips,
+        return new Access(byPlace, byPlace ? depot : null, byPlace ? section : null, tripId, wagonTrips, wagons, trips,
                 ownLnpTrips ? user.id() : null);
     }
 

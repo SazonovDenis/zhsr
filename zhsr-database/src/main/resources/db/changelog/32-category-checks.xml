@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- Слой привязки не хранится: это category_type.kind категории привязки (usr_category.category_type - обычная
+         ссылка). Правила, которые ограничение одной таблицы выразить не может, проверяют триггеры. -->
+    <changeSet id="32-category-checks-usr_category" author="zhsr">
+        <dropForeignKeyConstraint baseTableName="usr_category" constraintName="fk_usr_category_category_type"/>
+        <dropUniqueConstraint tableName="category_type" constraintName="uq_category_type_id_kind"/>
+        <dropColumn tableName="usr_category" columnName="kind"/>
+        <addForeignKeyConstraint baseTableName="usr_category" baseColumnNames="category_type"
+                                 constraintName="fk_usr_category_category_type"
+                                 referencedTableName="category_type" referencedColumnNames="id"/>
+        <!-- исключающее ограничение зависело от kind: Postgres удалил его вместе с колонкой -->
+        <sql>alter table usr_category drop constraint if exists ex_usr_category_overlap</sql>
+    </changeSet>
+
+    <!-- у сотрудника периоды категорий одного слоя не пересекаются (категории разных слоёв - независимы) -->
+    <changeSet id="32-category-checks-tr_usr_category_overlap" author="zhsr">
+        <sql splitStatements="false">
+            create function tr_usr_category_overlap() returns trigger language plpgsql as $$
+            begin
+                if exists (select 1 from usr_category
+                           join category_type on category_type.id = usr_category.category_type
+                           where usr_category.usr = new.usr and usr_category.id &lt;&gt; new.id
+                             and category_type.kind = (select kind from category_type where id = new.category_type)
+                             and tstzrange(usr_category.dbeg, usr_category.dend) &amp;&amp; tstzrange(new.dbeg, new.dend)) then
+                    raise exception 'ex_usr_category_overlap: периоды категорий сотрудника одного слоя пересекаются'
+                        using errcode = '23P01', constraint = 'ex_usr_category_overlap';
+                end if;
+                return new;
+            end $$;
+            create trigger tr_usr_category_overlap before insert or update on usr_category
+                for each row execute function tr_usr_category_overlap()
+        </sql>
+    </changeSet>
+
+    <!-- слой категории, на которую есть привязки, не меняется -->
+    <changeSet id="32-category-checks-tr_category_type_kind" author="zhsr">
+        <sql splitStatements="false">
+            create function tr_category_type_kind() returns trigger language plpgsql as $$
+            begin
+                if new.kind &lt;&gt; old.kind and exists (select 1 from usr_category where category_type = new.id) then
+                    raise exception 'ck_category_type_kind: у категории есть привязки сотрудников, слой не меняется'
+                        using errcode = '23514', constraint = 'ck_category_type_kind';
+                end if;
+                return new;
+            end $$;
+            create trigger tr_category_type_kind before update on category_type
+                for each row execute function tr_category_type_kind()
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

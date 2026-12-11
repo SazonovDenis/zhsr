@@ -56,13 +56,15 @@ export function responsibleWho(c: ResponsibleCandidate): string {
 }
 
 /**
- * Кого можно назначить ответственным: сотрудники депо станции station, бригада рейса trip и бригады рейсов поезда
+ * Кого можно назначить ответственным: сотрудники депо станции station или участка section, бригада рейса trip и бригады рейсов поезда
  * вагонов wagons (id); сначала бригада, затем сотрудники депо. Всё пусто — пусто.
  */
 export async function fetchResponsibles(
   station: number | null,
   trip: number | null,
   wagons: number[] = [],
+  section: number | null = null,
 ): Promise<ResponsibleCandidate[]> {
-  return (await http.get<ResponsibleCandidate[]>('/wagons/responsibles', { params: { station, trip, wagons } })).data
+  return (await http.get<ResponsibleCandidate[]>('/wagons/responsibles', { params: { station, section, trip, wagons } }))
+    .data
 }

@@ -15,8 +15,10 @@ import java.util.List;
  * @param section       id участка: вагон на станции участка, в депо или в парке отстоя при ней; вместе со station - оба
  *                      условия
  * @param trip          id рейса, в составе которого вагон
+ * @param route         id маршрута: только вагоны, отданные в использование в этот маршрут; null - без отбора
  * @param locationKinds id вида расположения вагона (location_type)
  * @param states        id состояния вагона (wagon_status_type)
+ * @param classes       класс вагона (константы WagonClass); пусто - любой
  * @param at            момент (например, отправление рейса): дополнительно к текущим - расположение и состояние на
  *                      этот момент по журналам; null - не нужны
  * @param plan          true и задан at: станция, виды расположения и состояния отбираются, а расположение и
@@ -24,6 +26,7 @@ import java.util.List;
  *                      до момента); иначе - только по текущим данным (отбор) и по факту (на момент)
  */
 public record WagonFilter(Long depot, String number, List<Long> ids, Long station, Long section, Long trip,
-                          List<Long> locationKinds, List<Long> states,
+                          Long route,
+                          List<Long> locationKinds, List<Long> states, List<Integer> classes,
                           @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime at, Boolean plan) {
 }

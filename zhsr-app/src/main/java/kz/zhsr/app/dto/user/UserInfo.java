@@ -11,7 +11,7 @@ import java.util.Map;
  * @param roles        роли сотрудника (role_type); пусто - ролей нет
  * @param services     службы ролей сотрудника (service), без повторов; пусто - служб нет
  * @param depot        депо сотрудника (depot); null - депо нет
- * @param depotStation станция депо сотрудника (station); null - нет
+ * @param section участок принадлежности сотрудника (section); null - нет
  * @param trip         текущий рейс; null - сотрудник сейчас не в бригаде рейса
  * @param otherTrip    соседний рейс: предыдущий или следующий относительно текущего, для показа по ссылке; null - нет
  * @param dbGuid       идентификатор серверной БД (db_info): фронт сверяет с ним локальную БД браузера
@@ -19,6 +19,6 @@ import java.util.Map;
  * @param lang         язык интерфейса сотрудника (usr.lang): ru, kk, en; null - сотрудник язык не выбирал
  */
 public record UserInfo(long id, String name, String firstName, List<Long> roles, List<Long> services,
-                       Long depot, Long depotStation, UserTrip trip, UserTrip otherTrip,
+                       Long depot, Long section, UserTrip trip, UserTrip otherTrip,
                        String dbGuid, Map<String, String> dictVersions, String lang) {
 }

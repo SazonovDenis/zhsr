@@ -41,6 +41,9 @@ const admin = () => import('@/admin/admin')
  * admin-<таблица>, на него ссылается пункт меню.
  */
 const ADMIN_TABLES = [
+  'db_info',
+  'organization',
+  'branch',
   'depot',
   'yard',
   'section',
@@ -51,6 +54,7 @@ const ADMIN_TABLES = [
   'fault_group_type',
   'fault_type',
   'fault_type_favorite',
+  'category_type',
 ]
 
 const routes: RouteRecordRaw[] = [
@@ -302,6 +306,13 @@ const routes: RouteRecordRaw[] = [
         meta: { hideMenu: true },
         props: true,
         component: () => desktop().then((m) => m.RouteEditPage),
+      },
+      {
+        path: 'routes/:id/wagons',
+        name: 'route-wagons',
+        meta: { hideMenu: true },
+        props: true,
+        component: () => desktop().then((m) => m.RouteWagonsPage),
       },
       // администрирование: пункты меню десктопной части, страницы загружаются чанком admin при первом переходе
       { path: 'admin', name: 'admin-home', component: () => admin().then((m) => m.AdminHomePage) },

@@ -268,8 +268,8 @@ public class GeoService {
     }
 
     private List<GeoLocation> loadLocations(Set<Long> wagons, OffsetDateTime from) throws Exception {
-        Map<Long, Long> depots = stationsOf("depot");
-        Map<Long, Long> yards = stationsOf("yard");
+        Map<Long, double[]> depots = pointsOf("depot");
+        Map<Long, double[]> yards = pointsOf("yard");
         List<GeoLocation> res = new ArrayList<>();
         for (DbRec rec : db.loadList("wagon_location", Map.of("wagon", wagons))) {
             if (endsBefore(rec, from)) {
@@ -284,18 +284,28 @@ public class GeoService {
             Long trip = rec.getLong("trip");
             location.setDepot(depot);
             location.setYard(yard);
-            location.setStation(depot != null ? depots.get(depot)
-                    : yard != null ? yards.get(yard) : rec.getLong("station"));
+            location.setStation(rec.getLong("station"));
+            double[] point = depot != null ? depots.get(depot) : yard != null ? yards.get(yard) : null;
+            if (point != null) {
+                location.setX(point[0]);
+                location.setY(point[1]);
+            }
             location.setTrip(trip == null ? null : new TripRef(trip));
             res.add(location);
         }
         return res;
     }
 
-    /** Станции записей таблицы table (депо, парки отстоя) по id. */
-    private Map<Long, Long> stationsOf(String table) throws Exception {
-        Map<Long, Long> res = new HashMap<>();
-        db.loadList(table, Map.of()).forEach(r -> res.put(r.getLong("id"), r.getLong("station")));
+    /** Точки записей таблицы table (депо, парки отстоя) по id: долгота и широта, свои, а нет - участка; нет - без точки. */
+    private Map<Long, double[]> pointsOf(String table) throws Exception {
+        Map<Long, DbRec> sections = UtDb.collectGroupBy_record(db.loadList("section", Map.of()), "id");
+        Map<Long, double[]> res = new HashMap<>();
+        for (DbRec r : db.loadList(table, Map.of())) {
+            DbRec own = r.get("x") != null && r.get("y") != null ? r : sections.get(r.getLong("section"));
+            if (own != null && own.get("x") != null && own.get("y") != null) {
+                res.put(r.getLong("id"), new double[]{((Number) own.get("x")).doubleValue(), ((Number) own.get("y")).doubleValue()});
+            }
+        }
         return res;
     }
 

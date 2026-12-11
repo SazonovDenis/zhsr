@@ -75,18 +75,32 @@ export function planProblemPhrase(row: PlanProblem, p: WagonProblem): Phrase {
 }
 
 /**
- * Неготовность по расположению развёрнуто, построчно: где вагон окажется (или стоит), когда и за счёт чего, затем где и
- * когда он нужен. Занятость в другом поезде — одной строкой wagonProblemDetail. Справочники — как у wagonProblemText.
+ * Неготовность по расположению развёрнуто: где вагон окажется, когда и за счёт чего, затем где и когда он нужен; вагон,
+ * который стоит на месте, — одной строкой «Находится …, а нужен …». Занятость в другом поезде — одной строкой
+ * wagonProblemDetail. Справочники — как у wagonProblemText.
  */
 export function wagonProblemLines(p: WagonProblem): string[] {
   if (p.wagonProblemType === WagonProblemType.BUSY) return [wagonProblemDetail(p)]
-  const need = t('Нужен на станции {station} {time}', {
-    station: dictManager.getValue('Station', p.needStation),
-    time: formatDateTime(p.needDt),
-  })
-  // вагон просто стоит на месте — причину не пишем, остаётся «Нужен на станции …»
+  const needStation = dictManager.getValue('Station', p.needStation)
+  const needTime = formatDateTime(p.needDt)
   const cause = wagonCauseText(p)
-  return cause ? [cause, need] : [need]
+  if (cause) return [cause, t('Нужен на станции {station} с {time}', { station: needStation, time: needTime })]
+  // вагон просто стоит на месте — одной строкой: где находится и где нужен
+  return [
+    t('Находится {where}, а нужен на станции {station} с {time}', {
+      where: wagonStandText(p),
+      station: needStation,
+      time: needTime,
+    }),
+  ]
+}
+
+/** Где вагон стоит: «на станции Астана-1», «в депо …», «в парке отстоя …». */
+function wagonStandText(p: WagonProblem): string {
+  const place = placeText(p.locationType, p.place)
+  if (p.locationType === LocationType.DEPOT) return t('в депо {place}', { place })
+  if (p.locationType === LocationType.YARD) return t('в парке отстоя {place}', { place })
+  return t('на станции {place}', { place })
 }
 
 /** Где вагон окажется к нужному времени, когда и за счёт чего; пусто — вагон остаётся на месте. */

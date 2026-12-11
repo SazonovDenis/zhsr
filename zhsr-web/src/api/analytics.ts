@@ -214,12 +214,15 @@ export interface GeoLocation {
   wagon: number
   dbeg: string
   dend: string | null
-  /** станция расположения: сама станция, станция депо или парка отстоя; у вагона в рейсе — null */
+  /** станция расположения; у вагона в депо, парке отстоя и рейсе — null */
   station: number | null
   /** депо, в котором вагон; null — не в депо */
   depot: number | null
   /** парк отстоя, в котором вагон; null — не в парке отстоя */
   yard: number | null
+  /** точка депо или парка отстоя (долгота, широта): своя, а нет — участка; null — нет точки или вагон не в них */
+  x: number | null
+  y: number | null
   /** рейс, в котором вагон; null — вне рейса */
   trip: TripRef | null
 }

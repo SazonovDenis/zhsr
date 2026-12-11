@@ -4,6 +4,7 @@ import kz.kis.kiscore.model.DbRec;
 import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUserService;
+import kz.zhsr.app.constants.CategoryCode;
 import kz.zhsr.app.constants.TrainWagonChangeType;
 import kz.zhsr.app.constants.TrainWagonPlanStatus;
 import kz.zhsr.app.constants.WagonResponsibleKind;
@@ -12,7 +13,6 @@ import kz.zhsr.app.dto.ref.TripRef;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.train.TrainMoment;
 import kz.zhsr.app.dto.train.TrainMomentWagon;
-import kz.zhsr.core.constants.ConductorCategory;
 import kz.zhsr.core.constants.LocationType;
 import kz.zhsr.core.constants.TrainWagonKind;
 import kz.zhsr.core.constants.TripStatus;
@@ -97,7 +97,7 @@ public class TrainMomentService {
         }
         if (trip != null) {
             res.setSeniors(db.loadSql(TrainMomentSql.crewWithCategory(),
-                            Map.of("trip", trip, "category", ConductorCategory.SENIOR, "at", at))
+                            Map.of("trip", trip, "senior", CategoryCode.SENIOR, "at", at))
                     .stream().map(r -> r.getLong("usr")).toList());
         }
         return res;

@@ -87,6 +87,8 @@ export interface CrewNorm {
 export interface CrewNormSource {
   wagons: Pick<TripCrew['wagons'][number], 'number' | 'riding' | 'passenger' | 'wagonType'>[]
   crew: CrewMember[]
+  /** должности с отметкой «не требуется» (TripCrew.notRequired) */
+  notRequired?: number[]
 }
 
 export function crewNorm(crew: CrewNormSource): CrewNorm {
@@ -167,7 +169,8 @@ export function crewNorm(crew: CrewNormSource): CrewNorm {
     notOk: wagons.filter((w) => !w.ok).map((w) => w.number),
     pool: conductors.filter((m) => m.wagons.length === 0),
     badConductors: conductors.filter((m) => !adjacent(m)),
-    chiefAndPem:
-      crew.crew.some((m) => m.crewDutyType === CrewDuty.LNP) && crew.crew.some((m) => m.crewDutyType === CrewDuty.PEM),
+    chiefAndPem: [CrewDuty.LNP, CrewDuty.PEM].every(
+      (duty) => crew.crew.some((m) => m.crewDutyType === duty) || (crew.notRequired ?? []).includes(duty),
+    ),
   }
 }

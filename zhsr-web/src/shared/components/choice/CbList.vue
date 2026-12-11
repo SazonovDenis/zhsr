@@ -149,6 +149,10 @@
           <div v-if="filtered.length === 0 && customCandidates.length === 0" class="cb-list__no-options q-pa-sm">
             {{ t(searchFirst && !query ? 'Введите условие поиска' : 'Нет вариантов') }}
           </div>
+          <!-- после всех строк, в том числе когда вариантов нет: действие вызывающего, например «Добавить нового сотрудника» -->
+          <div v-if="slots['after-options']" class="cb-list__after q-px-md q-py-sm">
+            <slot name="after-options" :query="query ?? ''" :close="closeDropdown" />
+          </div>
         </div>
 
         <div v-if="!single" class="cb-list__footer q-pa-xs">
@@ -216,6 +220,9 @@ import { displayOf, effectiveOf, isDisabled, labelOf, modelIds, modelOf, nextEna
  * item.group — второй уровень: вариант показывается под заголовком своей группы (текст на русском, переводится при
  * показе). Варианты одной группы вызывающий ставит в values подряд; поиск отбирает варианты, заголовок остаётся у
  * тех, что нашлись.
+ * В multi выбранные значения - чипы; текст чипа длиннее 10rem обрезается многоточием. Вызывающий снимает предел
+ * переменной --cb-chip-text-max (style="--cb-chip-text-max: none"): тогда многоточие только у чипа, который не влезает
+ * в ширину поля.
  * hiddenValues — значения, которых нет в списке, но выбранное из них видно в поле: например, сотрудник, найденный
  * поиском, когда без поиска список короче.
  * searchFirst: варианты ищет сервер по введённому условию и до ввода их нет. Пока условия нет, пустой список пишет
@@ -285,6 +292,8 @@ const dialogEdit = useDialogEdit()
 const slots = defineSlots<{
   option?: (props: { item: ChoiceItem }) => unknown
   value?: (props: { item: ChoiceItem }) => unknown
+  /** сразу после всех строк списка (и после «Нет вариантов»): query — набранный текст, close — закрыть список */
+  'after-options'?: (props: { query: string; close: () => void }) => unknown
 }>()
 
 const rootEl = ref<HTMLElement | null>(null)
@@ -893,13 +902,16 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 0.3rem;
   border-radius: 0.8rem;
+  max-width: 100%;
   background: $zs-bg-button-soft;
   font-size: 0.8rem;
   white-space: nowrap;
 }
 
+// текст чипа обрезается многоточием по --cb-chip-text-max (по умолчанию 10rem); none - только если не влезает в поле
 .cb-list__chip-text {
-  max-width: 10rem;
+  max-width: var(--cb-chip-text-max, 10rem);
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1017,6 +1029,10 @@ onBeforeUnmount(() => {
 .cb-list__state {
   display: flex;
   justify-content: center;
+}
+
+.cb-list__after {
+  border-top: 0.0625rem solid $zs-border-row;
 }
 
 .cb-list__no-options {

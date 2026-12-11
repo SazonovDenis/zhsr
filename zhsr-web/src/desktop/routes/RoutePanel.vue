@@ -26,6 +26,11 @@
           <span>{{ t('ЛНП: {n} час', { n: formatHours(route.lnpHours) }) }}</span>
           <span>{{ t('ПЭМ: {n} час', { n: formatHours(route.pemHours) }) }}</span>
         </span>
+        <span>{{ t('Вагоны для маршрута') }}</span>
+        <!-- вагоны по типам: «2 купейный, 3 плацкартный»; вагонов нет — прочерк -->
+        <span
+          >{{ wagonsText }}&nbsp;<SoftLink text="Редактировать" class="route-panel__edit" @click="emit('wagons')"
+        /></span>
       </SidePanelFields>
 
       <!-- остановки — списком или на карте (переключатель); прокручиваются только они, атрибуты над ними на месте -->
@@ -79,9 +84,11 @@ import { dictManager } from '@/shared/dict/DictManager'
 import RouteMap from '@/shared/components/map/RouteMap.vue'
 import { RoleType } from '@/shared/constants/systemDicts'
 import { roleReason } from '@/shared/roleReason'
+import SoftLink from '@/shared/components/form/SoftLink.vue'
 import SidePanel from '../frame/SidePanel.vue'
 import SidePanelFields from '../frame/SidePanelFields.vue'
 import RouteStops from './RouteStops.vue'
+import { wagonTypesText } from './wagonTypesText'
 
 /**
  * Правая панель списка маршрутов: атрибуты выбранного маршрута — из строки списка, переход в редактор и остановки.
@@ -90,7 +97,7 @@ import RouteStops from './RouteStops.vue'
  */
 const props = defineProps<{ route: RouteRow | null }>()
 
-const emit = defineEmits<{ close: []; edit: [] }>()
+const emit = defineEmits<{ close: []; edit: []; wagons: [] }>()
 
 // маршрут правят администратор и планировщик вагонов (Ф-МАР-02)
 const editReason = computed(() => roleReason([RoleType.WAGON_PLANNER], 'Правит планировщик вагонов'))
@@ -132,6 +139,12 @@ async function load() {
 
 watch(() => props.route?.id, load, { immediate: true })
 
+// вагоны маршрута по типам — из карточки маршрута
+const wagonsText = computed(() => {
+  const types = full.value?.wagonTypes ?? []
+  return types.length === 0 ? t('Вагоны для маршрута не выбраны') : wagonTypesText(types)
+})
+
 const date = (iso: string) => iso.split('-').reverse().join('.')
 
 const period = computed(() => {
@@ -146,6 +159,11 @@ const period = computed(() => {
 .route-panel__norms {
   display: flex;
   flex-direction: column;
+}
+
+// отступ от последнего вагона — пробел перед ссылкой и небольшое поле
+.route-panel__edit {
+  margin-left: 0.2rem;
 }
 
 .route-panel__head {

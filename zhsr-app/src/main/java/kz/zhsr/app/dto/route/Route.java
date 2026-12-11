@@ -25,4 +25,6 @@ public class Route {
     private Double lnpHours;
     private Double pemHours;
     private List<RoutePoint> points = List.of();
+    /** вагоны, отданные в использование в маршрут, по типам вагона; пусто - вагонов нет */
+    private List<RouteWagonType> wagonTypes = List.of();
 }

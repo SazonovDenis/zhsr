@@ -58,6 +58,9 @@
             :hidden="[WagonStatus.OUT_OF_SERVICE]"
             :max-button-count="4"
           />
+          <CbButton v-model="filter.classes" label="Класс" :values="dictChoices('WagonClass')" />
+          <!-- вагоны, отданные в использование в маршрут выбранного рейса; вне рейса маршрута нет -->
+          <CbButton v-model="routeOnly" :values="routeOnlyChoices" />
         </template>
       </FilterBar>
 
@@ -103,6 +106,7 @@ import { fetchWagons, wagonQuery } from '@/api/wagons'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
 import CbButton from '@/shared/components/choice/CbButton.vue'
+import type { ChoiceItem } from '@/shared/components/choice/choice'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import FilterBar from '@/shared/components/FilterBar.vue'
 import GroupTitle from '@/shared/components/form/GroupTitle.vue'
@@ -204,6 +208,7 @@ const filter = reactive<WagonFilter>({
   trip: null,
   locationKinds: [],
   states: [],
+  classes: [],
   at: props.at,
 })
 /** Состояния вагонов для подбора: ничего не выбрано — все, кроме «Отставлен». */
@@ -216,6 +221,18 @@ function setPlace(station: number | null) {
 }
 setPlace(props.station)
 watch(targetStation, setPlace)
+/** Маршрут рейса, который выбран в полях экрана: факт - рейс, в котором поезд едет, план - выбранный рейс; null - вне рейса. */
+const routeId = computed<number | null>(() => {
+  const f = fields.value
+  if (!f) return null
+  const tripId = mode.value === 'fact' ? (f.live?.trip.id ?? null) : f.state.trip
+  return props.groups.find((g) => g.trip.id === tripId)?.option?.route ?? null
+})
+/** Фильтр «Назначенные на маршрут»: [1] - включён. */
+const routeOnly = ref<number[]>([])
+const routeOnlyChoices = computed<ChoiceItem[]>(() => [
+  { id: 1, text: 'Назначенные на маршрут', disabled: routeId.value === null },
+])
 const searching = computed(() => filter.number.trim() !== '')
 const sort = ref<TableSort | null>(null)
 
@@ -330,6 +347,7 @@ async function load() {
           states: filter.states.length > 0 ? filter.states : ATTACH_STATES,
           at: moment.value,
           plan: mode.value === 'plan',
+          route: routeOnly.value.length > 0 ? routeId.value : null,
         }),
         sort.value,
       )
@@ -352,7 +370,9 @@ async function load() {
   }
 }
 
-watch([filter, sort, moment, mode, targetStation, () => fields.value?.routeStation], load, { deep: true })
+watch([filter, sort, moment, mode, targetStation, routeId, routeOnly, () => fields.value?.routeStation], load, {
+  deep: true,
+})
 
 // отмеченный вагон, который при смене вида или времени перестал подходить, снимается
 watch([mode, moment, inTrain], () => {

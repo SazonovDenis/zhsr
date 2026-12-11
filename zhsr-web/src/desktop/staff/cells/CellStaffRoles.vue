@@ -7,8 +7,11 @@
         .join(', ')
     }}
   </div>
-  <div v-if="row.categoryType !== null" class="zs-sub">
-    {{ dictManager.getValue('ConductorCategory', row.categoryType) }}
+  <div v-if="row.conductorCategory !== null" class="zs-sub">
+    {{ dictManager.getValue('Category', row.conductorCategory) }}
+  </div>
+  <div v-if="row.lnpCategory !== null" class="zs-sub">
+    {{ dictManager.getValue('Category', row.lnpCategory) }}
   </div>
 </template>
 
@@ -18,6 +21,6 @@ import type { CellProps } from '@/shared/components/table/types'
 import { compareText } from '@/shared/format'
 import { dictManager } from '@/shared/dict/DictManager'
 
-/** Роли сотрудника, под ними серым — категория проводника. */
+/** Роли сотрудника, под ними серым — категории проводника и ЛНП. */
 defineProps<CellProps<StaffRow>>()
 </script>

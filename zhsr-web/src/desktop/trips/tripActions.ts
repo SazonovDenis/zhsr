@@ -2,27 +2,33 @@ import { Notify } from 'quasar'
 import { useRouter } from 'vue-router'
 
 import type { TripCrew, TripRow } from '@/api/trips'
-import { cancelArrival, cancelDeparture } from '@/api/trips'
+import { cancelArrival, cancelDeparture, fetchTripCrew } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import { openDialog } from '@/shared/components/dialog/openDialog'
 import type { RowAction } from '@/shared/components/table/rowMenu'
-import { RoleType, TripStatus } from '@/shared/constants/systemDicts'
+import { CrewDuty, RoleType, TripStatus } from '@/shared/constants/systemDicts'
 import { dictManager } from '@/shared/dict/DictManager'
 import { notifyError } from '@/shared/errors'
 import { currentUser, hasRole, loadCurrentUser } from '@/shared/user'
 import { markEditable, useNow } from '@/shared/trips/tripTimes'
 import { myReadyRoles, READY_RIGHTS_REASON } from '@/shared/trips/tripReady'
+import CrewDutiesDialog from './CrewDutiesDialog.vue'
+import CrewPickDialog from './CrewPickDialog.vue'
 import TripCancelDialog from './TripCancelDialog.vue'
 import TripMarkDialog from './TripMarkDialog.vue'
 import TripNewDialog from './TripNewDialog.vue'
 import TripReadyDialog from './TripReadyDialog.vue'
 import TripResponsiblesDialog from './TripResponsiblesDialog.vue'
 import { openTripTrain } from './openTripTrain'
+import { tripRefDatedText } from '@/shared/trips/tripRefText'
 
 /** Тексты действий с рейсом по порядку кнопок. */
 export const TRIP_ACTION_LABELS = [
   'Формирование поезда',
   'Ответственные за вагоны',
+  'Поездная бригада',
+  'Сменить ЛНП',
+  'Сменить ПЭМ',
   'Редактировать',
   'Отметить готовность рейса',
   'Отменить готовность рейса',
@@ -90,6 +96,35 @@ export function useTripActions(changed: () => void) {
         label: 'Ответственные за вагоны',
         reason: status(TripStatus.PLANNED, TripStatus.IN_PROGRESS, TripStatus.DONE),
         run: () => void responsibles(trip),
+      },
+      // поездная бригада целиком (как «Изменить» у заголовка бригады в панели): планировщики, рейс в плане
+      {
+        label: 'Поездная бригада',
+        reason: why(
+          isAdmin || hasRole(u, RoleType.WAGON_PLANNER) || hasRole(u, RoleType.CREW_PLANNER),
+          'Поездную бригаду меняют планировщик вагонов и планировщик проводников',
+          status(TripStatus.PLANNED),
+        ),
+        run: () => void editCrew(trip),
+      },
+      // смена ЛНП или ПЭМ: ЛНП этого рейса и планировщик вагонов, кроме отменённого рейса
+      {
+        label: 'Сменить ЛНП',
+        reason: why(
+          trip.myLnp || trip.wasLnp || isPlanner,
+          'Начальника поезда и ПЭМ меняют начальник поезда рейса и планировщик вагонов',
+          status(TripStatus.PLANNED, TripStatus.IN_PROGRESS, TripStatus.DONE),
+        ),
+        run: () => void editDuty(trip, CrewDuty.LNP),
+      },
+      {
+        label: 'Сменить ПЭМ',
+        reason: why(
+          trip.myLnp || trip.wasLnp || isPlanner,
+          'Начальника поезда и ПЭМ меняют начальник поезда рейса и планировщик вагонов',
+          status(TripStatus.PLANNED, TripStatus.IN_PROGRESS, TripStatus.DONE),
+        ),
+        run: () => void editDuty(trip, CrewDuty.PEM),
       },
       {
         label: 'Редактировать',
@@ -171,6 +206,29 @@ export function useTripActions(changed: () => void) {
       roles,
       ready,
     })
+    if (saved) changed()
+  }
+
+  async function editCrew(trip: TripRow) {
+    let c: TripCrew
+    try {
+      c = await fetchTripCrew(trip.id)
+    } catch (e) {
+      notifyError(e)
+      return
+    }
+    const saved = await openDialog<boolean>(CrewPickDialog, {
+      tripId: c.trip.id,
+      tripName: tripRefDatedText(c.trip),
+      station: c.trip.departureStation ? dictManager.getValue('Station', c.trip.departureStation) : '',
+      crew: c.crew,
+      notRequired: c.notRequired,
+    })
+    if (saved) changed()
+  }
+
+  async function editDuty(trip: TripRow, duty: number) {
+    const saved = await openDialog<boolean>(CrewDutiesDialog, { tripId: trip.id, duty })
     if (saved) changed()
   }
 

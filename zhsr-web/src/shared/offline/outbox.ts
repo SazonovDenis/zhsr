@@ -389,7 +389,7 @@ export function outboxAsRequest(item: OutboxItem, authorName: string): QueuedReq
     locationType: null,
     place: null,
     wagonTrip: null,
-    wagonStation: null,
+    wagonSection: null,
     trip: item.trip,
     service: faultDefaults(item.draft.faultType).service,
     faultType: item.draft.faultType,

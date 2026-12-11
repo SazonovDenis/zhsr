@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- Депо и парк отстоя принадлежат участку, а не станции: участок хранится у них самих. Станция остаётся местом
+         расположения вагонов. Участок депо и парка совпадает с участком их станции; прежние записи получают участок
+         станции. -->
+    <changeSet id="31-depot-yard-section-depot" author="zhsr">
+        <addColumn tableName="depot">
+            <column name="section" type="bigint"/>
+        </addColumn>
+        <sql>update depot set section = (select station.section from station where station.id = depot.station)</sql>
+    </changeSet>
+
+    <changeSet id="31-depot-yard-section-yard" author="zhsr">
+        <addColumn tableName="yard">
+            <column name="section" type="bigint"/>
+        </addColumn>
+        <sql>update yard set section = (select station.section from station where station.id = yard.station)</sql>
+    </changeSet>
+
+    <changeSet id="31-depot-yard-section-fk_depot_section" author="zhsr">
+        <addForeignKeyConstraint baseTableName="depot" baseColumnNames="section" constraintName="fk_depot_section"
+                                 referencedTableName="section" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="31-depot-yard-section-fk_yard_section" author="zhsr">
+        <addForeignKeyConstraint baseTableName="yard" baseColumnNames="section" constraintName="fk_yard_section"
+                                 referencedTableName="section" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="31-depot-yard-section-ix_depot_section" author="zhsr">
+        <createIndex tableName="depot" indexName="ix_depot_section">
+            <column name="section"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="31-depot-yard-section-ix_yard_section" author="zhsr">
+        <createIndex tableName="yard" indexName="ix_yard_section">
+            <column name="section"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="31-depot-yard-section-dict_version" author="zhsr">
+        <sql>update dict_version set version = version + 1 where name in ('Depot', 'Yard')</sql>
+    </changeSet>
+
+</databaseChangeLog>

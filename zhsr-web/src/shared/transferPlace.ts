@@ -47,15 +47,21 @@ export function wagonTransferPlace(locationType: number | null, place: number | 
   return res
 }
 
-const stationField = (name: 'Depot' | 'Yard', id: number) =>
-  (dictManager.getRec(name, id) as { station?: number | null } | null)?.station ?? null
+const sectionField = (name: 'Depot' | 'Yard', id: number) =>
+  (dictManager.getRec(name, id) as { section?: number | null } | null)?.section ?? null
 
-/** Станция расположения: сама станция или станция депо или парка отстоя; не задана — null. */
-export function placeStation(p: TransferPlace): number | null {
-  if (p.station !== null) return p.station
-  if (p.depot !== null) return stationField('Depot', p.depot)
-  if (p.yard !== null) return stationField('Yard', p.yard)
+/** Участок расположения по виду и месту: станции, депо или парка отстоя; рейс, не задано, нет участка — null. */
+export function sectionOfPlace(locationType: number | null, place: number | null): number | null {
+  if (place === null) return null
+  if (locationType === LocationType.STATION) return stationSection(place)
+  if (locationType === LocationType.DEPOT) return sectionField('Depot', place)
+  if (locationType === LocationType.YARD) return sectionField('Yard', place)
   return null
+}
+
+/** Участок расположения: станции, депо или парка отстоя; не задан — null. */
+export function placeSection(p: TransferPlace): number | null {
+  return sectionOfPlace(placeKind(p), p.station ?? p.depot ?? p.yard)
 }
 
 /** Название расположения: станции, депо или парка отстоя. */
@@ -73,32 +79,16 @@ export function transferPlaceText(p: TransferPlace): string {
   return `${placeName(p)} • ${dictManager.getValue('LocationKind', kind)}`
 }
 
-/** Станции узла станции: она сама и станции её участка; станция без участка - одна. */
-export function nodeStations(station: number): number[] {
-  const section = stationSection(station)
-  if (section === null) return [station]
-  const ids = dictRecords('Station')
-    .filter((r) => (r as { section?: number | null }).section === section)
-    .map((r) => r.id)
-  return ids.includes(station) ? ids : [station, ...ids]
-}
-
 /**
- * Расположения узла станции: станции узла (сама станция первой), их депо и парки отстоя. Между расположениями узла
- * вагоны передаются актом, между узлами (участками) - только рейсом.
+ * Расположения участка: его станции, депо и парки отстоя. Между расположениями участка вагоны передаются актом, между
+ * участками — только рейсом.
  */
-export function stationPlaceList(station: number): TransferPlace[] {
-  const stations = nodeStations(station)
-  const at = (name: 'Depot' | 'Yard') =>
-    dictRecords(name).filter((r) => stations.includes((r as { station?: number | null }).station ?? -1))
+export function sectionPlaceList(section: number): TransferPlace[] {
+  const at = (name: 'Station' | 'Depot' | 'Yard') =>
+    dictRecords(name).filter((r) => (r as { section?: number | null }).section === section)
   return [
-    ...stations.map((s) => ({ station: s, depot: null, yard: null })),
+    ...at('Station').map((r) => ({ station: r.id, depot: null, yard: null })),
     ...at('Depot').map((r) => ({ station: null, depot: r.id, yard: null })),
     ...at('Yard').map((r) => ({ station: null, depot: null, yard: r.id })),
   ]
-}
-
-/** Расположения узла станции — варианты выбора с кодом расположения и текстом «Название • вид расположения». */
-export function stationPlaces(station: number): { id: string; text: string }[] {
-  return stationPlaceList(station).map((p) => ({ id: placeCode(p)!, text: transferPlaceText(p) }))
 }

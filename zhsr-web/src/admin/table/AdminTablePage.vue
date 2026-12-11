@@ -3,6 +3,19 @@
     <template #header>
       <h1 class="desktop-frame__title">{{ t(def?.title ?? '') }}</h1>
       <div class="desktop-frame__actions">
+        <!-- у организаций: наша организация (db_info) - подпись, значение и «Изменить» перед «Добавить» -->
+        <template v-if="table === 'organization'">
+          <span class="admin-table__ours">
+            <span class="admin-table__ours-label">{{ t('Наша организация') }}:</span> {{ ours }}
+          </span>
+          <SoftLink
+            text="Изменить"
+            class="admin-table__ours-edit"
+            :disabled="!!editReason"
+            :title="editReason || undefined"
+            @click="editOurs"
+          />
+        </template>
         <q-btn
           unelevated
           no-caps
@@ -69,12 +82,13 @@
 import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 
 import type { AdminRow, AdminTable } from '@/api/admin'
-import { deleteAdminRow, fetchAdminRow, fetchAdminRows, moveSortOrder } from '@/api/admin'
+import { deleteAdminRow, fetchAdminAll, fetchAdminRow, fetchAdminRows, moveSortOrder } from '@/api/admin'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
 import { confirmDelete } from '@/shared/components/dialog/confirmDelete'
 import { openDialog } from '@/shared/components/dialog/openDialog'
 import FilterBar from '@/shared/components/FilterBar.vue'
+import SoftLink from '@/shared/components/form/SoftLink.vue'
 import TextInput from '@/shared/components/form/TextInput.vue'
 import DataTable from '@/shared/components/table/DataTable.vue'
 import { useSearchFocus } from '@/shared/composables/searchFocus'
@@ -91,6 +105,8 @@ import { sortFields } from '../shared/adminFieldOrder'
 import { provideSortOrder } from '../shared/sortOrder'
 import { ADMIN_MAPS } from './adminMaps'
 import { adminColumns, adminTable, forgetAdminOptions, SORT_ORDER, stageName } from './adminTables'
+import { dictManager } from '@/shared/dict/DictManager'
+import type { DictName } from '@/shared/dict/dicts'
 import { useKeptSelection } from '@/desktop/frame/keptSelection'
 import { useAdminEdit } from '../shared/adminEdit'
 
@@ -158,6 +174,9 @@ async function open(name: string) {
       loadError.value = { text: t('Таблица не редактируется в администрировании'), request: '' }
       return
     }
+    // словари в памяти полей таблицы (CategoryKind): нужны и колонкам, и форме, загружаются до показа строк
+    const dicts = def.value.columns.flatMap((c) => (c.dict ? [c.dict as DictName] : []))
+    if (dicts.length) await busy.run(dictManager.prepareDicts(...dicts))
     // таблица с порядком показа по умолчанию отсортирована по нему — значок сортировки на колонке «Порядок»
     if (def.value.columns.some((c) => c.name === SORT_ORDER)) {
       list.query.sort = { field: SORT_ORDER, desc: false }
@@ -173,6 +192,31 @@ async function open(name: string) {
 }
 
 watch(() => props.table, open, { immediate: true })
+
+// наша организация: единственная строка db_info; показывается на странице организаций
+const ours = ref('')
+async function loadOurs() {
+  if (props.table !== 'organization') return
+  try {
+    const row = (await fetchAdminAll('db_info', ''))[0]
+    ours.value = typeof row?.organization_text === 'string' ? row.organization_text : ''
+  } catch (e) {
+    notifyError(e)
+  }
+}
+watch(() => props.table, loadOurs, { immediate: true })
+
+async function editOurs() {
+  if (editReason.value) return
+  try {
+    const info = await adminTable('db_info')
+    const row = (await busy.run(fetchAdminAll('db_info', '')))[0]
+    if (!info || !row) return
+    if (await openDialog<AdminRow | 'deleted'>(AdminRowDialog, { table: info, row })) await loadOurs()
+  } catch (e) {
+    notifyError(e)
+  }
+}
 
 const rowMenu: RowMenuItem<AdminRow>[] = [
   { label: 'Редактировать', disabled: () => editReason.value, run: (row) => void edit(row) },
@@ -243,6 +287,18 @@ async function edit(row: AdminRow | null) {
 </script>
 
 <style scoped lang="scss">
+.admin-table__ours {
+  font-size: 0.8rem;
+}
+
+.admin-table__ours-label {
+  color: $zs-text-muted;
+}
+
+.admin-table__ours-edit {
+  margin-right: 0.5rem;
+}
+
 .admin-table__plain {
   display: contents;
 }

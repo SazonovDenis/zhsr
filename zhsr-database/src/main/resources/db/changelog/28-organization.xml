@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- Организационная структура: организация - филиал (депо, depot) - участок (section). Организация - верхний
+         уровень. Депо - филиал организации. Сотрудник принадлежит филиалу или участку (usr_relation). -->
+    <changeSet id="28-organization-organization" author="zhsr">
+        <createTable tableName="organization">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="code" type="varchar(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="name" type="varchar(255)">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="28-organization-uq_organization_code" author="zhsr">
+        <addUniqueConstraint tableName="organization" columnNames="code" constraintName="uq_organization_code"/>
+    </changeSet>
+
+    <!-- организация депо (филиала); пусто - организация не указана -->
+    <changeSet id="28-organization-depot-organization" author="zhsr">
+        <addColumn tableName="depot">
+            <column name="organization" type="bigint"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="28-organization-fk_depot_organization" author="zhsr">
+        <addForeignKeyConstraint baseTableName="depot" baseColumnNames="organization"
+                                 constraintName="fk_depot_organization"
+                                 referencedTableName="organization" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="28-organization-ix_depot_organization" author="zhsr">
+        <createIndex tableName="depot" indexName="ix_depot_organization">
+            <column name="organization"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- Чужой сотрудник: организация, в которой он работает (не наша структура). Войти в Систему он не может: у него
+         нет логина и пароля. У своего сотрудника organization пусто, логин и пароль обязательны. -->
+    <changeSet id="28-organization-usr-organization" author="zhsr">
+        <addColumn tableName="usr">
+            <column name="organization" type="bigint"/>
+        </addColumn>
+        <dropNotNullConstraint tableName="usr" columnName="login" columnDataType="varchar(50)"/>
+        <dropNotNullConstraint tableName="usr" columnName="password_hash" columnDataType="varchar(100)"/>
+    </changeSet>
+
+    <changeSet id="28-organization-fk_usr_organization" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr" baseColumnNames="organization"
+                                 constraintName="fk_usr_organization"
+                                 referencedTableName="organization" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="28-organization-ix_usr_organization" author="zhsr">
+        <createIndex tableName="usr" indexName="ix_usr_organization">
+            <column name="organization"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="28-organization-ck_usr_outsider" author="zhsr">
+        <sql>alter table usr add constraint ck_usr_outsider check (
+            (organization is null and login is not null and password_hash is not null)
+            or (organization is not null and login is null and password_hash is null))</sql>
+    </changeSet>
+
+    <!-- справочники Organization (новый) и Depot (новая ссылка) для фронта -->
+    <changeSet id="28-organization-dict_version" author="zhsr">
+        <sql>
+            insert into dict_version (name, version) values ('Organization', 1);
+            update dict_version set version = version + 1 where name = 'Depot'
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

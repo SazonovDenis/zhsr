@@ -16,6 +16,9 @@ import kz.zhsr.app.dto.route.RouteLeg;
 import kz.zhsr.app.dto.route.RoutePoint;
 import kz.zhsr.app.dto.route.RouteSave;
 import kz.zhsr.app.dto.route.RouteStop;
+import kz.zhsr.app.dto.route.RouteWagonSave;
+import kz.zhsr.app.dto.route.RouteWagonType;
+import kz.zhsr.app.dto.route.WagonRoutes;
 import kz.zhsr.core.constants.RoleType;
 import kz.zhsr.core.constants.TransportType;
 import org.springframework.stereotype.Service;
@@ -28,6 +31,8 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -72,7 +77,51 @@ public class RouteService {
             throw ApiException.notFound("Маршрут не найден");
         }
         route.setPoints(DbRecMapper.toList(stations(List.of(id)).getOrDefault(id, List.of()), RoutePoint.class));
+        route.setWagonTypes(db.loadSql(RouteSql.wagonTypes(), Map.of("route", id)).stream()
+                .map(r -> new RouteWagonType(r.getLong("wagon_type"), r.getInt("count")))
+                .toList());
         return route;
+    }
+
+    /**
+     * Сохранить вагоны маршрута (PUT /routes/{id}/wagons): администратор или планировщик вагонов. Набор вагонов
+     * заменяется на переданный; вагон может быть назначен на несколько маршрутов.
+     *
+     * @throws ApiException 404 - маршрута или вагона нет
+     */
+    @Transactional
+    public Route saveWagons(long id, RouteWagonSave body) throws Exception {
+        checkEditor();
+        if (db.loadRec("route", id) == null) {
+            throw ApiException.notFound("Маршрут не найден");
+        }
+        Set<Long> wagons = new LinkedHashSet<>(body.wagons() == null ? List.of() : body.wagons());
+        for (Long wagon : wagons) {
+            if (db.loadRec("wagon", wagon) == null) {
+                throw ApiException.notFound("Вагон не найден");
+            }
+        }
+        db.deleteRec("route_wagon", Map.of("route", id));
+        for (Long wagon : wagons) {
+            db.insertRec("route_wagon", Map.of("route", id, "wagon", wagon));
+        }
+        return route(id);
+    }
+
+    /**
+     * Маршруты, на которые назначены вагоны (GET /routes/wagon-routes): по записи на каждый вагон, у которого есть
+     * маршруты.
+     */
+    public List<WagonRoutes> wagonRoutes(List<Long> wagons) throws Exception {
+        if (wagons.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<WagonRoutes.RouteTrain>> byWagon = new LinkedHashMap<>();
+        for (DbRec r : db.loadSql(RouteSql.wagonRoutes(), Map.of("wagons", wagons))) {
+            byWagon.computeIfAbsent(r.getLong("wagon"), k -> new ArrayList<>())
+                    .add(new WagonRoutes.RouteTrain(r.getLong("route"), r.getString("train_number")));
+        }
+        return byWagon.entrySet().stream().map(e -> new WagonRoutes(e.getKey(), e.getValue())).toList();
     }
 
     /**

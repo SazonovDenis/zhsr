@@ -1579,6 +1579,10 @@ public class TrainService {
     private Place currentStationOf(DbRec wagon, OffsetDateTime time) throws Exception {
         DbRec rec = db.loadSqlRec(stationSql(), Map.of("wagon", wagon.getLong("id")));
         Long station = rec == null ? null : rec.getLong("station");
+        if (station == null && rec != null && isYardOrDepot(rec.getLong("location_type"))) {
+            throw ApiException.conflict("Вагон " + wagon.getString("number") + " сейчас в депо или парке отстоя, "
+                    + "не на станции: сначала передайте его на станцию");
+        }
         if (station == null) {
             throw ApiException.conflict("Вагон " + wagon.getString("number") + " сейчас в "
                     + tripStayText(wagon.getLong("id"), OffsetDateTime.now())
@@ -1614,7 +1618,7 @@ public class TrainService {
 
     private static String stationSql() {
         return """
-                select %s as station
+                select wagon_info.location_type, %s as station
                 from wagon_info
                 where wagon_info.wagon = :wagon
                 """.formatted(TrainSql.WAGON_STATION);
@@ -1661,23 +1665,40 @@ public class TrainService {
         return time.isAfter(now) ? now : time;
     }
 
+    private static boolean isYardOrDepot(Long locationType) {
+        return locationType != null && (locationType == LocationType.DEPOT || locationType == LocationType.YARD);
+    }
+
+    /** Расположение вагона на время по журналу; записи на это время нет - текущее; нет и его - null. */
+    private DbRec locationAt(long wagon, OffsetDateTime time) throws Exception {
+        DbRec rec = db.loadSqlRec(TrainSql.wagonStationAt(), Map.of("wagon", wagon, "time", time));
+        return rec != null ? rec : db.loadSqlRec(stationSql(), Map.of("wagon", wagon));
+    }
+
     /**
-     * Станция, на которой вагон был на время по журналу расположения (станция его депо или парка отстоя - тоже);
-     * записи на это время нет - станция, где вагон сейчас; null - вагон был в рейсе.
+     * Станция, на которой вагон стоял на время по журналу расположения; записи на это время нет - станция, где вагон
+     * сейчас; null - вагон был в рейсе, в депо или парке отстоя.
      */
     private Long stationAt(long wagon, OffsetDateTime time) throws Exception {
-        DbRec rec = db.loadSqlRec(TrainSql.wagonStationAt(), Map.of("wagon", wagon, "time", time));
-        if (rec == null) {
-            rec = db.loadSqlRec(stationSql(), Map.of("wagon", wagon));
-        }
+        DbRec rec = locationAt(wagon, time);
         return rec == null ? null : rec.getLong("station");
+    }
+
+    /** Отказ: вагон на время был не на станции - в депо или парке отстоя либо в рейсе. */
+    private ApiException notOnStation(DbRec wagon, OffsetDateTime time) throws Exception {
+        DbRec rec = locationAt(wagon.getLong("id"), time);
+        if (rec != null && isYardOrDepot(rec.getLong("location_type"))) {
+            return ApiException.conflict("Вагон " + wagon.getString("number") + " на " + format(time)
+                    + " в депо или парке отстоя, не на станции: сначала передайте его на станцию");
+        }
+        return detachOnTrip(wagon, time);
     }
 
     /** Место отцепки вне рейса - станция, на которой вагон был на время отцепки. */
     private Place stationOf(DbRec wagon, OffsetDateTime time) throws Exception {
         Long station = stationAt(wagon.getLong("id"), time);
         if (station == null) {
-            throw detachOnTrip(wagon, time);
+            throw notOnStation(wagon, time);
         }
         return new Place(null, false, null, station, -1, 0, null);
     }
@@ -1696,7 +1717,7 @@ public class TrainService {
     private void requireDetachStation(DbRec wagon, Place place, OffsetDateTime time) throws Exception {
         Long station = stationAt(wagon.getLong("id"), time);
         if (station == null) {
-            throw detachOnTrip(wagon, time);
+            throw notOnStation(wagon, time);
         }
         if (station != place.station()) {
             String where = "на станции " + db.loadRec("station", station).getString("name");
@@ -1890,13 +1911,13 @@ public class TrainService {
         return db.loadSqlRec(TripSql.duty(), Map.of("trip", trip, "usr", me.id(), "duty", CrewDuty.LNP)) != null;
     }
 
-    /** Мастер депо станции маршрута рейса. */
+    /** Мастер депо участка, через станцию которого идёт маршрут рейса. */
     private boolean isMaster(DbRec trip, CurrentUser me) throws Exception {
-        if (!me.hasRole(RoleType.MASTER) || me.depotStation() == null) {
+        if (!me.hasRole(RoleType.MASTER) || me.section() == null) {
             return false;
         }
-        return !db.loadList("route_station", Map.of("route", trip.getLong("route"), "station", me.depotStation(),
-                "have_stop", true)).isEmpty();
+        return db.loadSqlRec(TrainSql.routeStopInSection(),
+                Map.of("route", trip.getLong("route"), "section", me.section())) != null;
     }
 
     /**

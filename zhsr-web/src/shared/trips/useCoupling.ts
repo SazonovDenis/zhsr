@@ -19,6 +19,7 @@ import { phraseText } from '@/shared/trains/phrase'
 import { planProblemPhrase } from '@/shared/trains/wagonProblemText'
 import { tripRefDatedText } from '@/shared/trips/tripRefText'
 import { currentUser, loadCurrentUser } from '@/shared/user'
+import { stationSection } from '@/shared/section'
 import { placeText } from '@/shared/wagonPlace'
 
 /** Позиция «в конец» в выборе позиции прицепки. */
@@ -158,8 +159,8 @@ export function useCoupling(tripId: number, attach: boolean, busy: Busy) {
           dictManager.prepareDicts('Station', 'Depot', 'Yard', 'WagonType'),
         ])
         crew.value = data
-        const own = currentUser.value?.depotStation ?? user.depotStation
-        stop.value = stops.value.find((s) => s.station === own)?.id ?? null
+        const own = currentUser.value?.section ?? user.section ?? null
+        stop.value = stops.value.find((s) => own !== null && stationSection(s.station) === own)?.id ?? null
         await loadWagons()
       })
     } catch (e) {

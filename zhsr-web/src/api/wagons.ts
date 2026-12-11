@@ -15,6 +15,8 @@ export interface WagonOption {
   number: string
   /** тип вагона — id справочника WagonType */
   wagonType: number
+  /** класс вагона — id справочника WagonClass (константы WagonClass) */
+  wagonClass: number
   /** вид расположения — id справочника LocationKind (константы LocationType) */
   locationType: number | null
   /** место расположения по виду: id справочника Station, Depot, Yard или id рейса */
@@ -92,10 +94,14 @@ export interface WagonFilter {
   section?: number | null
   /** рейс — id рейса (api/trips.ts) */
   trip: number | null
+  /** маршрут — id маршрута: только вагоны, отданные в использование в этот маршрут; не задано — без отбора */
+  route?: number | null
   /** виды расположения — id справочника LocationKind */
   locationKinds: number[]
   /** состояния вагона — id справочника WagonState */
   states: number[]
+  /** классы вагона — id справочника WagonClass; пусто — любой */
+  classes: number[]
   /** депо приписки — id справочника Depot; null — без ограничения (сервер может ограничить по роли) */
   depot?: number | null
   /** момент, например отправление рейса, ISO с поясом: дополнительно расположение и состояние на него */
@@ -117,6 +123,7 @@ export function wagonQuery(filter: WagonFilter): WagonFilter {
     trip: null,
     locationKinds: [],
     states: [],
+    classes: [],
     at: filter.at ?? null,
     plan: filter.plan ?? false,
   }
@@ -127,6 +134,8 @@ export interface WagonDraft {
   number: string
   /** тип вагона — id справочника WagonType */
   wagonType: number | null
+  /** класс вагона — id справочника WagonClass */
+  wagonClass: number
   /** модель — id справочника WagonModel */
   modelType: number | null
   buildYear: string
@@ -158,14 +167,6 @@ export async function fetchWagons(filter: WagonFilter, sort: TableSort | null): 
  * Вагон по точному номеру, как строка списка вагонов. Вагона нет — ошибка «Вагон № … не найден»; вагон не виден
  * пользователю по роли — «Вы не имеете доступа к данным по вагону …».
  */
-/**
- * Сменить ответственных за вагон без акта (Ф-ВАГ-07): мастер депо станции вагона или администратор. responsibleUsrs —
- * сотрудники, пусто — ответственный не назначен. Ответ — вагон после смены.
- */
-export async function changeWagonResponsible(id: number, responsibleUsrs: number[]): Promise<WagonRow> {
-  return (await http.post<WagonRow>(`/wagons/${id}/responsible`, { responsibleUsrs })).data
-}
-
 export async function fetchWagonByNumber(number: string): Promise<WagonRow> {
   return (await http.get<WagonRow>('/wagons/by-number', { params: { number } })).data
 }
@@ -224,7 +225,7 @@ export interface RequestWagon {
  * в составе сервер ещё не отдаёт — по номеру вагона.
  */
 export async function fetchTripWagons(tripId: number): Promise<RequestWagon[]> {
-  const wagons = await fetchWagonOptions({ number: '', station: null, trip: tripId, locationKinds: [], states: [] })
+  const wagons = await fetchWagonOptions({ number: '', station: null, trip: tripId, locationKinds: [], states: [], classes: [] })
   return wagons.map(requestWagon)
 }
 
@@ -238,7 +239,7 @@ export const WAGON_SEARCH_LIMIT = 50
  * Поиск вагона по цифрам номера среди всех вагонов, без видимости по роли; не больше WAGON_SEARCH_LIMIT вагонов.
  */
 export async function findWagons(number: string): Promise<RequestWagon[]> {
-  const wagons = await fetchWagonOptions({ number, station: null, trip: null, locationKinds: [], states: [] })
+  const wagons = await fetchWagonOptions({ number, station: null, trip: null, locationKinds: [], states: [], classes: [] })
   return wagons.map(requestWagon)
 }
 

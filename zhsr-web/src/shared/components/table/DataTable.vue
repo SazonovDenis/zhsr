@@ -113,7 +113,7 @@
 
 <script setup lang="ts" generic="Row extends object">
 import type { QVirtualScroll } from 'quasar'
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { t } from '@/boot/i18n'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
@@ -386,13 +386,16 @@ watch(
 )
 
 // выбранная строка могла оказаться за пределами видимой области (выбор пришёл снаружи) — прокручиваем к ней
-watch(selected, async (key) => {
+async function scrollToSelected(key: RowKey | null) {
   if (key === null) return
   const index = props.rows.findIndex((row) => keyOf(row) === key)
   if (index < 0) return
   await nextTick()
   virtualScroll.value?.scrollTo(index)
-})
+}
+watch(selected, scrollToSelected)
+// выбор, заданный до показа таблицы (например, вагон при открытии окна), тоже виден сразу
+onMounted(() => scrollToSelected(selected.value))
 </script>
 
 <style scoped lang="scss">

@@ -1,5 +1,6 @@
 package kz.zhsr.app.service.request;
 
+import kz.zhsr.app.service.OurOrganization;
 import kz.kis.kiscore.model.DbRec;
 import kz.kis.kiscore.utils.UtDb;
 import kz.kis.kisdbtools.ref.RefResolver;
@@ -89,11 +90,13 @@ public class RequestService {
     private final OfflineReceiptService offlineReceipt;
     private final WagonRequests wagonRequests;
     private final TgNotify tgNotify;
+    private final OurOrganization ourOrganization;
 
     public RequestService(Db db, CurrentUserService currentUserService, RequestRights rights, FileStorage storage,
                           RefResolver refResolver, OfflineReceiptService offlineReceipt,
-                          WagonRequests wagonRequests, TgNotify tgNotify) {
+                          WagonRequests wagonRequests, TgNotify tgNotify, OurOrganization ourOrganization) {
         this.db = db;
+        this.ourOrganization = ourOrganization;
         this.currentUserService = currentUserService;
         this.rights = rights;
         this.storage = storage;
@@ -218,7 +221,8 @@ public class RequestService {
             refResolver.resolve(res);
             return res;
         }
-        List<UserRef> users = db.loadSql(RequestSql.serviceStaff(), Map.of("service", service), UserRef.class);
+        List<UserRef> users = db.loadSql(RequestSql.serviceStaff(), Map.of("service", service, "ourOrganization", ourOrganization.id()),
+                UserRef.class);
         refResolver.resolve(users);
         return users.stream().map(u -> {
             StaffCandidate c = new StaffCandidate();
@@ -617,7 +621,7 @@ public class RequestService {
         res.put("services", user.roles().stream().map(CurrentUser.Role::service).filter(Objects::nonNull)
                 .distinct().toList());
         res.put("myTrip", user.trip() == null ? null : user.trip().id());
-        res.put("myDepotStation", user.depotStation());
+        res.put("mySection", user.section());
         res.put("tripLocation", LocationType.TRIP);
         // приём работы (RequestSql, ACCEPTABLE) и статусы списка «на исполнение» (RequestSql, TODO)
         CurrentUser.Trip trip = user.trip();

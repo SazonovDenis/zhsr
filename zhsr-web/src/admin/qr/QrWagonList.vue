@@ -98,7 +98,7 @@ const columns = wagonsColumns
     return { ...c, ...own, ...(width ? { width } : {}) }
   })
 
-const filter = reactive<WagonFilter>({ number: '', station: null, trip: null, locationKinds: [], states: [] })
+const filter = reactive<WagonFilter>({ number: '', station: null, trip: null, locationKinds: [], states: [], classes: [] })
 // поиск по номеру: остальные фильтры не применяются
 const searching = computed(() => filter.number.trim() !== '')
 const rows = shallowRef<WagonRow[]>([])
