@@ -42,6 +42,9 @@ export default defineRouter(() => {
   // выход из фрейма пропускает записи истории того же фрейма (см. frameHistory)
   trackFrameHistory(router)
 
+  // на вход и смену пароля (и после них на страницу) — replace: в истории эти страницы не остаются, «назад» на них
+  // не возвращает
+
   // сервер требует сменить пароль (ответ 406) — на страницу смены пароля
   onPasswordChangeRequired(() => {
     const current = router.currentRoute.value
@@ -51,7 +54,7 @@ export default defineRouter(() => {
       current.name === 'login'
         ? keptReturnQuery(router, current.query)
         : returnQuery(router, router.options.history.location)
-    void router.push({ name: 'change-password', query })
+    void router.replace({ name: 'change-password', query })
   })
 
   // нет входа (ответ 401: сеанс не открыт или истёк) — на страницу входа; пользователь и копии его данных забываются:
@@ -63,7 +66,7 @@ export default defineRouter(() => {
     void forgetUser()
     // после входа — возврат на страницу, где потребовался вход (auth/returnTo)
     if (router.currentRoute.value.name !== 'login')
-      void router.push({ name: 'login', query: returnQuery(router, router.options.history.location) })
+      void router.replace({ name: 'login', query: returnQuery(router, router.options.history.location) })
   })
 
   // режим устройства сменился (например, включена эмуляция в DevTools) — переходим в соответствующую часть

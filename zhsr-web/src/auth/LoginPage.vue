@@ -172,7 +172,7 @@ async function submit() {
     await rememberLogin(username.value.trim())
     // локальная БД сверяется с сервером до загрузки страниц
     const user = await loadCurrentUser(true)
-    await router.push(afterLogin(router, route.query, homeRouteName(user)))
+    await router.replace(afterLogin(router, route.query, homeRouteName(user)))
   } catch (e) {
     // нужно сменить пароль: переход на страницу смены пароля уже выполнен (onPasswordChangeRequired)
     if (isPasswordChangeRequired(e)) return

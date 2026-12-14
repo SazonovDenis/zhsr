@@ -57,7 +57,7 @@ const route = useRoute()
 const { oldPassword, newPassword, repeatPassword, running, error, save } = usePasswordChange()
 
 async function submit() {
-  if (await save()) await router.push(afterLogin(router, route.query, homeRouteName(currentUser.value)))
+  if (await save()) await router.replace(afterLogin(router, route.query, homeRouteName(currentUser.value)))
 }
 
 async function exit() {
