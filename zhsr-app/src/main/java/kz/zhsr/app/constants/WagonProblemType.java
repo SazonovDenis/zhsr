@@ -17,6 +17,9 @@ public final class WagonProblemType {
     /** Вагон будет в другом участке: нужен перегоночный рейс. */
     public static final int SECTION = 4;
 
+    /** К плановому времени передачи вагон будет не в расположении «откуда». */
+    public static final int PLACE = 5;
+
     private WagonProblemType() {
     }
 

@@ -31,7 +31,7 @@
           <span>{{ t('Составил') }}</span>
           <span><UserName :user="detail.createdByUsr" /></span>
           <!-- опись, обнулившая имущество при передаче без имущества: вместо нарушений и заявки — пояснение; «при
-               передаче» — переход в акты перемещения этого вагона за день описи -->
+               передаче» — переход в акты передачи этого вагона за день описи -->
           <span v-if="detail.transferAct !== null" class="quantity-view__note">
             <i18n-t keypath="Обнуление остатков {link} без имущества" tag="span" scope="global">
               <template #link>
@@ -170,7 +170,7 @@ const shortColumn = computed(() => props.shortageAlways || shortOnly.value)
 
 const values = computed(() => new Map(props.detail.values.map((v) => [v.checkListTemplateItem, v])))
 
-/** Акты перемещения вагона описи за день описи — переход из «при передаче»; вагона нет — null. */
+/** Акты передачи вагона описи за день описи — переход из «при передаче»; вагона нет — null. */
 const actsLink = computed(() => {
   const d = props.detail
   if (!d.wagon) return null

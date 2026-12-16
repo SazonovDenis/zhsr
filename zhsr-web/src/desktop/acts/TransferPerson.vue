@@ -35,7 +35,14 @@ import { RoleType } from '@/shared/constants/systemDicts'
 import { compareText } from '@/shared/format'
 import { useLoad } from '@/shared/loadable'
 import type { ActNode } from '@/shared/transferUser'
-import { userEffectiveStation, userLocationLabel, userPlace, userRoleWarning, userRoles, userWarning } from '@/shared/transferUser'
+import {
+  userEffectiveStation,
+  userLocationLabel,
+  userPlace,
+  userRoleWarning,
+  userRoles,
+  userWarning,
+} from '@/shared/transferUser'
 import { currentUser, isMe } from '@/shared/user'
 import InfoBox from '@/shared/components/InfoBox.vue'
 
@@ -130,4 +137,3 @@ const roleWarning = computed(() => {
   return userRoleWarning(props.role)
 })
 </script>
-

@@ -1,10 +1,11 @@
 import { isoDateTime } from '@/shared/format'
 import type { UserRef } from './requests'
+import type { PlanProblem, TrainRef } from './trains'
 import type { TripRef, WagonRow } from './wagons'
 import { http } from './http'
 import type { TableSort } from '@/shared/components/table/types'
 
-/** API актов приёма-передачи вагонов между депо, станцией и парком отстоя (Ф-АКТ-02). */
+/** API актов передачи вагонов между депо, станцией и парком отстоя (Ф-АКТ-02). */
 
 /** Расположение в акте: откуда или куда; заполнено ровно одно из полей. */
 export interface TransferPlace {
@@ -16,10 +17,58 @@ export interface TransferPlace {
   yard: number | null
 }
 
-/** Акт приёма-передачи. */
+/** Запись передачи одного вагона (transfer_wagon): план или факт. */
+export interface TransferRecord extends TransferPlace {
+  id: number
+  transferAct: number
+  /** вагон — id */
+  wagon: number
+  number: string
+  /** с имуществом; null — в плане не указано */
+  withProperty: boolean | null
+  /** слой — константы TransferKind */
+  kind: number
+  /** состояние плана — константы TransferPlanStatus; null — факт */
+  planStatus: number | null
+  /** состояние приёма — константы TransferStatus; null — план */
+  transferStatusType: number | null
+  /** плановое время у плана, время сдачи у факта */
+  dt: string
+  fromStation: number | null
+  fromDepot: number | null
+  fromYard: number | null
+  toStation: number | null
+  toDepot: number | null
+  toYard: number | null
+  section: number | null
+  transferredByUsr: UserRef | null
+  receivedByUsr: UserRef | null
+  receivedDt: string | null
+  rejectReason: string | null
+  /** примечания приёма этого вагона; null — нет */
+  receiveComment: string | null
+  cancelReason: string | null
+  cancelledByUsr: UserRef | null
+  cancelledDt: string | null
+  /** плановое время плана, отработанного фактом; null — факт без плана или план */
+  planDt: string | null
+  /** по плану вагон уже сдан и ждёт приёма */
+  planPending: boolean
+  /** ответственные: у факта — назначенные передачей, у плана — выбранные в плане */
+  usrs: UserRef[]
+}
+
+/** Передача вагонов одним действием: акт передачи и записи его вагонов. */
 export interface Transfer {
   id: number
   number: string
+  /** основания, примечания */
+  comment: string | null
+  /** кто оформил: может быть не сдавшим и не принявшим */
+  createdByUsr: UserRef
+  createdDt: string
+  /** слой записей вагонов — константы TransferKind */
+  kind: number
   /** откуда: ровно одно из fromStation, fromDepot, fromYard — id справочников Station, Depot, Yard */
   fromStation: number | null
   fromDepot: number | null
@@ -28,42 +77,43 @@ export interface Transfer {
   toStation: number | null
   toDepot: number | null
   toYard: number | null
-  /** участок акта — участок расположения «откуда», id справочника Section; null — у расположения участка нет */
+  /** участок расположения «откуда», id справочника Section; null — у расположения участка нет */
   section: number | null
-  /** вид работ — id справочника WorkType */
-  workType: number | null
-  /** состояние — константы ActStatus */
-  actStatusType: number
-  /** кто сдал: фамилия и инициалы */
-  transferredByUsr: UserRef
-  /** кто сдал строкой; null — сдающий выбран из сотрудников; не null — показывается вместо transferredByUsr */
-  transferredByName: string | null
-  /** кто оформил акт: тот, кто нажал «оформить»; может быть не сдавшим и не принявшим */
-  createdByUsr: UserRef
-  /** когда сдал, ISO с часовым поясом */
-  transferredDt: string
-  /** кто принял или отказал; null — приём не отмечен */
+  /** плановое время у плана, время сдачи у факта */
+  dt: string
+  /** кто сдал (у плана — кто должен сдать); null — в плане не указан */
+  transferredByUsr: UserRef | null
+  /** кто принял или отказал (у плана — кто должен принять); null — не указан */
   receivedByUsr: UserRef | null
-  /** кто принял строкой; null — принял сотрудник; не null — показывается вместо receivedByUsr */
-  receivedByName: string | null
   receivedDt: string | null
   rejectReason: string | null
-  /** вагоны; usrs — ответственные, назначенные актом, пусто — не назначены */
-  wagons: { wagon: number; number: string; withProperty: boolean; usrs: UserRef[] }[]
-  /** текущий сотрудник может принять вагоны или отказать */
-  canReceive: boolean
-  /** текущий сотрудник может отменить акт (Ф-АКТ-06) */
-  canCancel: boolean
-  /** текущий сотрудник может отменить приёмку двухшагового акта: акт снова ждёт приёма */
-  canUnaccept: boolean
+  wagons: TransferRecord[]
+  /** текущий сотрудник может сдать вагоны: сдающая сторона или планировщик */
+  canGive: boolean
+  /** текущий сотрудник может принять вагоны: принимающая сторона, планировщик или администратор */
+  canTake: boolean
 }
 
-/** Вагон для акта: строка таблицы вагонов и акт, который ждёт приёма по этому вагону. */
+/** Вагон для передачи: строка таблицы вагонов, ожидающая приёма передача и ближайший ожидающий план. */
 export interface TransferWagon extends WagonRow {
-  /** номер акта, который ожидает приёма с этим вагоном; null — вагон можно передать */
+  /** номер акта, который ожидает приёма с этим вагоном; null — вагон можно передать фактом */
   pendingAct: string | null
   /** в акте, который ожидает приёма, вагон передаётся с имуществом; null — такого акта нет */
   pendingWithProperty: boolean | null
+  /** акт ближайшего ожидающего плана передачи; null — плана нет */
+  plannedAct: number | null
+  plannedDt: string | null
+  plannedToStation: number | null
+  plannedToDepot: number | null
+  plannedToYard: number | null
+  /** номер акта этого плана; null — плана нет */
+  plannedActNumber: string | null
+  /** откуда по этому плану: одно из трёх */
+  plannedFromStation: number | null
+  plannedFromDepot: number | null
+  plannedFromYard: number | null
+  /** когда вагон окажется в «откуда» по другим планам; null — стоит там или не окажется */
+  expectedDt: string | null
 }
 
 export interface TransferDraft {
@@ -73,26 +123,29 @@ export interface TransferDraft {
   toStation: number | null
   toDepot: number | null
   toYard: number | null
-  /** кто сдал вагоны — для акта, проведённого сразу */
+  /** true — факт, false — план */
+  fact: boolean
+  /** плановое время или время акта: значение DatePicker, время браузера без пояса */
+  dt: string | null
   transferredByUsr: number | null
-  /** кто принял вагоны — для акта, проведённого сразу */
   receivedByUsr: number | null
-  /** время акта: значение DatePicker, время браузера без пояса */
-  transferredDt: string
-  /** вагоны — id */
-  wagons: { wagon: number; withProperty: boolean }[]
-  /** ответственные за вагоны акта; пусто — не назначены */
+  /** основания, примечания */
+  comment: string
+  /** вагоны — id; plan — отмечаемый или исправляемый план (TransferRecord.id) */
+  wagons: { wagon: number; withProperty: boolean | null; plan: number | null }[]
+  /** ответственные за вагоны; пусто — не назначены */
   responsibleUsrs: number[]
 }
 
-/** Акты. states — константы ActStatus, пусто — все; sort — поле и направление, null — новые сдачи первыми. */
 /** Фильтр списка актов: даты — 'YYYY-MM-DD'. */
 export interface TransferFilter {
-  /** состояния; пусто — все */
+  /** состояния приёма (TransferStatus); оба списка состояний пусты — все */
   states: number[]
+  /** состояния плана (TransferPlanStatus) */
+  planStates: number[]
   /** номер вагона: в акте есть вагон, номер которого содержит строку; пусто — все */
   query: string
-  /** период: акт сдан или принят в период; null — без границы */
+  /** период: плановое время, время сдачи или приёма в периоде; null — без границы */
   from: string | null
   to: string | null
 }
@@ -102,9 +155,9 @@ export async function fetchTransfers(filter: TransferFilter, sort: TableSort | n
   return (await http.get<Transfer[]>('/transfers', { params })).data
 }
 
-/** Вагоны для акта: те, что стоят в расположении «откуда». */
-export async function fetchTransferWagons(from: TransferPlace): Promise<TransferWagon[]> {
-  return (await http.get<TransferWagon[]>('/transfers/wagons', { params: from })).data
+/** Вагоны для передачи: стоящие в расположении «откуда»; plan — ещё и те, что могут оказаться в нём. */
+export async function fetchTransferWagons(from: TransferPlace, plan: boolean): Promise<TransferWagon[]> {
+  return (await http.get<TransferWagon[]>('/transfers/wagons', { params: { ...from, plan } })).data
 }
 
 /** Расположение участка и сколько вагонов в нём стоит; заполнено одно из station, depot, yard. */
@@ -167,19 +220,49 @@ export async function fetchTransferUsers(section: number, role: number): Promise
 }
 
 /** Откуда передаются вагоны акта. */
-export const transferFrom = (a: Transfer): TransferPlace => ({
+export const transferFrom = (a: TransferEnds): TransferPlace => ({
   station: a.fromStation,
   depot: a.fromDepot,
   yard: a.fromYard,
 })
 
 /** Куда передаются вагоны акта. */
-export const transferTo = (a: Transfer): TransferPlace => ({ station: a.toStation, depot: a.toDepot, yard: a.toYard })
+export const transferTo = (a: TransferEnds): TransferPlace => ({
+  station: a.toStation,
+  depot: a.toDepot,
+  yard: a.toYard,
+})
 
-/** Оформить акт. */
+type TransferEnds = Pick<Transfer, 'fromStation' | 'fromDepot' | 'fromYard' | 'toStation' | 'toDepot' | 'toYard'>
+
+/** Тело запроса передачи: время — с поясом. */
+const draftBody = (draft: TransferDraft) => ({ ...draft, dt: draft.dt ? isoDateTime(new Date(draft.dt)) : null })
+
+/** Оформить передачу: план или факт. */
 export async function createTransfer(draft: TransferDraft): Promise<Transfer> {
-  const transferredDt = isoDateTime(new Date(draft.transferredDt))
-  return (await http.post<Transfer>('/transfers', { ...draft, transferredDt })).data
+  return (await http.post<Transfer>('/transfers', draftBody(draft))).data
+}
+
+/** Исправить ожидающие планы. */
+export async function editTransfer(id: number, draft: TransferDraft): Promise<Transfer> {
+  return (await http.put<Transfer>(`/transfers/${id}`, draftBody(draft))).data
+}
+
+/** Что будет мешать планам вагонов, если сохранить передачу. */
+export async function fetchTransferProblems(draft: TransferDraft): Promise<PlanProblem[]> {
+  return (await http.post<PlanProblem[]>('/transfers/problems', draftBody(draft))).data
+}
+
+/** Действие над записями, о последствиях которого предупреждают. */
+export type TransferProblemAction = 'cancel' | 'restore' | 'undo'
+
+/** Что будет мешать планам вагонов после отмены плана, его возврата или отмены факта. */
+export async function fetchTransferActionProblems(
+  id: number,
+  transferWagons: number[],
+  action: TransferProblemAction,
+): Promise<PlanProblem[]> {
+  return (await http.post<PlanProblem[]>(`/transfers/${id}/plan-problems`, { transferWagons, action })).data
 }
 
 /** Акт по номеру. */
@@ -192,24 +275,64 @@ export async function fetchTransferActWagons(id: number): Promise<TransferWagon[
   return (await http.get<TransferWagon[]>(`/transfers/${id}/wagons`)).data
 }
 
-/** Принявший вагоны при приёме акта: сотрудник из списка. */
+/** Приём вагонов акта. */
 export interface TransferAccept {
-  /** ответственные за вагоны акта; пусто — не назначены */
+  transferWagons: number[]
+  /** ответственные; пусто — не назначены */
   responsibleUsrs: number[]
   receivedByUsr: number | null
+  /** примечания приёма */
+  comment: string
 }
 
-/** Принять все вагоны акта. */
+/** Принять вагоны акта. */
 export async function acceptTransfer(id: number, body: TransferAccept): Promise<Transfer> {
   return (await http.post<Transfer>(`/transfers/${id}/accept`, body)).data
 }
 
-/** Отменить приёмку двухшагового акта: вагоны возвращаются, акт снова ждёт приёма. */
-export async function unacceptTransfer(id: number): Promise<Transfer> {
-  return (await http.post<Transfer>(`/transfers/${id}/unaccept`)).data
+/** Отменить приёмку вагонов, принятых в два шага: вагоны возвращаются, передача снова ждёт приёма. */
+export async function unacceptTransfer(id: number, transferWagons: number[]): Promise<Transfer> {
+  return (await http.post<Transfer>(`/transfers/${id}/unaccept`, { transferWagons })).data
 }
 
 /** Отказать в приёме с причиной. */
-export async function rejectTransfer(id: number, reason: string): Promise<Transfer> {
-  return (await http.post<Transfer>(`/transfers/${id}/reject`, { reason })).data
+export async function rejectTransfer(id: number, transferWagons: number[], reason: string): Promise<Transfer> {
+  return (await http.post<Transfer>(`/transfers/${id}/reject`, { transferWagons, reason })).data
+}
+
+/** Отменить ожидающие планы вагонов. */
+export async function cancelTransferPlans(id: number, transferWagons: number[]): Promise<Transfer> {
+  return (await http.post<Transfer>(`/transfers/${id}/plan-cancel`, { transferWagons })).data
+}
+
+/** Вернуть отменённые планы вагонов. */
+export async function restoreTransferPlans(id: number, transferWagons: number[]): Promise<Transfer> {
+  return (await http.post<Transfer>(`/transfers/${id}/plan-restore`, { transferWagons })).data
+}
+
+/** Исправить основания, примечания акта. */
+export async function commentTransfer(id: number, comment: string): Promise<Transfer> {
+  return (await http.post<Transfer>(`/transfers/${id}/comment`, { comment })).data
+}
+
+/** Шаг цепочки событий вагона до расположения «откуда»: текущее расположение или запланированное событие. */
+export interface TransferChainStep {
+  /** константы WagonLocationCause */
+  cause: number
+  /** время события; null — текущее расположение */
+  dt: string | null
+  /** поезд прицепки, отцепки или прибывающего рейса */
+  train: TrainRef | null
+  /** прибывающий рейс; у текущего расположения «в рейсе» — этот рейс */
+  trip: TripRef | null
+  /** станция прицепки; у других шагов null */
+  station: number | null
+  /** где вагон после шага: вид расположения (LocationType) и id по виду; null — в поезде вне рейса */
+  locationType: number | null
+  place: number | null
+}
+
+/** Цепочка событий, которая приведёт вагон в расположение «откуда». */
+export async function fetchTransferChain(wagon: number, from: TransferPlace): Promise<TransferChainStep[]> {
+  return (await http.get<TransferChainStep[]>('/transfers/wagon-chain', { params: { wagon, ...from } })).data
 }

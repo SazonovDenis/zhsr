@@ -5,7 +5,6 @@
     :disable="!!fit.block"
     :title="fit.block || undefined"
     dense
-    @click.stop
     @update:model-value="pick.toggle(row)"
   />
 </template>

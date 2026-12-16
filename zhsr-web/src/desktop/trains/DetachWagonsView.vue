@@ -7,6 +7,8 @@
     :running="running"
     :error="error"
     :problems="problemRows"
+    :timeline-wagons="focused === null ? [] : [focused]"
+    :candidate="candidate"
     :note="responsible.note.value"
     :back="back"
     @ok="save"
@@ -31,6 +33,8 @@
         <span class="zs-sub text-weight-regular q-ml-auto">{{ t('Отмечено: {n}', { n: picked.size }) }}</span>
       </GroupTitle>
       <DataTable
+        v-model:selected="focused"
+        deselect
         space-pick
         :columns="columns"
         :rows="rows"
@@ -40,7 +44,6 @@
         :loading="busy.active.value"
         empty="В поезде нет вагонов на это время"
         class="detach-wagons__table"
-        @row-click="toggle($event as PickRow)"
       />
       <!-- отмеченные вагоны: что будет мешать их планам, если отцепить -->
       <ErrorBox v-if="problemsError" :error="problemsError" />
@@ -63,6 +66,9 @@ import { computed, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
 
 import type { TrainCard } from '@/api/trains'
 import type { WagonRow } from '@/api/wagons'
+import { isoDateTime } from '@/shared/format'
+import type { TimelineCandidate } from '@/api/timeline'
+import { TimelineCause } from '@/api/timeline'
 import { fetchWagons } from '@/api/wagons'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
@@ -76,6 +82,7 @@ import { TrainWagonChangeType } from '@/shared/constants/TrainWagonChange'
 import { currentComposition, expectedAt } from '@/shared/trains/trainJournal'
 import { useWagonProblems } from '@/shared/trains/useWagonProblems'
 import CellTripWagonPick from '../trips/cells/CellTripWagonPick.vue'
+import CellDetachWagon from './cells/CellDetachWagon.vue'
 import { WAGON_PICK } from '../trips/wagonPick'
 import CellWagonLocationAt from '../wagons/cells/CellWagonLocationAt.vue'
 import { locationAtColumn, locationColumn, pickColumn, stateColumn, wagonColumn } from '../wagons/compositionColumns'
@@ -132,10 +139,18 @@ const loadError = ref<ShownError | null>(null)
 const running = ref(false)
 // отмеченные вагоны — по номеру
 const picked = ref(new Set<number>(props.wagon ? [props.wagon] : []))
+// вагон, выделенный в списке строкой: его таймлайн под списком; повторный щелчок снимает выделение
+const focused = ref<number | null>(null)
 
 const mode = computed(() => fields.value?.state.mode ?? (props.plan ? 'plan' : 'fact'))
 /** Момент отцепки: от него — ожидаемый состав и расположение на момент. */
 const moment = computed<string>(() => fields.value?.moment ?? props.at)
+/** Отцепка, которую готовит окно: станция не задана - вагон отцепляется там, где он сейчас. */
+const candidate = computed<TimelineCandidate>(() => ({
+  cause: TimelineCause.DETACH,
+  dt: isoDateTime(new Date(moment.value)),
+  train: props.card.id,
+}))
 
 // вагоны поезда строками списка вагонов на момент отцепки
 const wagonRows = shallowRef(new Map<string, WagonRow>())
@@ -204,7 +219,7 @@ provide(WAGON_PICK, {
 // колонки и их ширины — общие с составом поезда (compositionColumns)
 const columns = defineColumns<PickRow>([
   pickColumn<PickRow>(CellTripWagonPick),
-  wagonColumn<PickRow>(),
+  wagonColumn<PickRow>({ cell: CellDetachWagon }),
   locationColumn<PickRow>(),
   stateColumn<PickRow>(),
   locationAtColumn<PickRow>(CellWagonLocationAt),

@@ -7,12 +7,15 @@ import kz.zhsr.app.auth.CurrentUserService;
 import kz.zhsr.app.constants.CategoryCode;
 import kz.zhsr.app.constants.TrainWagonChangeType;
 import kz.zhsr.app.constants.TrainWagonPlanStatus;
+import kz.zhsr.app.constants.TransferKind;
+import kz.zhsr.app.constants.TransferPlanStatus;
 import kz.zhsr.app.constants.WagonResponsibleKind;
 import kz.zhsr.app.constants.WagonResponsibleTripPoint;
 import kz.zhsr.app.dto.ref.TripRef;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.train.TrainMoment;
 import kz.zhsr.app.dto.train.TrainMomentWagon;
+import kz.zhsr.app.dto.wagon.TransferPlace;
 import kz.zhsr.core.constants.LocationType;
 import kz.zhsr.core.constants.TrainWagonKind;
 import kz.zhsr.core.constants.TripStatus;
@@ -36,17 +39,18 @@ import java.util.Set;
  * Момент по факту - записи журналов вагона, действующие в момент: запись, начатая этим моментом, уже действует.
  * <p>
  * Момент по плану - ожидаемые данные: текущие, к которым по порядку времени применены события не позже момента -
- * ожидающие плановые отцепки и прицепки в пути и плановые отправления и прибытия рейсов. Каждое событие меняет данные
+ * ожидающие плановые отцепки, прицепки в пути и передачи вагонов и плановые отправления и прибытия рейсов. Каждое событие меняет данные
  * так же, как его отметка.
  */
 @Service
 public class TrainMomentService {
 
-    // порядок событий одного времени: сначала прибытие, потом отцепка, прицепка и отправление
+    // порядок событий одного времени: сначала прибытие, потом отцепка, передача, прицепка и отправление
     private static final int ARRIVAL = 0;
     private static final int DETACH = 1;
-    private static final int ATTACH = 2;
-    private static final int DEPARTURE = 3;
+    private static final int TRANSFER = 2;
+    private static final int ATTACH = 3;
+    private static final int DEPARTURE = 4;
 
     private final Db db;
     private final CurrentUserService currentUserService;
@@ -172,11 +176,36 @@ public class TrainMomentService {
             }
         }
 
+        addTransferEvents(events, res, wagons, at);
+
         events.sort(Comparator.<Event, OffsetDateTime>comparing(Event::dt).thenComparingInt(Event::order));
         for (Event e : events) {
             e.change().apply();
         }
         return res;
+    }
+
+    /** Ожидающие планы передачи вагонов не позже момента at: расположение «куда» и выбранные в плане ответственные. */
+    private void addTransferEvents(List<Event> events, Map<Long, TrainMomentWagon> res, List<Long> wagons,
+                                   OffsetDateTime at) throws Exception {
+        for (DbRec t : db.loadList("transfer_wagon", Map.of("wagon", wagons, "kind", TransferKind.PLAN,
+                "plan_status", TransferPlanStatus.WAITING))) {
+            OffsetDateTime dt = t.getDateTimeTZ("dt");
+            if (dt.isAfter(at)) {
+                continue;
+            }
+            TrainMomentWagon w = res.get(t.getLong("wagon"));
+            List<Long> usrs = db.loadList("transfer_wagon_usr", Map.of("transfer_wagon", t.getLong("id"))).stream()
+                    .map(r -> r.getLong("usr")).toList();
+            events.add(new Event(dt, TRANSFER, () -> {
+                TransferPlace to = TransferService.to(t);
+                Long place = to.station() != null ? to.station() : to.depot() != null ? to.depot() : to.yard();
+                place(w, to.locationType(), place, to.station(), null);
+                if (!usrs.isEmpty()) {
+                    setUsrs(w, usrs);
+                }
+            }));
+        }
     }
 
     /** Отправление (у рейса в статусе «план») и прибытие рейса не позже момента at. */

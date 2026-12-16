@@ -35,7 +35,7 @@ final class AnalyticsSql {
     /**
      * Вагоны в эксплуатации на момент at: wagon, depot (депо приписки, wagon_relation), last_check_dt, last_equip_dt, last_trip_dt. Рейс вагона - отправленный рейс
      * поезда, в котором вагон числился по факту между отправлением и прибытием (прибытия нет - по момент at). Нулевые
-     * описи передачи без имущества (transfer_act_check_list) в last_equip_dt не учитываются.
+     * описи передачи без имущества (transfer_check_list) в last_equip_dt не учитываются.
      * Параметры: fact - слой «факт» участия, equip - пометка шаблонов описей (check_list_template.code), at - момент;
      * позднее него ничего не учитывается, day - дата момента at.
      */
@@ -51,8 +51,8 @@ final class AnalyticsSql {
                         join check_list_template on check_list_template.id = check_list.check_list_template
                         where check_list.wagon = wagon.id and check_list.completed_dt <= :at
                           and """ + TagSql.has("check_list_template.code", "equip") + """
-                          and not exists (select 1 from transfer_act_check_list
-                                          where transfer_act_check_list.check_list = check_list.id)) as last_equip_dt,
+                          and not exists (select 1 from transfer_check_list
+                                          where transfer_check_list.check_list = check_list.id)) as last_equip_dt,
                        (select max(trip.departed_dt) from train_wagon
                         join trip on trip.train = train_wagon.train
                         where train_wagon.wagon = wagon.id and train_wagon.kind = :fact

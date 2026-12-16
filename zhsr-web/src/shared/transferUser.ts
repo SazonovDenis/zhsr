@@ -7,7 +7,7 @@ import { stationSection } from '@/shared/section'
 import { tripRefText } from '@/shared/trips/tripRefText'
 
 /**
- * Сотрудник в выборе участников акта приёма-передачи (кто сдал, кто принял, ответственные): подписи принадлежности и
+ * Сотрудник в выборе участников акта передачи (кто сдал, кто принял, ответственные): подписи принадлежности и
  * того, где он сейчас. Справочники Station, Section, Depot, Yard должен загрузить вызывающий.
  */
 
@@ -85,7 +85,8 @@ function nowSegments(u: TransferUser): { text: string; bold?: boolean }[] {
   if (u.trip) return [{ text: t('сейчас: рейс') + ' ' }, { text: tripRefText(u.trip), bold: true }]
   const name = userNow(u)
   if (!name) return []
-  const kind = u.locationDepot !== null ? 'сейчас: депо' : u.locationYard !== null ? 'сейчас: парк отстоя' : 'сейчас: станция'
+  const kind =
+    u.locationDepot !== null ? 'сейчас: депо' : u.locationYard !== null ? 'сейчас: парк отстоя' : 'сейчас: станция'
   return [{ text: t(kind) + ' ' }, { text: name, bold: true }]
 }
 
@@ -142,7 +143,8 @@ function nowParts(u: TransferUser): WarnPart[] {
   if (u.locationYard !== null) {
     return [{ text: t('в парке отстоя') + ' ' }, { text: dictManager.getValue('Yard', u.locationYard), bold: true }]
   }
-  if (u.depot !== null) return [{ text: t('в депо') + ' ' }, { text: dictManager.getValue('Depot', u.depot), bold: true }]
+  if (u.depot !== null)
+    return [{ text: t('в депо') + ' ' }, { text: dictManager.getValue('Depot', u.depot), bold: true }]
   if (u.section !== null) {
     return [{ text: t('в участке') + ' ' }, { text: dictManager.getValue('Section', u.section), bold: true }]
   }

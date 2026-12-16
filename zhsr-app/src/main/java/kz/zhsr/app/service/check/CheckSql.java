@@ -30,9 +30,9 @@ final class CheckSql {
                     where check_list_value.check_list = check_list.id
                       and check_list_value.repair_request is not null)
                    + (case when check_list.repair_request is null then 0 else 1 end) as request_count,
-                   (select transfer_act_wagon.transfer_act from transfer_act_check_list
-                    join transfer_act_wagon on transfer_act_wagon.id = transfer_act_check_list.transfer_act_wagon
-                    where transfer_act_check_list.check_list = check_list.id) as transfer_act
+                   (select transfer_wagon.transfer_act from transfer_check_list
+                    join transfer_wagon on transfer_wagon.id = transfer_check_list.transfer_wagon
+                    where transfer_check_list.check_list = check_list.id) as transfer_act
             from check_list
             left join wagon on wagon.id = check_list.wagon
             """;

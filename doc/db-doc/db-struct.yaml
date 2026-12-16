@@ -4,21 +4,6 @@ source: 'liquibase: zhsr-database/src/main/resources/db/changelog/db.changelog-m
 
 tables:
 
-  act_cancellation:
-    primary_key: [id]
-    columns:
-      id: {type: bigint, required: true}
-      created_by_usr: {type: bigint, required: true, references: usr}
-      created_dt: {type: timestamptz, required: true}
-      reason: {type: text, required: true}
-
-  act_status_type:
-    primary_key: [id]
-    columns:
-      id: {type: bigint, required: true}
-      text: {type: varchar(255), required: true}
-      code: {type: varchar(20), required: true}
-
   branch:
     primary_key: [id]
     columns:
@@ -534,43 +519,81 @@ tables:
     columns:
       id: {type: bigint, required: true}
       number: {type: varchar(20), required: true}
+      created_by_usr: {type: bigint, required: true, references: usr}
+      comment: {type: text}
+      created_dt: {type: timestamptz, required: true}
+
+  transfer_cancel_act:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      created_by_usr: {type: bigint, required: true, references: usr}
+      created_dt: {type: timestamptz, required: true}
+      cancel_reason: {type: text, required: true}
+      number: {type: varchar(20), required: true}
+
+  transfer_check_list:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      transfer_wagon: {type: bigint, required: true, references: transfer_wagon}
+      check_list: {type: bigint, required: true, references: check_list}
+
+  transfer_receive_act:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      number: {type: varchar(20), required: true}
+      comment: {type: text}
+      reject_reason: {type: text}
+      created_by_usr: {type: bigint, required: true, references: usr}
+      created_dt: {type: timestamptz, required: true}
+
+  transfer_status_type:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      text: {type: varchar(255), required: true}
+      code: {type: varchar(20), required: true}
+
+  transfer_wagon:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      transfer_act: {type: bigint, references: transfer_act}
+      wagon: {type: bigint, required: true, references: wagon}
+      seq: {type: integer}
+      with_property: {type: boolean}
+      comment: {type: text}
+      wagon_location: {type: bigint, references: wagon_location}
+      wagon_responsible: {type: bigint, references: wagon_responsible}
+      closed_wagon_responsible: {type: bigint, references: wagon_responsible}
+      kind: {type: integer, required: true}
+      plan_status: {type: integer}
+      transfer_wagon_plan: {type: bigint, references: transfer_wagon}
+      dt: {type: timestamptz, required: true}
       from_station: {type: bigint, references: station}
       from_depot: {type: bigint, references: depot}
       from_yard: {type: bigint, references: yard}
       to_station: {type: bigint, references: station}
       to_depot: {type: bigint, references: depot}
       to_yard: {type: bigint, references: yard}
-      work_type: {type: bigint, references: work_type}
-      act_status_type: {type: bigint, required: true, references: act_status_type}
-      transferred_by_usr: {type: bigint, required: true, references: usr}
-      transferred_dt: {type: timestamptz, required: true}
+      transfer_status_type: {type: bigint, references: transfer_status_type}
+      created_by_usr: {type: bigint, required: true, references: usr}
+      transferred_by_usr: {type: bigint, references: usr}
       received_by_usr: {type: bigint, references: usr}
       received_dt: {type: timestamptz}
-      reject_reason: {type: text}
-      act_cancellation: {type: bigint, references: act_cancellation}
-      transferred_by_name: {type: varchar(255)}
-      received_by_name: {type: varchar(255)}
-      created_by_usr: {type: bigint, required: true, references: usr}
+      transfer_receive_act: {type: bigint, references: transfer_receive_act}
+      cancelled_by_usr: {type: bigint, references: usr}
+      cancelled_dt: {type: timestamptz}
+      transfer_cancel_act: {type: bigint, references: transfer_cancel_act}
 
-  transfer_act_check_list:
+  transfer_wagon_usr:
     primary_key: [id]
     columns:
       id: {type: bigint, required: true}
-      transfer_act_wagon: {type: bigint, required: true, references: transfer_act_wagon}
-      check_list: {type: bigint, required: true, references: check_list}
-
-  transfer_act_wagon:
-    primary_key: [id]
-    columns:
-      id: {type: bigint, required: true}
-      transfer_act: {type: bigint, required: true, references: transfer_act}
-      wagon: {type: bigint, required: true, references: wagon}
-      seq: {type: integer, required: true}
-      with_property: {type: boolean, required: true}
-      note: {type: text}
-      wagon_location: {type: bigint, references: wagon_location}
-      wagon_responsible: {type: bigint, references: wagon_responsible}
-      closed_wagon_responsible: {type: bigint, references: wagon_responsible}
+      transfer_wagon: {type: bigint, required: true, references: transfer_wagon}
+      usr: {type: bigint, required: true, references: usr}
 
   transport_type:
     primary_key: [id]

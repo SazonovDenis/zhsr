@@ -300,7 +300,7 @@ public class WagonService {
     }
 
     /**
-     * Основания записей журналов: прицепки и отцепки в рейсе, акты приёма-передачи, ручные правки, отправление и
+     * Основания записей журналов: прицепки и отцепки в рейсе, акты передачи, ручные правки, отправление и
      * прибытие рейсов. Отметка отправления (прибытия) ссылок не хранит: её записи - записи с началом во время отметки.
      */
     private void loadBases(long wagon, List<DbRec> locations, List<DbRec> statuses, List<DbRec> responsibles,
@@ -323,14 +323,15 @@ public class WagonService {
         }
         for (DbRec rec : db.loadSql(WagonSql.transferActs(), params)) {
             // приём (расположение) провёл принявший, назначение ответственного при оформлении - сдавший
-            boolean canCancel = transferService.canCancel(me, rec.getLong("act_status_type"),
+            boolean canCancel = transferService.canCancel(me, rec.getLong("transfer_status_type"),
                     new TransferPlace(rec.getLong("from_station"), rec.getLong("from_depot"), rec.getLong("from_yard")),
                     new TransferPlace(rec.getLong("to_station"), rec.getLong("to_depot"), rec.getLong("to_yard")),
-                    rec.getLong("station"));
+                    rec.getLong("section"));
+            String comment = rec.get("comment") == null ? null : rec.getString("comment");
             Basis received = new Basis(WagonJournalRow.BASIS_TRANSFER, rec.getLong("id"), rec.getString("number"),
-                    null, rec.getLong("received_by_usr"), null, canCancel);
+                    null, rec.getLong("received_by_usr"), comment, canCancel);
             Basis transferred = new Basis(WagonJournalRow.BASIS_TRANSFER, rec.getLong("id"), rec.getString("number"),
-                    null, rec.getLong("transferred_by_usr"), null, canCancel);
+                    null, rec.getLong("transferred_by_usr"), comment, canCancel);
             put(locationBasis, rec.getLong("wagon_location"), received);
             put(responsibleBasis, rec.getLong("wagon_responsible"), transferred);
             put(closedBasis, rec.getLong("closed_wagon_responsible"), transferred);

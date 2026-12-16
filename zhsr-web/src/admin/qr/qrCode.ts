@@ -57,9 +57,9 @@ const LOGO_WIDTH = 203.59
 const LOGO_HEIGHT = 240
 const LOGO_SVG =
   '<g stroke-width="40" stroke-linecap="round">' +
-  '<line x1="77.35" y1="20" x2="20" y2="220" stroke="#1E4BD2"/>' +
-  '<line x1="130.47" y1="44" x2="86.88" y2="196" stroke="#E5603A"/>' +
-  '<line x1="183.59" y1="68" x2="153.76" y2="172" stroke="#F2A33A"/></g>'
+  '<line x1="77.35" y1="20" x2="20" y2="220" stroke="#1DC133"/>' +
+  '<line x1="130.47" y1="44" x2="86.88" y2="196" stroke="#3A63DB"/>' +
+  '<line x1="183.59" y1="68" x2="153.76" y2="172" stroke="#DA2D2D"/></g>'
 
 /** Ближайшее нечётное целое число модулей. */
 function oddModules(value: number): number {

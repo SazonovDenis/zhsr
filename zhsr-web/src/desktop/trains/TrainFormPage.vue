@@ -40,7 +40,7 @@
     <ErrorBox v-if="error" :error="error" :retry="card ? null : load" class="q-mb-md" />
     <LoadSpinner v-if="busy.active.value && !card" />
 
-    <div v-if="card" class="train-form q-pb-md">
+    <div v-if="card" class="train-form" :class="{ 'q-pb-md': viewMode !== 'schedule' }">
       <TrainJournalList
         v-model:side="side"
         v-model:past-from="pastFrom"
@@ -73,11 +73,27 @@
             class="train-form__trip"
             @update:model-value="pickTrip($event as number | null)"
           />
-          <span class="train-form__mode" :title="tripMoment ? undefined : t('Доступно при выбранном рейсе')">
+          <!-- «Только настоящее / С прошлым и будущим» скрыт: переключатель не работает; код оставлен -->
+          <span
+            v-if="SHOW_COMPOSITION_MODE"
+            class="train-form__mode"
+            :title="tripMoment ? undefined : t('Доступно при выбранном рейсе')"
+          >
             <CbSegment v-model="compositionMode" single required :values="compositionModes" />
           </span>
+          <span class="train-form__mode">
+            <CbSegment v-model="viewMode" single required :values="viewModes" />
+          </span>
         </div>
+        <!-- расписание: таймлайн вагонов рейса (всех, кто в нём будет) или вагонов поезда сейчас -->
+        <WagonTimelinePanel
+          v-if="viewMode === 'schedule'"
+          :query="{ train: card.id, trip: tripId }"
+          period
+          class="train-form__view"
+        />
         <TrainMomentView
+          v-else
           :card="card"
           :selected="selected"
           :future="side === 'future' || !!tripMoment"
@@ -156,6 +172,7 @@ import TrainMomentView from './TrainMomentView.vue'
 import TrainNameDialog from './TrainNameDialog.vue'
 import TrainPanel from './TrainPanel.vue'
 import TrainWagonDetails from './TrainWagonDetails.vue'
+import WagonTimelinePanel from './WagonTimelinePanel.vue'
 import type { MomentWagonDetails, TripMoment } from './tripMoment'
 import { useTrainActions } from './useTrainActions'
 
@@ -214,6 +231,14 @@ const past = computed(() => (side.value === 'past' ? pastTrips(card.value, pastF
 
 // что показывать в составе при выбранном рейсе
 const compositionMode = ref<'moment' | 'all'>('moment')
+/** Переключатель состава «Только настоящее / С прошлым и будущим» скрыт. */
+const SHOW_COMPOSITION_MODE = false
+// как показаны вагоны: список состава или расписание — таймлайн
+const viewMode = ref<'wagons' | 'schedule'>('wagons')
+const viewModes: ChoiceItem[] = [
+  { id: 'wagons', text: 'Вагоны' },
+  { id: 'schedule', text: 'Расписание' },
+]
 const compositionModes = computed<ChoiceItem[]>(() => [
   { id: 'moment', text: 'Только настоящее', disabled: !tripMoment.value },
   { id: 'all', text: 'С прошлым и будущим', disabled: !tripMoment.value },

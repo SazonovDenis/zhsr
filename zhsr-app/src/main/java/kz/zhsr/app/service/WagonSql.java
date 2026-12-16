@@ -19,13 +19,12 @@ final class WagonSql {
                 """;
     }
 
-    /** Акт приёма-передачи, который ждёт приёма по вагону. Параметры wagon, pending - статус «ожидает приёма». */
+    /** Акт передачи, который ждёт приёма по вагону. Параметры wagon, pending - статус «ожидает приёма». */
     static String pendingTransfer() {
         return """
-                select transfer_act.id
-                from transfer_act_wagon
-                join transfer_act on transfer_act.id = transfer_act_wagon.transfer_act
-                where transfer_act_wagon.wagon = :wagon and transfer_act.act_status_type = :pending
+                select transfer_wagon.id
+                from transfer_wagon
+                where transfer_wagon.wagon = :wagon and transfer_wagon.transfer_status_type = :pending
                 limit 1
                 """;
     }
@@ -169,25 +168,24 @@ final class WagonSql {
     }
 
     /**
-     * Акты приёма-передачи вагона и записи журналов, которые они открыли: расположения - приёмом, ответственного -
+     * Передачи вагона фактом и записи журналов, которые они открыли: расположения - приёмом, ответственного -
      * оформлением. Параметр wagon.
      */
     static String transferActs() {
         return """
-                select transfer_act_wagon.wagon_location, transfer_act_wagon.wagon_responsible,
-                       transfer_act_wagon.closed_wagon_responsible, transfer_act.id,
-                       transfer_act.number, transfer_act.transferred_by_usr, transfer_act.received_by_usr,
-                       transfer_act.act_status_type,
-                       transfer_act.from_station, transfer_act.from_depot, transfer_act.from_yard,
-                       transfer_act.to_station, transfer_act.to_depot, transfer_act.to_yard,
-                       section.id as section
-                from transfer_act_wagon
-                join transfer_act on transfer_act.id = transfer_act_wagon.transfer_act
-                left join depot on depot.id = transfer_act.from_depot
-                left join yard on yard.id = transfer_act.from_yard
-                left join station on station.id = transfer_act.from_station
-                left join section on section.id = coalesce(depot.section, yard.section, station.section)
-                where transfer_act_wagon.wagon = :wagon
+                select transfer_wagon.wagon_location, transfer_wagon.wagon_responsible,
+                       transfer_wagon.closed_wagon_responsible, transfer_act.id,
+                       transfer_act.number, transfer_act.comment, transfer_wagon.transferred_by_usr,
+                       transfer_wagon.received_by_usr, transfer_wagon.transfer_status_type,
+                       transfer_wagon.from_station, transfer_wagon.from_depot, transfer_wagon.from_yard,
+                       transfer_wagon.to_station, transfer_wagon.to_depot, transfer_wagon.to_yard,
+                       coalesce(depot.section, yard.section, station.section) as section
+                from transfer_wagon
+                join transfer_act on transfer_act.id = transfer_wagon.transfer_act
+                left join depot on depot.id = transfer_wagon.from_depot
+                left join yard on yard.id = transfer_wagon.from_yard
+                left join station on station.id = transfer_wagon.from_station
+                where transfer_wagon.wagon = :wagon and transfer_wagon.transfer_status_type is not null
                 """;
     }
 

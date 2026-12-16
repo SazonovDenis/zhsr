@@ -61,10 +61,10 @@ final class TgNotifySql {
     static String actWagons() {
         return """
                 select wagon.number
-                from transfer_act_wagon
-                join wagon on wagon.id = transfer_act_wagon.wagon
-                where transfer_act_wagon.transfer_act = :act
-                order by transfer_act_wagon.seq
+                from transfer_wagon
+                join wagon on wagon.id = transfer_wagon.wagon
+                where transfer_wagon.transfer_act = :act
+                order by transfer_wagon.seq
                 """;
     }
 }

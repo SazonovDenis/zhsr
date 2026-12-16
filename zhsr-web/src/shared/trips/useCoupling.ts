@@ -181,7 +181,7 @@ export function useCoupling(tripId: number, attach: boolean, busy: Busy) {
   }
 
   const chosen = computed(() => wagons.value.filter((w) => selected.value.includes(w.number)))
-  /** Вагон стоит в депо или парке отстоя: прицепить нельзя, можно вернуть на станцию актом приёма-передачи. */
+  /** Вагон стоит в депо или парке отстоя: прицепить нельзя, можно вернуть на станцию актом передачи. */
   const returnable = (w: CouplingWagon) =>
     attach && !w.busy && (w.locationType === LocationType.DEPOT || w.locationType === LocationType.YARD)
 

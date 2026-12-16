@@ -23,7 +23,7 @@ export function basisText(row: WagonJournalRow): string {
     case JournalBasis.MANUAL:
       return t('Ручная правка')
     case JournalBasis.TRANSFER:
-      return t('Акт приёма-передачи {n}', { n: row.actNumber ?? '' })
+      return t('Акт передачи {n}', { n: row.actNumber ?? '' })
     case JournalBasis.DETACH:
       return t('Отцепка в рейсе {trip}', { trip })
     case JournalBasis.ATTACH:

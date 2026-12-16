@@ -14,5 +14,9 @@ public final class WagonLocationCause {
     public static final int ARRIVAL = 2;
     /** запланированная отцепка */
     public static final int DETACH = 3;
+    /** запланированная передача вагона */
+    public static final int TRANSFER = 4;
+    /** запланированная прицепка к поезду */
+    public static final int ATTACH = 5;
 
 }

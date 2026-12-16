@@ -97,7 +97,7 @@ export function wagonReadiness(row: ReadinessWagon & { ghost: boolean }, source:
       lines: p.wagonProblemType === WagonProblemType.BUSY ? busyLines(p) : wagonProblemLines(p),
       links:
         p.wagonProblemType === WagonProblemType.YARD || p.wagonProblemType === WagonProblemType.STATION
-          ? [{ text: 'Оформить перемещение', disabled: !!reason, title: reason, run: () => transfer.open(row) }]
+          ? [{ text: 'Оформить передачу', disabled: !!reason, title: reason, run: () => transfer.open(row) }]
           : p.wagonProblemType === WagonProblemType.BUSY
             ? [
                 // рейс другого поезда: ссылка — только номер рейса, за ней остальное название и срок занятости; рейса

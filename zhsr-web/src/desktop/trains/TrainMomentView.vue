@@ -438,7 +438,7 @@ function departureEntries(wagon: number): ReadinessEntry[] {
 /**
  * Выделенный вагон (wagon.id): выбранный в таблице; выбор записи прицепки или отцепки выделяет её вагон. Выбор
  * не снимается повторным щелчком. Вагон хранится в адресе страницы (?wagon=), поэтому после возврата из окон
- * «Чек-листы» и «Перемещение» выделен тот же вагон.
+ * «Чек-листы» и «Передача вагонов» выделен тот же вагон.
  */
 const route = useRoute()
 const picked = ref<number | null>(route.query.wagon ? Number(route.query.wagon) : null)

@@ -27,7 +27,7 @@ import type { ShownError } from '@/shared/errors'
 import { formError, shownError } from '@/shared/errors'
 
 /** Отказ в приёме вагонов с причиной (Ф-АКТ-02). Открывается через openDialog, результат — акт после отказа. */
-const props = defineProps<{ actId: number }>()
+const props = defineProps<{ actId: number; ids: number[] }>()
 
 const show = defineModel<boolean>('show', { default: false })
 const emit = defineEmits<{ done: [act: Transfer] }>()
@@ -44,7 +44,7 @@ async function save() {
   error.value = null
   running.value = true
   try {
-    emit('done', await rejectTransfer(props.actId, reason.value))
+    emit('done', await rejectTransfer(props.actId, props.ids, reason.value))
   } catch (e) {
     error.value = shownError(e)
   } finally {

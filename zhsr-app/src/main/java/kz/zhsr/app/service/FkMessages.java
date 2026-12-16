@@ -34,7 +34,7 @@ public final class FkMessages {
             Map.entry("fk_repair_request_wagon", "Вагон нельзя удалить: по нему есть заявки"),
             Map.entry("fk_train_wagon_wagon", "Вагон нельзя удалить: он есть или был в составе поезда"),
             Map.entry("fk_train_wagon_change_item_wagon", "Вагон нельзя удалить: его прицепляли или планировали прицепить"),
-            Map.entry("fk_transfer_act_wagon_wagon", "Вагон нельзя удалить: по нему есть акты передачи"),
+            Map.entry("fk_transfer_wagon_wagon", "Вагон нельзя удалить: по нему есть акты передачи"),
             Map.entry("fk_wagon_edit_wagon", "Вагон нельзя удалить: у него есть журнал правок"),
             Map.entry("fk_wagon_location_wagon", "Вагон нельзя удалить: у него есть журнал расположения"),
             Map.entry("fk_wagon_responsible_wagon", "Вагон нельзя удалить: у него есть журнал ответственных"),

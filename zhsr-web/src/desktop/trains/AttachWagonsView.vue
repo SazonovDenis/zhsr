@@ -7,6 +7,8 @@
     :running="running"
     :error="error"
     :problems="pickedRows"
+    :timeline-wagons="focused === null ? [] : [focused]"
+    :candidate="candidate"
     :note="responsible.note.value"
     :back="back"
     @ok="save"
@@ -66,6 +68,8 @@
 
       <DataTable
         ref="dataTable"
+        v-model:selected="focused"
+        deselect
         space-pick
         :columns="columns"
         :rows="rows"
@@ -78,7 +82,6 @@
         class="attach-wagons__table"
         @keydown.esc="searchEsc($event, filter.number, () => (filter.number = ''))"
         @sort="sort = $event"
-        @row-click="toggle($event as WagonRow)"
       />
       <!-- отмеченные вагоны (в том числе скрытые фильтром): что будет мешать их планам, если прицепить -->
       <ErrorBox v-if="pickedError" :error="pickedError" />
@@ -103,6 +106,9 @@ import type { TrainCard, WagonProblemQuery } from '@/api/trains'
 import { fetchWagonBusy, fetchWagonProblems } from '@/api/trains'
 import type { WagonFilter, WagonRow } from '@/api/wagons'
 import { fetchWagons, wagonQuery } from '@/api/wagons'
+import { isoDateTime } from '@/shared/format'
+import type { TimelineCandidate } from '@/api/timeline'
+import { TimelineCause } from '@/api/timeline'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
 import CbButton from '@/shared/components/choice/CbButton.vue'
@@ -198,6 +204,17 @@ const responsible = useCouplingResponsible(() => fields.value, true)
 const targetStation = computed<number | null>(() => fields.value?.targetStation ?? props.station)
 /** Момент прицепки: от него считается занятость вагонов. */
 const moment = computed<string>(() => fields.value?.moment ?? props.at)
+/** Прицепка, которую готовит окно: на таймлайне она встаёт в полосы, как записанный план. */
+const candidate = computed<TimelineCandidate | null>(() =>
+  targetStation.value === null
+    ? null
+    : {
+        cause: TimelineCause.ATTACH,
+        dt: isoDateTime(new Date(moment.value)),
+        train: props.card.id,
+        station: targetStation.value,
+      },
+)
 
 // станция или участок станции — станция прицепки из полей экрана (выбор станции один); состояние — выбранные в
 // фильтре, ничего не выбрано — все, кроме «Отставлен»
@@ -246,6 +263,8 @@ const error = ref<ShownError | null>(null)
 const running = ref(false)
 // отмеченные вагоны — по id: отметка сохраняется при смене фильтра
 const picked = ref(new Set<number>())
+// вагон, выделенный в списке строкой: его таймлайн под списком; повторный щелчок снимает выделение
+const focused = ref<number | null>(null)
 
 // колонки и их ширины — общие с составом поезда (compositionColumns); под вагоном предупреждения, поэтому «Вагон» шире
 const columns = defineColumns<WagonRow>([

@@ -302,7 +302,7 @@ public class CheckService {
         if (author != user.id() && !user.hasRole(RoleType.ADMIN)) {
             throw ApiException.forbidden("Исправляет чек-лист только его автор");
         }
-        if (!db.loadList("transfer_act_check_list", Map.of("check_list", id)).isEmpty()) {
+        if (!db.loadList("transfer_check_list", Map.of("check_list", id)).isEmpty()) {
             throw ApiException.forbidden("Опись обнулена передачей вагона без имущества и не исправляется");
         }
         if (own.getDateTimeTZ("completed_dt").plus(EDIT_PERIOD).isBefore(now)) {

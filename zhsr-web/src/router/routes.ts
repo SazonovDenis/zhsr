@@ -241,13 +241,13 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'acts/new',
         name: 'transfer',
-        meta: { hideMenu: true },
+        meta: { hideMenu: true, remount: true },
         component: () => desktop().then((m) => m.TransferPage),
       },
       {
         path: 'acts/:id(\\d+)',
         name: 'act',
-        meta: { hideMenu: true },
+        meta: { hideMenu: true, remount: true },
         component: () => desktop().then((m) => m.TransferPage),
       },
       { path: 'routes', name: 'routes', component: () => desktop().then((m) => m.RoutesPage) },

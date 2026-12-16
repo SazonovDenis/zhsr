@@ -6,4 +6,8 @@ export const WagonLocationCause = {
   ARRIVAL: 2,
   /** запланированная отцепка */
   DETACH: 3,
+  /** запланированная передача вагона */
+  TRANSFER: 4,
+  /** запланированная прицепка к поезду */
+  ATTACH: 5,
 } as const

@@ -178,7 +178,7 @@ public class SessionService {
 
     /**
      * Сводка для сотрудника - счётчики пунктов меню (id из menu.json): requests - заявки, которые ждут его действия;
-     * requestsUnassigned - не назначенные заявки (только у ЛНП); acts - акты приёма-передачи, которые ждут его приёма;
+     * requestsUnassigned - не назначенные заявки (только у ЛНП); acts - акты передачи, которые ждут его приёма;
      * trips - рейсы, которые ждут его отметки готовности ({@link TripReadyService#todoCount}).
      */
     public CurrentState state() throws Exception {

@@ -7,7 +7,7 @@ import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
 import kz.zhsr.app.constants.WagonClass;
 import kz.zhsr.app.dto.wagon.WagonRow;
-import kz.zhsr.core.constants.ActStatus;
+import kz.zhsr.core.constants.TransferStatus;
 import kz.zhsr.core.constants.LocationType;
 import kz.zhsr.core.constants.RoleType;
 import kz.zhsr.core.constants.WagonStatus;
@@ -224,7 +224,7 @@ public class WagonEntryService {
             if (db.loadRec(column, body.place()) == null) {
                 throw ApiException.badRequest("Место расположения не найдено");
             }
-            if (db.loadSqlRec(WagonSql.pendingTransfer(), Map.of("wagon", id, "pending", ActStatus.PENDING)) != null) {
+            if (db.loadSqlRec(WagonSql.pendingTransfer(), Map.of("wagon", id, "pending", TransferStatus.PENDING)) != null) {
                 throw ApiException.conflict("Вагон ждёт приёма по акту передачи - сначала примите или отмените акт");
             }
             edit.put("wagon_location", wagonJournal.moveLocation(id, now, body.locationType(),

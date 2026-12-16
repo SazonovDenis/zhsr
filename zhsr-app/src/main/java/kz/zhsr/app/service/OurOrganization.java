@@ -32,9 +32,20 @@ public class OurOrganization {
         }
     }
 
+    /**
+     * Загруженная организация; пока не задана, читается из БД заново: данные могли загрузиться после старта
+     * приложения (пересоздание БД), и ждать перезапуска не нужно.
+     */
+    private Long current() {
+        if (id == null) {
+            reload();
+        }
+        return id;
+    }
+
     /** id нашей организации; не задана - ошибка 409: администратор указывает её в администрировании. */
     public long id() {
-        Long res = id;
+        Long res = current();
         if (res == null) {
             throw ApiException.conflict("Не задана наша организация: её указывает администратор");
         }
@@ -43,6 +54,6 @@ public class OurOrganization {
 
     /** Организация сотрудника - наша. */
     public boolean isOurs(Long organization) {
-        return organization != null && organization.equals(id);
+        return organization != null && organization.equals(current());
     }
 }

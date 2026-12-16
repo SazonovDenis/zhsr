@@ -3,7 +3,7 @@ package kz.zhsr.app.constants;
 /**
  * Пометки (теги) шаблонов чек-листов (check_list_template.code): по ним Система отличает проверки рейса и чек-листы,
  * которые обнуляет передача без имущества. У шаблона может быть несколько пометок через запятую, например
- * {@code transfer-act:check-list,trip-check:equipment}; пробелы вокруг запятых не учитываются. Пометки не уникальны;
+ * {@code transfer:check-list,trip-check:equipment}; пробелы вокруг запятых не учитываются. Пометки не уникальны;
  * шаблон без пометки - обычный чек-лист. Сравнивать пометку только через {@link #has} (в SQL - {@link
  * kz.zhsr.app.service.TagSql#has}), не через равенство.
  */
@@ -13,7 +13,7 @@ public final class CheckTemplateCode {
      * Чек-лист, который обнуляет передача вагона без имущества (Ф-АКТ-02): Система составляет по шаблону чек-лист с
      * нулевыми количествами числовых пунктов.
      */
-    public static final String TRANSFER_ZERO = "transfer-act:check-list";
+    public static final String TRANSFER_ZERO = "transfer:check-list";
 
     /**
      * Опись экипировки вагона: шаблоны «Экипировка (Приказ №545)», «Опись имущества». Роли - {@link

@@ -8,6 +8,8 @@ import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.constants.ReadinessLevel;
 import kz.zhsr.app.constants.TrainWagonChangeType;
 import kz.zhsr.app.constants.TrainWagonPlanStatus;
+import kz.zhsr.app.constants.TransferKind;
+import kz.zhsr.app.constants.TransferPlanStatus;
 import kz.zhsr.app.constants.WagonLocationCause;
 import kz.zhsr.app.constants.WagonProblemType;
 import kz.zhsr.app.dto.ref.TrainRef;
@@ -15,6 +17,8 @@ import kz.zhsr.app.dto.ref.TripRef;
 import kz.zhsr.app.dto.ref.WagonRef;
 import kz.zhsr.app.dto.train.PlanProblem;
 import kz.zhsr.app.dto.train.WagonProblem;
+import kz.zhsr.app.dto.wagon.TransferChainStep;
+import kz.zhsr.app.dto.wagon.TransferPlace;
 import kz.zhsr.core.constants.LocationType;
 import kz.zhsr.core.constants.TrainWagonKind;
 import kz.zhsr.core.constants.TripStatus;
@@ -30,6 +34,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -39,8 +46,8 @@ import java.util.stream.Stream;
  * <p>
  * Занятость - пребывание вагона в другом поезде, которое пересекается с нужным промежутком времени. Расположение
  * проверяется, только если занятости нет. Расположение в будущем - текущее расположение, к которому по порядку времени
- * применены запланированные отцепки вагона (вагон на станции отцепки) и прибытия рейсов поездов, в которых вагон едет
- * (вагон на станции прибытия).
+ * применены запланированные отцепки вагона (вагон на станции отцепки), прибытия рейсов поездов, в которых вагон едет
+ * (вагон на станции прибытия), и запланированные передачи вагона (вагон в расположении «куда»).
  * <p>
  * Противоречие - пересечение двух пребываний, которое не исправить новой отцепкой: у начавшегося раньше пребывания
  * конец уже известен, или оба начинаются в одно время. Если у начавшегося раньше пребывания конца нет, план
@@ -78,8 +85,15 @@ public class WagonProblems {
                          Long routeStation, Long plan) {
     }
 
-    /** Последнее перед нужным временем перемещение вагона по планам: прибытие рейса trip или отцепка от train. */
-    private record Move(OffsetDateTime dt, Long trip, Long train) {
+    /**
+     * Последнее перед нужным временем перемещение вагона по планам: прибытие рейса trip, отцепка от train или передача
+     * (transfer).
+     */
+    private record Move(OffsetDateTime dt, Long trip, Long train, boolean transfer) {
+    }
+
+    /** Где вагон в нужный момент: расположение, станция (null - не станция), участок; moved - null: не перемещался. */
+    private record Spot(Long locationType, Long place, Long station, Long section, Move moved) {
     }
 
     /** Потребность одного из будущих планов вагона: рейса или плановой прицепки вне рейса. */
@@ -87,7 +101,7 @@ public class WagonProblems {
     }
 
     /** Пребывание вагона в поезде по ожидаемому составу: подряд идущие записи участия одним промежутком. */
-    private static final class Stay {
+    static final class Stay {
         long train;
         OffsetDateTime beg;
         /** null - отцепка не запланирована */
@@ -100,12 +114,13 @@ public class WagonProblems {
 
     /**
      * Данные расчёта по набору вагонов: загружаются списками, без запросов на каждый вагон. facts, factAttaches,
-     * attaches, trips и detaches - записи по вагону (trips - по поезду); attaches и detaches - ожидающие планы.
+     * attaches, trips и detaches - записи по вагону (trips - по поезду); attaches, detaches и transfers - ожидающие планы.
      */
-    private record Data(Map<Long, List<Stay>> stays, Map<Long, List<DbRec>> facts,
+    record Data(Map<Long, List<Stay>> stays, Map<Long, List<DbRec>> facts,
                         Map<Long, List<DbRec>> factAttaches, Map<Long, List<DbRec>> trips,
                         Map<Long, List<DbRec>> attaches, Map<Long, List<DbRec>> detaches, Map<Long, DbRec> places,
-                        Map<Long, Long> sections) {
+                        Map<Long, Long> sections, Map<Long, List<DbRec>> transfers, Map<Long, Long> depotSections,
+                        Map<Long, Long> yardSections) {
     }
 
     private final Db db;
@@ -133,6 +148,29 @@ public class WagonProblems {
         Data data = load(needs.stream().map(Need::wagon).distinct().toList(), null);
         OffsetDateTime now = OffsetDateTime.now();
         List<List<WagonProblem>> res = needs.stream().map(need -> problems(data, need, now)).toList();
+        refResolver.resolve(res);
+        return res;
+    }
+
+    /**
+     * Неготовности ожидающих планов передачи (записи transfer_wagon): список того же размера и порядка, что plans; у
+     * выполнимого плана - пустой. Ссылки на вагон, поезд и рейс заполнены.
+     */
+    public List<List<WagonProblem>> findTransfers(List<DbRec> plans) throws Exception {
+        if (plans.isEmpty()) {
+            return List.of();
+        }
+        Data data = load(plans.stream().map(p -> p.getLong("wagon")).distinct().toList(), null);
+        OffsetDateTime now = OffsetDateTime.now();
+        dropOverdueStays(data, now);
+        List<List<WagonProblem>> res = plans.stream().map(plan -> {
+            long wagon = plan.getLong("wagon");
+            // запись из загруженных данных: расчёт расположения пропускает сам план по ней
+            DbRec loaded = data.transfers().get(wagon).stream()
+                    .filter(t -> t.getLong("id").equals(plan.getLong("id")))
+                    .findFirst().orElseThrow();
+            return transferProblems(data, wagon, loaded, now);
+        }).toList();
         refResolver.resolve(res);
         return res;
     }
@@ -181,42 +219,242 @@ public class WagonProblems {
         });
     }
 
+    /**
+     * То же для передач вагонов: планы removed убраны, передачи added добавлены.
+     *
+     * @param removed планы передачи (transfer_wagon.id), которых не будет
+     * @param added   передачи: поля записи transfer_wagon и fact - true: вагон уже в расположении «куда»
+     */
+    public List<PlanProblem> previewTransfer(List<Long> wagons, Set<Long> removed, List<DbRec> added)
+            throws Exception {
+        return preview(wagons, null, (data, wagon) -> {
+            List<DbRec> plans = new ArrayList<>(data.transfers().getOrDefault(wagon, List.of()));
+            plans.removeIf(p -> removed.contains(p.getLong("id")));
+            data.transfers().put(wagon, plans);
+            for (DbRec t : added) {
+                if (t.getLong("wagon") != wagon) {
+                    continue;
+                }
+                if (!t.getBoolean("fact")) {
+                    plans.add(t);
+                    continue;
+                }
+                TransferPlace to = new TransferPlace(t.getLong("to_station"), t.getLong("to_depot"),
+                        t.getLong("to_yard"));
+                DbRec info = data.places().get(wagon);
+                info.put("location_type", to.locationType());
+                info.put("station", to.station());
+                info.put("place", placeId(to));
+                info.put("section", sectionOf(data, to));
+            }
+        }, true);
+    }
+
+    /**
+     * Цепочка событий вагона до расположения target.
+     *
+     * @param steps   текущее расположение и запланированные события по времени до последнего, которое приводит вагон в
+     *                target; нет такого события - все события вагона
+     * @param arrives вагон окажется в target по этим планам, хотя сейчас не там
+     */
+    public record Chain(List<TransferChainStep> steps, boolean arrives) {
+    }
+
+    /**
+     * Цепочки событий вагонов до расположения target: текущее расположение, прицепки, прибытия рейсов, отцепки и
+     * передачи по ожидающим планам. Вагон стоит в target и не уходит оттуда - цепочки нет (пустая).
+     */
+    public Map<Long, Chain> chains(List<Long> wagons, TransferPlace target) throws Exception {
+        if (wagons.isEmpty()) {
+            return Map.of();
+        }
+        Data data = load(wagons, null);
+        dropOverdueStays(data, OffsetDateTime.now());
+        Map<Long, Chain> res = new HashMap<>();
+        for (long wagon : wagons) {
+            res.put(wagon, chain(data, wagon, target));
+        }
+        return res;
+    }
+
+    private static Chain chain(Data data, long wagon, TransferPlace target) {
+        DbRec info = data.places().get(wagon);
+        TransferChainStep current = new TransferChainStep();
+        current.setCause(WagonLocationCause.CURRENT);
+        current.setLocationType(info.getLong("location_type"));
+        current.setPlace(info.getLong("place"));
+        if (UtCnv.toLong(current.getLocationType()) == LocationType.TRIP && current.getPlace() != null) {
+            current.setTrip(new TripRef(current.getPlace()));
+        }
+        List<TransferChainStep> events = new ArrayList<>();
+        for (DbRec attach : data.attaches().getOrDefault(wagon, List.of())) {
+            // просроченная и не отмеченная прицепка не состоялась: вагон в поезд не попал
+            if (!inTrain(data, wagon, attach.getLong("train"), attach.getDateTimeTZ("dt"))) {
+                continue;
+            }
+            TransferChainStep step = event(WagonLocationCause.ATTACH, attach.getDateTimeTZ("dt"));
+            step.setTrain(new TrainRef(attach.getLong("train")));
+            step.setStation(attach.getLong("station"));
+            events.add(step);
+        }
+        Set<Long> arrivals = new HashSet<>();
+        for (Stay stay : data.stays().getOrDefault(wagon, List.of())) {
+            for (DbRec trip : data.trips().getOrDefault(stay.train, List.of())) {
+                OffsetDateTime fin = trip.getDateTimeTZ("fin");
+                if (stay.beg.isBefore(fin) && (stay.end == null || !stay.end.isBefore(fin))
+                        && arrivals.add(trip.getLong("id"))) {
+                    TransferChainStep step = event(WagonLocationCause.ARRIVAL, fin);
+                    step.setTrain(new TrainRef(stay.train));
+                    step.setTrip(new TripRef(trip.getLong("id")));
+                    step.setLocationType((long) LocationType.STATION);
+                    step.setPlace(trip.getLong("arrival_station"));
+                    events.add(step);
+                }
+            }
+        }
+        for (DbRec detach : data.detaches().getOrDefault(wagon, List.of())) {
+            if (!inTrain(data, wagon, detach.getLong("train"), detach.getDateTimeTZ("dt"))) {
+                continue;
+            }
+            TransferChainStep step = event(WagonLocationCause.DETACH, detach.getDateTimeTZ("dt"));
+            step.setTrain(new TrainRef(detach.getLong("train")));
+            step.setLocationType((long) LocationType.STATION);
+            step.setPlace(detach.getLong("station"));
+            events.add(step);
+        }
+        for (DbRec transfer : data.transfers().getOrDefault(wagon, List.of())) {
+            TransferPlace to = new TransferPlace(transfer.getLong("to_station"), transfer.getLong("to_depot"),
+                    transfer.getLong("to_yard"));
+            TransferChainStep step = event(WagonLocationCause.TRANSFER, transfer.getDateTimeTZ("dt"));
+            step.setLocationType(to.locationType());
+            step.setPlace(placeId(to));
+            events.add(step);
+        }
+        events.sort(Comparator.comparing(TransferChainStep::getDt));
+        int last = -1;
+        for (int i = 0; i < events.size(); i++) {
+            if (isAt(events.get(i), target)) {
+                last = i;
+            }
+        }
+        boolean standing = isAt(current, target);
+        if (last < 0) {
+            return standing ? new Chain(List.of(), false) : new Chain(chainOf(current, events), false);
+        }
+        return new Chain(chainOf(current, events.subList(0, last + 1)), true);
+    }
+
+    private static List<TransferChainStep> chainOf(TransferChainStep current, List<TransferChainStep> events) {
+        List<TransferChainStep> res = new ArrayList<>();
+        res.add(current);
+        res.addAll(events);
+        return res;
+    }
+
+    private static TransferChainStep event(int cause, OffsetDateTime dt) {
+        TransferChainStep step = new TransferChainStep();
+        step.setCause(cause);
+        step.setDt(dt);
+        return step;
+    }
+
+    private static boolean isAt(TransferChainStep step, TransferPlace target) {
+        return step.getLocationType() != null && step.getLocationType() == target.locationType()
+                && Objects.equals(step.getPlace(), placeId(target));
+    }
+
     /** Изменение загруженных данных вагона в памяти. */
     private interface DataChange {
         void apply(Data data, long wagon) throws Exception;
     }
 
-    private List<PlanProblem> preview(List<Long> wagons, long train, DataChange change) throws Exception {
+    private List<PlanProblem> preview(List<Long> wagons, Long train, DataChange change) throws Exception {
+        return preview(wagons, train, change, false);
+    }
+
+    /**
+     * @param onlyNew показать только проблемы, которых до изменения не было: конфликт вводимого плана с другими планами
+     *                или фактом, а не прежние неготовности вагонов
+     */
+    private List<PlanProblem> preview(List<Long> wagons, Long train, DataChange change, boolean onlyNew)
+            throws Exception {
         if (wagons.isEmpty()) {
             return new ArrayList<>();
         }
         Data data = load(wagons, train);
         OffsetDateTime now = OffsetDateTime.now();
+        if (onlyNew) {
+            dropOverdueStays(data, now);
+        }
         Map<String, PlanProblem> rows = new LinkedHashMap<>();
         for (long wagon : wagons) {
+            Set<String> before = onlyNew
+                    ? collect(data, wagon, now).stream().map(Found::id).collect(Collectors.toSet()) : Set.of();
             change.apply(data, wagon);
-            for (PlanNeed plan : planNeeds(data, wagon, now)) {
-                List<WagonProblem> problems = problems(data, plan.need(), now);
-                if (problems.isEmpty()) {
+            for (Found found : collect(data, wagon, now)) {
+                if (before.contains(found.id())) {
                     continue;
                 }
-                String key = plan.trip() != null ? "trip " + plan.trip()
-                        : plan.need().train() + " " + plan.trainWagonChange() + " " + plan.dt().toInstant();
-                rows.computeIfAbsent(key, k -> {
+                rows.computeIfAbsent(found.rowKey(), k -> {
                     PlanProblem row = new PlanProblem();
-                    row.setDt(plan.dt());
-                    row.setTrain(new TrainRef(plan.need().train()));
-                    row.setTrip(plan.trip() == null ? null : new TripRef(plan.trip()));
-                    row.setTrainWagonChange(plan.trainWagonChange());
+                    row.setDt(found.dt());
+                    row.setTrain(found.train() == null ? null : new TrainRef(found.train()));
+                    row.setTrip(found.trip() == null ? null : new TripRef(found.trip()));
+                    row.setTrainWagonChange(found.change());
+                    row.setTransfer(found.transfer());
                     row.setProblems(new ArrayList<>());
                     return row;
-                }).getProblems().addAll(problems);
+                }).getProblems().add(found.problem());
             }
         }
         List<PlanProblem> res = new ArrayList<>(rows.values());
         res.sort(Comparator.comparing(PlanProblem::getDt));
         refResolver.resolve(res);
         return res;
+    }
+
+    /** Проблема вагона в строке плана: рейса, прицепки вне рейса или передачи. */
+    private record Found(String rowKey, OffsetDateTime dt, Long train, Long trip, Long change, boolean transfer,
+                         WagonProblem problem) {
+
+        /** Одна и та же проблема до и после изменения - по строке, виду и месту. */
+        String id() {
+            WagonProblem p = problem;
+            return rowKey + "|" + p.getWagon().getId() + "|" + p.getWagonProblemType() + "|" + p.getLocationType()
+                    + "|" + p.getPlace() + "|" + p.getNeedDt().toInstant() + "|"
+                    + (p.getTrain() == null ? null : p.getTrain().getId()) + "|" + p.getDbeg() + "|" + p.getDend();
+        }
+    }
+
+    /** Все проблемы вагона по будущим планам: рейсов, прицепок вне рейса и передач. */
+    private static List<Found> collect(Data data, long wagon, OffsetDateTime now) {
+        List<Found> res = new ArrayList<>();
+        for (PlanNeed plan : planNeeds(data, wagon, now)) {
+            String key = plan.trip() != null ? "trip " + plan.trip()
+                    : plan.need().train() + " " + plan.trainWagonChange() + " " + plan.dt().toInstant();
+            for (WagonProblem p : problems(data, plan.need(), now)) {
+                res.add(new Found(key, plan.dt(), plan.need().train(), plan.trip(), plan.trainWagonChange(), false, p));
+            }
+        }
+        for (DbRec transfer : data.transfers().getOrDefault(wagon, List.of())) {
+            OffsetDateTime dt = transfer.getDateTimeTZ("dt");
+            if (!dt.isAfter(now)) {
+                continue;
+            }
+            for (WagonProblem p : transferProblems(data, wagon, transfer, now)) {
+                res.add(new Found("transfer " + dt.toInstant(), dt, null, null, null, true, p));
+            }
+        }
+        return res;
+    }
+
+    /**
+     * Пребывания вагонов в поездах, которые начались по просроченной и не отмеченной прицепке, не состоялись: вагон в
+     * поезде не по факту, и в поезд он ещё не попал. Проверки передач их не учитывают.
+     */
+    private static void dropOverdueStays(Data data, OffsetDateTime now) {
+        data.stays().forEach((wagon, list) -> list
+                .removeIf(s -> !s.beg.isAfter(now) && !inTrainByFact(data, wagon, s.train)));
     }
 
     private static List<WagonProblem> problems(Data data, Need need, OffsetDateTime now) {
@@ -429,6 +667,12 @@ public class WagonProblems {
         return rec;
     }
 
+    /** Вагон по ожидаемому составу в поезде в момент time: отцепка имеет смысл, только если вагон в поезде. */
+    private static boolean inTrain(Data data, long wagon, long train, OffsetDateTime time) {
+        return data.stays().getOrDefault(wagon, List.of()).stream()
+                .anyMatch(s -> s.train == train && !s.beg.isAfter(time) && (s.end == null || !s.end.isBefore(time)));
+    }
+
     private static boolean inTrainByFact(Data data, long wagon, long train) {
         return data.facts().getOrDefault(wagon, List.of()).stream().anyMatch(r -> r.getLong("train") == train);
     }
@@ -448,8 +692,13 @@ public class WagonProblems {
      */
     private static List<PlanNeed> planNeeds(Data data, long wagon, OffsetDateTime now) {
         List<PlanNeed> res = new ArrayList<>();
+        // пребывания вагона в одном поезде могут пересекаться (прицепка к поезду, где вагон уже есть): рейс - один раз
+        Set<Long> seenTrips = new HashSet<>();
         for (Stay stay : data.stays().getOrDefault(wagon, List.of())) {
             for (DbRec trip : data.trips().getOrDefault(stay.train, List.of())) {
+                if (seenTrips.contains(trip.getLong("id"))) {
+                    continue;
+                }
                 boolean inProgress = trip.getLong("trip_status_type") == TripStatus.IN_PROGRESS;
                 OffsetDateTime beg = trip.getDateTimeTZ("beg");
                 OffsetDateTime fin = trip.getDateTimeTZ("fin");
@@ -459,14 +708,18 @@ public class WagonProblems {
                 OffsetDateTime to = last.isAfter(departure) ? last : departure.plusMinutes(1);
                 if (!stay.beg.isAfter(departure) && (stay.end == null || stay.end.isAfter(departure))) {
                     Long station = inProgress ? null : trip.getLong("departure_station");
+                    seenTrips.add(trip.getLong("id"));
                     res.add(new PlanNeed(new Need(wagon, stay.train, station, departure, to), beg,
                             trip.getLong("id"), null));
                 } else if (stay.beg.isAfter(departure) && stay.beg.isBefore(fin)) {
                     data.attaches().getOrDefault(wagon, List.of()).stream()
                             .filter(a -> a.getLong("train") == stay.train && a.getDateTimeTZ("dt").isEqual(stay.beg))
                             .findFirst()
-                            .ifPresent(a -> res.add(new PlanNeed(new Need(wagon, stay.train, a.getLong("station"),
-                                    stay.beg, to), beg, trip.getLong("id"), null)));
+                            .ifPresent(a -> {
+                                seenTrips.add(trip.getLong("id"));
+                                res.add(new PlanNeed(new Need(wagon, stay.train, a.getLong("station"),
+                                        stay.beg, to), beg, trip.getLong("id"), null));
+                            });
                 }
             }
         }
@@ -584,7 +837,7 @@ public class WagonProblems {
     }
 
     /** @param extraTrain поезд, рейсы которого нужны, даже если вагонов в нём нет; null - нет такого */
-    private Data load(List<Long> wagons, Long extraTrain) throws Exception {
+    Data load(List<Long> wagons, Long extraTrain) throws Exception {
         Map<Long, List<Stay>> stays = stays(wagons);
         Map<Long, List<DbRec>> facts = UtDb.collectGroupBy_records(facts(wagons), "wagon");
         Map<Long, List<DbRec>> factAttaches = UtDb.collectGroupBy_records(db.loadSql(WagonProblemSql.lastAttaches(),
@@ -598,8 +851,21 @@ public class WagonProblems {
         for (DbRec r : db.loadSql(TrainSql.wagons(), Map.of("wagons", wagons))) {
             place.put(r.getLong("wagon"), r);
         }
+        Map<Long, List<DbRec>> transfers = UtDb.collectGroupBy_records(db.loadList("transfer_wagon",
+                Map.of("wagon", wagons, "kind", TransferKind.PLAN, "plan_status", TransferPlanStatus.WAITING)),
+                "wagon");
         return new Data(stays, facts, factAttaches, trips, waiting(wagons, TrainWagonChangeType.ATTACH),
-                waiting(wagons, TrainWagonChangeType.DETACH), place, sectionService.sections());
+                waiting(wagons, TrainWagonChangeType.DETACH), place, sectionService.sections(), transfers,
+                placeSections("depot"), placeSections("yard"));
+    }
+
+    /** Участки депо или парков отстоя. */
+    private Map<Long, Long> placeSections(String table) throws Exception {
+        Map<Long, Long> res = new HashMap<>();
+        for (DbRec r : db.loadList(table, Map.of())) {
+            res.put(r.getLong("id"), r.getLong("section"));
+        }
+        return res;
     }
 
     /** Ожидающие планы прицепки или отцепки вагонов по вагонам. */
@@ -616,6 +882,12 @@ public class WagonProblems {
         p.setTrain(new TrainRef(stay.train));
         p.setDbeg(stay.beg);
         p.setDend(stay.end);
+        if (stay.end != null) {
+            data.detaches().getOrDefault(need.wagon(), List.of()).stream()
+                    .filter(r -> r.getLong("train") == stay.train && r.getDateTimeTZ("dt").isEqual(stay.end))
+                    .findFirst()
+                    .ifPresent(r -> p.setDendStation(r.getLong("station")));
+        }
         // вагон в этом поезде по факту: прицепка выполнена, её время - из журнала
         if (inTrainByFact(data, need.wagon(), stay.train)) {
             p.setFact(true);
@@ -639,69 +911,136 @@ public class WagonProblems {
     // --- расположение
 
     private static WagonProblem location(Data data, Need need, OffsetDateTime now) {
-        DbRec info = data.places().get(need.wagon());
-        Long locationType = info.getLong("location_type");
-        Long place = info.getLong("place");
-        Long station = info.getLong("station");
-        Move moved = null;
-        // расположение в будущем: последнее по времени событие планов не позже from
-        if (need.from().isAfter(now)) {
-            OffsetDateTime last = null;
-            Long planned = null;
-            Long arrivedTrip = null;
-            Long detachedTrain = null;
-            for (Stay stay : data.stays().getOrDefault(need.wagon(), List.of())) {
-                for (DbRec trip : data.trips().getOrDefault(stay.train, List.of())) {
-                    OffsetDateTime fin = trip.getDateTimeTZ("fin");
-                    boolean rode = stay.beg.isBefore(fin) && (stay.end == null || !stay.end.isBefore(fin));
-                    if (rode && !fin.isAfter(need.from()) && (last == null || fin.isAfter(last))) {
-                        last = fin;
-                        planned = trip.getLong("arrival_station");
-                        arrivedTrip = trip.getLong("id");
-                    }
-                }
-            }
-            for (DbRec detach : data.detaches().getOrDefault(need.wagon(), List.of())) {
-                OffsetDateTime dt = detach.getDateTimeTZ("dt");
-                if (!dt.isAfter(need.from()) && (last == null || !dt.isBefore(last))) {
-                    last = dt;
-                    planned = detach.getLong("station");
-                    detachedTrain = detach.getLong("train");
-                    arrivedTrip = null;
-                }
-            }
-            if (last != null) {
-                locationType = LocationType.STATION;
-                place = planned;
-                station = planned;
-                moved = new Move(last, arrivedTrip, detachedTrain);
-            }
-        }
-        boolean onStation = locationType != null && locationType == LocationType.STATION;
-        if (onStation && Objects.equals(station, need.station())) {
+        Spot spot = spot(data, need.wagon(), need.from(), now, null);
+        boolean onStation = spot.locationType() != null && spot.locationType() == LocationType.STATION;
+        if (onStation && Objects.equals(spot.station(), need.station())) {
             return null;
         }
-        // участок места вагона: у запланированной станции - её участок, иначе - участок станции, депо или парка отстоя
-        Long section = moved != null ? data.sections().get(station) : info.getLong("section");
         Long needSection = data.sections().get(need.station());
         // место того же участка - достаточно передачи (с другой станции участка, из депо или парка отстоя), другой
         // участок - нужен рейс
-        int type = section != null && section.equals(needSection)
+        int type = spot.section() != null && spot.section().equals(needSection)
                 ? (onStation ? WagonProblemType.STATION : WagonProblemType.YARD) : WagonProblemType.SECTION;
         WagonProblem p = problem(need, type);
-        p.setLocationType(locationType);
-        p.setPlace(place);
-        p.setStation(station);
+        p.setLocationType(spot.locationType());
+        p.setPlace(spot.place());
+        p.setStation(spot.station());
         p.setNeedStation(need.station());
-        setCause(p, data, moved);
+        setCause(p, data, spot.moved());
         return p;
+    }
+
+    /**
+     * Что мешает плану передачи transfer: вагон в это время в поезде или не в расположении «откуда». У просроченного
+     * плана вагон нужен с настоящего момента.
+     */
+    private static List<WagonProblem> transferProblems(Data data, long wagon, DbRec transfer, OffsetDateTime now) {
+        OffsetDateTime planned = transfer.getDateTimeTZ("dt");
+        OffsetDateTime dt = planned.isAfter(now) ? planned : now;
+        Need need = new Need(wagon, 0, null, dt, dt.plusMinutes(1));
+        List<WagonProblem> res = new ArrayList<>(problems(data, need, now));
+        TransferPlace from = new TransferPlace(transfer.getLong("from_station"), transfer.getLong("from_depot"),
+                transfer.getLong("from_yard"));
+        if (!res.isEmpty()) {
+            // вагон в поезде: сообщение называет и то место, где по плану передачи он должен быть
+            for (WagonProblem p : res) {
+                p.setNeedLocationType(from.locationType());
+                p.setNeedPlace(placeId(from));
+            }
+            return res;
+        }
+        Spot spot = spot(data, wagon, dt, now, transfer);
+        if (spot.locationType() != null && spot.locationType() == from.locationType()
+                && Objects.equals(spot.place(), placeId(from))) {
+            return res;
+        }
+        WagonProblem p = problem(need, WagonProblemType.PLACE);
+        p.setLocationType(spot.locationType());
+        p.setPlace(spot.place());
+        p.setStation(spot.station());
+        p.setNeedLocationType(from.locationType());
+        p.setNeedPlace(placeId(from));
+        setCause(p, data, spot.moved());
+        res.add(p);
+        return res;
+    }
+
+    /**
+     * Где вагон в момент at: в будущем - по последнему событию планов не позже at, иначе где сейчас.
+     *
+     * @param except план передачи, который не учитывается; null - учитываются все
+     */
+    private static Spot spot(Data data, long wagon, OffsetDateTime at, OffsetDateTime now, DbRec except) {
+        DbRec info = data.places().get(wagon);
+        Spot current = new Spot(info.getLong("location_type"), info.getLong("place"), info.getLong("station"),
+                info.getLong("section"), null);
+        if (!at.isAfter(now)) {
+            return current;
+        }
+        OffsetDateTime last = null;
+        Long planned = null;
+        Long arrivedTrip = null;
+        Long detachedTrain = null;
+        DbRec transferred = null;
+        for (Stay stay : data.stays().getOrDefault(wagon, List.of())) {
+            for (DbRec trip : data.trips().getOrDefault(stay.train, List.of())) {
+                OffsetDateTime fin = trip.getDateTimeTZ("fin");
+                boolean rode = stay.beg.isBefore(fin) && (stay.end == null || !stay.end.isBefore(fin));
+                if (rode && !fin.isAfter(at) && (last == null || fin.isAfter(last))) {
+                    last = fin;
+                    planned = trip.getLong("arrival_station");
+                    arrivedTrip = trip.getLong("id");
+                }
+            }
+        }
+        for (DbRec detach : data.detaches().getOrDefault(wagon, List.of())) {
+            OffsetDateTime dt = detach.getDateTimeTZ("dt");
+            if (inTrain(data, wagon, detach.getLong("train"), dt) && !dt.isAfter(at) && (last == null || !dt.isBefore(last))) {
+                last = dt;
+                planned = detach.getLong("station");
+                detachedTrain = detach.getLong("train");
+                arrivedTrip = null;
+            }
+        }
+        for (DbRec transfer : data.transfers().getOrDefault(wagon, List.of())) {
+            OffsetDateTime dt = transfer.getDateTimeTZ("dt");
+            if (transfer != except && !dt.isAfter(at) && (last == null || !dt.isBefore(last))) {
+                last = dt;
+                transferred = transfer;
+            }
+        }
+        if (last == null) {
+            return current;
+        }
+        if (transferred != null) {
+            TransferPlace to = new TransferPlace(transferred.getLong("to_station"), transferred.getLong("to_depot"),
+                    transferred.getLong("to_yard"));
+            return new Spot(to.locationType(), placeId(to), to.station(), sectionOf(data, to),
+                    new Move(last, null, null, true));
+        }
+        return new Spot((long) LocationType.STATION, planned, planned, data.sections().get(planned),
+                new Move(last, arrivedTrip, detachedTrain, false));
+    }
+
+    static Long placeId(TransferPlace place) {
+        return place.station() != null ? place.station() : place.depot() != null ? place.depot() : place.yard();
+    }
+
+    private static Long sectionOf(Data data, TransferPlace place) {
+        if (place.station() != null) {
+            return data.sections().get(place.station());
+        }
+        return place.depot() != null ? data.depotSections().get(place.depot())
+                : data.yardSections().get(place.yard());
     }
 
     /** Почему вагон окажется в расположении неготовности p: событие планов moved или текущее расположение. */
     private static void setCause(WagonProblem p, Data data, Move moved) {
         if (moved != null) {
             p.setCauseDt(moved.dt());
-            if (moved.trip() != null) {
+            if (moved.transfer()) {
+                p.setCauseType(WagonLocationCause.TRANSFER);
+            } else if (moved.trip() != null) {
                 p.setCauseType(WagonLocationCause.ARRIVAL);
                 p.setCauseTrip(new TripRef(moved.trip()));
             } else {

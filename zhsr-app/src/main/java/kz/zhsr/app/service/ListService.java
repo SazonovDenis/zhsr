@@ -24,7 +24,7 @@ import kz.zhsr.app.dto.wagon.WagonPlace;
 import kz.zhsr.app.dto.wagon.WagonRow;
 import kz.zhsr.app.dto.wagon.WagonTrip;
 import kz.zhsr.core.TripWagonSql;
-import kz.zhsr.core.constants.ActStatus;
+import kz.zhsr.core.constants.TransferStatus;
 import kz.zhsr.core.constants.CrewDuty;
 import kz.zhsr.core.constants.TrainWagonKind;
 import kz.zhsr.core.constants.TripStatus;
@@ -180,7 +180,7 @@ public class ListService {
                 row.setTrain(new TrainRef(rec.getLong("train")));
             }
         }
-        List<DbRec> acts = db.loadSql(ListSql.pendingTransferWagons(), Map.of("pending", ActStatus.PENDING));
+        List<DbRec> acts = db.loadSql(ListSql.pendingTransferWagons(), Map.of("pending", TransferStatus.PENDING));
         for (DbRec rec : acts) {
             WagonRow row = byId.get(rec.getLong("wagon"));
             if (row != null) {

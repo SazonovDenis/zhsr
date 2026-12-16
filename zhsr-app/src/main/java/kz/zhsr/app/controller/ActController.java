@@ -1,5 +1,6 @@
 package kz.zhsr.app.controller;
 
+import kz.zhsr.app.dto.wagon.TransferRow;
 import kz.zhsr.app.service.ActCancelService;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -7,7 +8,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Отмена акта приёма-передачи (Ф-АКТ-06).
+ * Отмена передачи вагонов (Ф-АКТ-06).
  */
 @RestController
 public class ActController {
@@ -18,11 +19,11 @@ public class ActController {
         this.actCancelService = actCancelService;
     }
 
-    /** Отменить акт приёма-передачи с причиной. */
+    /** Отменить передачу вагонов акта с причиной. */
     @PostMapping("/transfers/{id}/cancel")
-    public void cancelTransfer(@PathVariable long id, @RequestBody ActCancelService.CancelBody body)
+    public TransferRow cancelTransfer(@PathVariable long id, @RequestBody ActCancelService.CancelBody body)
             throws Exception {
-        actCancelService.cancelTransfer(id, body);
+        return actCancelService.cancelTransfer(id, body);
     }
 
 }

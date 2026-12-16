@@ -6,7 +6,7 @@ import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
 import kz.zhsr.app.dto.wagon.WagonRow;
-import kz.zhsr.core.constants.ActStatus;
+import kz.zhsr.core.constants.TransferStatus;
 import kz.zhsr.core.constants.LocationType;
 import kz.zhsr.core.constants.RoleType;
 import kz.zhsr.core.constants.WagonStatus;
@@ -112,7 +112,7 @@ public class WagonEditService {
             throw ApiException.badRequest("Место расположения не найдено");
         }
         requireNotInTrip(id);
-        if (db.loadSqlRec(WagonSql.pendingTransfer(), Map.of("wagon", id, "pending", ActStatus.PENDING)) != null) {
+        if (db.loadSqlRec(WagonSql.pendingTransfer(), Map.of("wagon", id, "pending", TransferStatus.PENDING)) != null) {
             throw ApiException.conflict("Вагон ждёт приёма по акту передачи - сначала примите или отмените акт");
         }
         Long station = "station".equals(column) ? body.place() : place.getLong("station");
@@ -149,7 +149,7 @@ public class WagonEditService {
         if (!me.hasRole(RoleType.ADMIN) && !master) {
             throw ApiException.forbidden("Ответственного за вагон меняет мастер депо станции вагона");
         }
-        if (db.loadSqlRec(WagonSql.pendingTransfer(), Map.of("wagon", id, "pending", ActStatus.PENDING)) != null) {
+        if (db.loadSqlRec(WagonSql.pendingTransfer(), Map.of("wagon", id, "pending", TransferStatus.PENDING)) != null) {
             throw ApiException.conflict("Вагон ждёт приёма по акту передачи - ответственного выбирают в акте");
         }
         responsibleService.checkInSection(body.responsibleUsrs(), section, List.of(id));

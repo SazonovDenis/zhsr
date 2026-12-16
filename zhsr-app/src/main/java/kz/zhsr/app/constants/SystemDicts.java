@@ -2,7 +2,7 @@ package kz.zhsr.app.constants;
 
 import kz.kis.kiscore.model.DbRec;
 import kz.kis.kisdbtools.repository.Db;
-import kz.zhsr.core.constants.ActStatus;
+import kz.zhsr.core.constants.TransferStatus;
 import kz.zhsr.core.constants.CrewDuty;
 import kz.zhsr.core.constants.LocationType;
 import kz.zhsr.core.constants.RequestStatus;
@@ -38,7 +38,7 @@ public class SystemDicts implements ApplicationRunner {
      * Классы констант системных справочников; таблица - поле TABLE класса.
      */
     public static final List<Class<?>> CLASSES = List.of(
-            ActStatus.class,
+            TransferStatus.class,
             CrewDuty.class,
             LocationType.class,
             RequestStatus.class,

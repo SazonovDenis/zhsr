@@ -1,0 +1,273 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- "_act" - только в именах того, что относится к самому акту: записи вагонов и их связи - transfer_* -->
+    <changeSet id="35-transfer-plan-rename" author="zhsr">
+        <renameTable oldTableName="transfer_act_wagon" newTableName="transfer_wagon"/>
+        <renameTable oldTableName="transfer_act_check_list" newTableName="transfer_check_list"/>
+        <renameTable oldTableName="act_status_type" newTableName="transfer_status_type"/>
+        <sql>alter index if exists act_status_type_pkey rename to transfer_status_type_pkey</sql>
+        <sql>alter table transfer_status_type rename constraint uq_act_status_type_code to uq_transfer_status_type_code</sql>
+        <renameTable oldTableName="act_cancellation" newTableName="transfer_cancel_act"/>
+        <sql>alter index if exists act_cancellation_pkey rename to transfer_cancel_act_pkey</sql>
+        <sql>alter sequence if exists act_cancellation_id_seq rename to transfer_cancel_act_id_seq</sql>
+        <sql>alter table transfer_cancel_act rename constraint fk_act_cancellation_created_by_usr to fk_transfer_cancel_act_created_by_usr</sql>
+        <renameColumn tableName="transfer_cancel_act" oldColumnName="reason" newColumnName="cancel_reason" columnDataType="text"/>
+        <renameColumn tableName="transfer_wagon" oldColumnName="note" newColumnName="comment" columnDataType="text"/>
+        <renameColumn tableName="transfer_check_list" oldColumnName="transfer_act_wagon" newColumnName="transfer_wagon"
+                      columnDataType="bigint"/>
+        <sql>alter index if exists transfer_act_wagon_pkey rename to transfer_wagon_pkey</sql>
+        <sql>alter sequence if exists transfer_act_wagon_id_seq rename to transfer_wagon_id_seq</sql>
+        <sql>alter index if exists transfer_act_check_list_pkey rename to transfer_check_list_pkey</sql>
+        <sql>alter sequence if exists transfer_act_check_list_id_seq rename to transfer_check_list_id_seq</sql>
+        <sql>alter table transfer_wagon rename constraint fk_transfer_act_wagon_transfer_act to fk_transfer_wagon_transfer_act</sql>
+        <sql>alter table transfer_wagon rename constraint fk_transfer_act_wagon_wagon to fk_transfer_wagon_wagon</sql>
+        <sql>alter table transfer_wagon rename constraint fk_transfer_act_wagon_wagon_location to fk_transfer_wagon_wagon_location</sql>
+        <sql>alter table transfer_wagon rename constraint fk_transfer_act_wagon_wagon_responsible to fk_transfer_wagon_wagon_responsible</sql>
+        <sql>alter table transfer_wagon rename constraint fk_transfer_act_wagon_closed_wagon_responsible to fk_transfer_wagon_closed_wagon_responsible</sql>
+        <sql>alter table transfer_wagon rename constraint uq_transfer_act_wagon_transfer_act_wagon to uq_transfer_wagon_transfer_act_wagon</sql>
+        <sql>alter table transfer_wagon rename constraint uq_transfer_act_wagon_wagon_location to uq_transfer_wagon_wagon_location</sql>
+        <sql>alter table transfer_wagon rename constraint uq_transfer_act_wagon_wagon_responsible to uq_transfer_wagon_wagon_responsible</sql>
+        <sql>alter index ix_transfer_act_wagon_wagon rename to ix_transfer_wagon_wagon</sql>
+        <sql>alter table transfer_check_list rename constraint fk_transfer_act_check_list_transfer_act_wagon to fk_transfer_check_list_transfer_wagon</sql>
+        <sql>alter table transfer_check_list rename constraint fk_transfer_act_check_list_check_list to fk_transfer_check_list_check_list</sql>
+        <sql>alter table transfer_check_list rename constraint uq_transfer_act_check_list_check_list to uq_transfer_check_list_check_list</sql>
+        <sql>alter index ix_transfer_act_check_list_transfer_act_wagon rename to ix_transfer_check_list_transfer_wagon</sql>
+    </changeSet>
+
+    <!-- загрузка справочника - здесь, а не в 01-nsi-data: там таблицы с этим именем ещё нет -->
+    <changeSet id="35-transfer-plan-transfer_status_type" author="zhsr" runOnChange="true">
+        <loadUpdateData tableName="transfer_status_type" primaryKey="id" file="db/dict/transfer_status_type.tsv" separator="\t" encoding="UTF-8">
+            <column header="id" name="id" type="NUMERIC"/>
+            <column header="text" name="text" type="STRING"/>
+            <column header="code" name="code" type="STRING"/>
+            <column header="description" type="skip"/>
+        </loadUpdateData>
+    </changeSet>
+
+    <!-- transfer_wagon становится журналом перемещений (doc/db-doc/journal-state-plan-fact.md): запись - перемещение
+         одного вагона, план или факт, со своими местами, временем, людьми и состоянием приёма. Всё о передаче вагона - в записи;
+         акты хранят общее для вагонов одного действия (номер и тексты), кто и когда оформил: передачи (transfer_act),
+         приёма и отказа (transfer_receive_act), отмены (transfer_cancel_act). Акты передачи и приёма необязательны,
+         отказ и отмена - только с актом: в нём обязательная причина.
+
+         kind - слой (1 - план, 2 - факт); plan_status - только у плана (1 - ожидает, 2 - отработан, 3 - отменён);
+         transfer_wagon_plan - у факта: отработанный им план. План отработан, когда факт принят: пока факт ожидает приёма и после
+         отказа план ожидает.
+         dt - время события: у плана - плановое, у факта - время сдачи.
+         comment - примечания по вагону, общие основания - в акте передачи; with_property - с имуществом: у плана может быть пустым.
+         Состояние приёма (transfer_status_type), отметка приёма, отказ, отмена и ссылки на записи журналов вагона - только
+         у факта. Кто сдаёт и кто принимает, у плана можно не указывать. -->
+    <changeSet id="35-transfer-plan-transfer_wagon-columns" author="zhsr">
+        <addColumn tableName="transfer_wagon">
+            <column name="kind" type="integer"/>
+            <column name="plan_status" type="integer"/>
+            <column name="transfer_wagon_plan" type="bigint"/>
+            <column name="dt" type="timestamptz"/>
+            <column name="from_station" type="bigint"/>
+            <column name="from_depot" type="bigint"/>
+            <column name="from_yard" type="bigint"/>
+            <column name="to_station" type="bigint"/>
+            <column name="to_depot" type="bigint"/>
+            <column name="to_yard" type="bigint"/>
+            <column name="transfer_status_type" type="bigint"/>
+            <column name="created_by_usr" type="bigint"/>
+            <column name="transferred_by_usr" type="bigint"/>
+            <column name="received_by_usr" type="bigint"/>
+            <column name="received_dt" type="timestamptz"/>
+            <column name="transfer_receive_act" type="bigint"/>
+            <column name="cancelled_by_usr" type="bigint"/>
+            <column name="cancelled_dt" type="timestamptz"/>
+            <column name="transfer_cancel_act" type="bigint"/>
+        </addColumn>
+    </changeSet>
+
+    <!-- акты: общее для вагонов одного действия -->
+    <changeSet id="35-transfer-plan-acts" author="zhsr">
+        <addColumn tableName="transfer_act">
+            <column name="comment" type="text"/>
+            <column name="created_dt" type="timestamptz"/>
+        </addColumn>
+        <sql>update transfer_act set created_dt = transferred_dt</sql>
+        <addNotNullConstraint tableName="transfer_act" columnName="created_dt" columnDataType="timestamptz"/>
+
+        <createTable tableName="transfer_receive_act">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="number" type="varchar(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="comment" type="text"/>
+            <column name="reject_reason" type="text"/>
+            <column name="created_by_usr" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_dt" type="timestamptz">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addUniqueConstraint tableName="transfer_receive_act" columnNames="number" constraintName="uq_transfer_receive_act_number"/>
+        <addForeignKeyConstraint baseTableName="transfer_receive_act" baseColumnNames="created_by_usr"
+                                 constraintName="fk_transfer_receive_act_created_by_usr"
+                                 referencedTableName="usr" referencedColumnNames="id"/>
+        <!-- прежним актам с отказом - акт приёма с причиной -->
+        <sql>insert into transfer_receive_act (number, reject_reason, created_by_usr, created_dt)
+            select 'R-' || lpad(id::text, 5, '0'), reject_reason, received_by_usr, received_dt
+            from transfer_act
+            where reject_reason is not null
+            order by id</sql>
+
+        <addColumn tableName="transfer_cancel_act">
+            <column name="number" type="varchar(20)"/>
+        </addColumn>
+        <sql>update transfer_cancel_act set number = 'C-' || lpad(id::text, 5, '0')</sql>
+        <addNotNullConstraint tableName="transfer_cancel_act" columnName="number" columnDataType="varchar(20)"/>
+        <addUniqueConstraint tableName="transfer_cancel_act" columnNames="number" constraintName="uq_transfer_cancel_act_number"/>
+    </changeSet>
+
+    <!-- прежние акты - факт: поля акта переходят в записи его вагонов -->
+    <changeSet id="35-transfer-plan-transfer_wagon-data" author="zhsr">
+        <sql>update transfer_wagon set kind = 2, dt = transfer_act.transferred_dt,
+                from_station = transfer_act.from_station, from_depot = transfer_act.from_depot,
+                from_yard = transfer_act.from_yard, to_station = transfer_act.to_station,
+                to_depot = transfer_act.to_depot, to_yard = transfer_act.to_yard,
+                transfer_status_type = transfer_act.act_status_type, created_by_usr = transfer_act.created_by_usr,
+                transferred_by_usr = transfer_act.transferred_by_usr,
+                received_by_usr = transfer_act.received_by_usr,
+                received_dt = transfer_act.received_dt, transfer_cancel_act = transfer_act.act_cancellation
+            from transfer_act
+            where transfer_act.id = transfer_wagon.transfer_act</sql>
+        <sql>update transfer_wagon set cancelled_by_usr = transfer_cancel_act.created_by_usr,
+                cancelled_dt = transfer_cancel_act.created_dt
+            from transfer_cancel_act
+            where transfer_cancel_act.id = transfer_wagon.transfer_cancel_act</sql>
+        <sql>update transfer_wagon set transfer_receive_act = transfer_receive_act.id
+            from transfer_receive_act
+            where transfer_receive_act.number = 'R-' || lpad(transfer_wagon.transfer_act::text, 5, '0')</sql>
+    </changeSet>
+
+    <changeSet id="35-transfer-plan-transfer_wagon-nullability" author="zhsr">
+        <addNotNullConstraint tableName="transfer_wagon" columnName="kind" columnDataType="integer"/>
+        <addNotNullConstraint tableName="transfer_wagon" columnName="dt" columnDataType="timestamptz"/>
+        <addNotNullConstraint tableName="transfer_wagon" columnName="created_by_usr" columnDataType="bigint"/>
+        <!-- запись может быть без акта, тогда у неё нет и порядка в акте -->
+        <dropNotNullConstraint tableName="transfer_wagon" columnName="transfer_act" columnDataType="bigint"/>
+        <dropNotNullConstraint tableName="transfer_wagon" columnName="seq" columnDataType="integer"/>
+        <dropDefaultValue tableName="transfer_wagon" columnName="with_property" columnDataType="boolean"/>
+        <dropNotNullConstraint tableName="transfer_wagon" columnName="with_property" columnDataType="boolean"/>
+    </changeSet>
+
+    <changeSet id="35-transfer-plan-transfer_act-drop-columns" author="zhsr">
+        <sql>alter table transfer_act drop constraint ck_transfer_act_from</sql>
+        <sql>alter table transfer_act drop constraint ck_transfer_act_to</sql>
+        <sql>alter table transfer_act drop constraint ck_transfer_act_places</sql>
+        <sql>alter table transfer_act drop constraint ck_transfer_act_received</sql>
+        <sql>alter table transfer_act drop constraint ck_transfer_act_reject</sql>
+        <sql>alter table transfer_act drop constraint ck_transfer_act_cancelled</sql>
+        <dropColumn tableName="transfer_act" columnName="from_station"/>
+        <dropColumn tableName="transfer_act" columnName="from_depot"/>
+        <dropColumn tableName="transfer_act" columnName="from_yard"/>
+        <dropColumn tableName="transfer_act" columnName="to_station"/>
+        <dropColumn tableName="transfer_act" columnName="to_depot"/>
+        <dropColumn tableName="transfer_act" columnName="to_yard"/>
+        <dropColumn tableName="transfer_act" columnName="act_status_type"/>
+        <dropColumn tableName="transfer_act" columnName="transferred_by_usr"/>
+        <dropColumn tableName="transfer_act" columnName="transferred_by_name"/>
+        <dropColumn tableName="transfer_act" columnName="transferred_dt"/>
+        <dropColumn tableName="transfer_act" columnName="received_by_usr"/>
+        <dropColumn tableName="transfer_act" columnName="received_by_name"/>
+        <dropColumn tableName="transfer_act" columnName="received_dt"/>
+        <dropColumn tableName="transfer_act" columnName="reject_reason"/>
+        <dropColumn tableName="transfer_act" columnName="act_cancellation"/>
+        <dropColumn tableName="transfer_act" columnName="work_type"/>
+    </changeSet>
+
+    <!-- ответственные, выбранные в плане; у факта ответственные - в журнале wagon_responsible -->
+    <changeSet id="35-transfer-plan-transfer_wagon_usr" author="zhsr">
+        <createTable tableName="transfer_wagon_usr">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="transfer_wagon" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="usr" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addUniqueConstraint tableName="transfer_wagon_usr" columnNames="transfer_wagon, usr"
+                             constraintName="uq_transfer_wagon_usr_transfer_wagon_usr"/>
+        <addForeignKeyConstraint baseTableName="transfer_wagon_usr" baseColumnNames="transfer_wagon"
+                                 constraintName="fk_transfer_wagon_usr_transfer_wagon"
+                                 referencedTableName="transfer_wagon" referencedColumnNames="id" onDelete="CASCADE"/>
+        <addForeignKeyConstraint baseTableName="transfer_wagon_usr" baseColumnNames="usr"
+                                 constraintName="fk_transfer_wagon_usr_usr"
+                                 referencedTableName="usr" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="35-transfer-plan-transfer_wagon-fk" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="transfer_wagon_plan" constraintName="fk_transfer_wagon_transfer_wagon_plan"
+                                 referencedTableName="transfer_wagon" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="from_station" constraintName="fk_transfer_wagon_from_station"
+                                 referencedTableName="station" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="from_depot" constraintName="fk_transfer_wagon_from_depot"
+                                 referencedTableName="depot" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="from_yard" constraintName="fk_transfer_wagon_from_yard"
+                                 referencedTableName="yard" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="to_station" constraintName="fk_transfer_wagon_to_station"
+                                 referencedTableName="station" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="to_depot" constraintName="fk_transfer_wagon_to_depot"
+                                 referencedTableName="depot" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="to_yard" constraintName="fk_transfer_wagon_to_yard"
+                                 referencedTableName="yard" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="transfer_status_type" constraintName="fk_transfer_wagon_transfer_status_type"
+                                 referencedTableName="transfer_status_type" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="created_by_usr" constraintName="fk_transfer_wagon_created_by_usr"
+                                 referencedTableName="usr" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="transferred_by_usr" constraintName="fk_transfer_wagon_transferred_by_usr"
+                                 referencedTableName="usr" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="received_by_usr" constraintName="fk_transfer_wagon_received_by_usr"
+                                 referencedTableName="usr" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="transfer_receive_act" constraintName="fk_transfer_wagon_transfer_receive_act"
+                                 referencedTableName="transfer_receive_act" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="cancelled_by_usr" constraintName="fk_transfer_wagon_cancelled_by_usr"
+                                 referencedTableName="usr" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="transfer_cancel_act" constraintName="fk_transfer_wagon_transfer_cancel_act"
+                                 referencedTableName="transfer_cancel_act" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="35-transfer-plan-transfer_wagon-checks" author="zhsr">
+        <sql>alter table transfer_wagon add constraint ck_transfer_wagon_kind check (kind in (1, 2) and (kind = 1) = (plan_status is not null) and (plan_status is null or plan_status in (1, 2, 3)) and (kind = 2 or transfer_wagon_plan is null))</sql>
+        <!-- откуда и куда - ровно по одному расположению, разные; участок проверяет сервер -->
+        <sql>alter table transfer_wagon add constraint ck_transfer_wagon_from check (num_nonnulls(from_station, from_depot, from_yard) = 1)</sql>
+        <sql>alter table transfer_wagon add constraint ck_transfer_wagon_to check (num_nonnulls(to_station, to_depot, to_yard) = 1)</sql>
+        <sql>alter table transfer_wagon add constraint ck_transfer_wagon_places check ((from_station = to_station) is not true and (from_depot = to_depot) is not true and (from_yard = to_yard) is not true)</sql>
+        <sql>alter table transfer_wagon add constraint ck_transfer_wagon_plan check (kind = 2 or num_nonnulls(transfer_status_type, received_dt, transfer_receive_act, cancelled_by_usr, cancelled_dt, transfer_cancel_act, wagon_location, wagon_responsible, closed_wagon_responsible) = 0)</sql>
+        <sql>alter table transfer_wagon add constraint ck_transfer_wagon_fact check (kind = 1 or num_nulls(transfer_status_type, transferred_by_usr) = 0)</sql>
+        <!-- с имуществом или без: у факта обязательно, план может не указывать -->
+        <sql>alter table transfer_wagon add constraint ck_transfer_wagon_with_property check (kind = 1 or with_property is not null)</sql>
+        <!-- id из transfer_status_type.tsv: 1 - ожидает приёма, 2 - принят, 3 - отказ, 4 - отменён; у плана состояния нет, принимающий в нём - кто должен принять -->
+        <sql>alter table transfer_wagon add constraint ck_transfer_wagon_received check (kind = 1 or (transfer_status_type = 1 and num_nonnulls(received_by_usr, received_dt) = 0) or (transfer_status_type in (2, 3) and num_nulls(received_by_usr, received_dt) = 0) or (transfer_status_type = 4 and num_nulls(received_by_usr, received_dt) in (0, 2)))</sql>
+        <!-- у ожидающего приёма акта приёма нет, отказ - только с актом -->
+        <sql>alter table transfer_wagon add constraint ck_transfer_wagon_receive_act check ((transfer_status_type = 1 and transfer_receive_act is null) or (transfer_status_type = 3 and transfer_receive_act is not null) or transfer_status_type in (2, 4))</sql>
+        <!-- отменён - только с актом отмены, кто и когда отменил -->
+        <sql>alter table transfer_wagon add constraint ck_transfer_wagon_cancelled check ((transfer_status_type = 4 and num_nulls(cancelled_by_usr, cancelled_dt, transfer_cancel_act) = 0) or (transfer_status_type &lt;&gt; 4 and num_nonnulls(cancelled_by_usr, cancelled_dt, transfer_cancel_act) = 0))</sql>
+    </changeSet>
+
+    <changeSet id="35-transfer-plan-transfer_wagon-indexes" author="zhsr">
+        <!-- план отрабатывает не больше одного факта: отклонённые и отменённые факты не считаются -->
+        <sql>create unique index ux_transfer_wagon_transfer_wagon_plan on transfer_wagon (transfer_wagon_plan) where transfer_wagon_plan is not null and transfer_status_type in (1, 2)</sql>
+        <sql>create index ix_transfer_wagon_pending on transfer_wagon (transfer_status_type) where transfer_status_type = 1</sql>
+    </changeSet>
+    <!-- пометка шаблона чек-листа, который обнуляет передача вагона без имущества -->
+    <changeSet id="35-transfer-plan-check_list_template-tag" author="zhsr">
+        <sql>update check_list_template set code = replace(code, 'transfer-act:check-list', 'transfer:check-list')</sql>
+    </changeSet>
+
+</databaseChangeLog>

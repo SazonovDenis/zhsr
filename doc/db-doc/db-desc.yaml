@@ -17,11 +17,13 @@ diagrams:
     hide_fields: [ "depot", "yard", "station" , "wagon", "trip", "location_type", "usr" ]
 
   transfer_act:
-    title: "Передача вагонов между депо, станцией и парком отстоя"
-    description: "Акт приёма-передачи вагонов между станцией, её депо и парками отстоя"
-    tables: [ wagon, transfer_act, transfer_act_wagon, transfer_act_check_list, check_list, act_status_type, act_cancellation, station, depot, yard, wagon_location: { hide_references: [ "station", "depot", "wagon", "yard" ] }, wagon_responsible: { hide_references: [ "wagon", "created_by_usr" ] } ]
-    hide_fields: [ "wagon", "act_status_type", "station", "depot", "yard", "wagon_location", "wagon_responsible" ]
-    top: [ transfer_act_wagon, act_cancellation, act_status_type ]
+    title: "Передача вагонов"
+    description: "Передача вагонов между станциями, депо и парками отстоя одного участка."
+    tables: [ wagon, transfer_act, transfer_receive_act, transfer_cancel_act, transfer_wagon, transfer_wagon_usr, transfer_check_list, check_list: { hide_references: [ wagon ] }, transfer_status_type, station, depot, yard, wagon_location: { hide_references: [ "station", "depot", "wagon", "yard" ] }, wagon_responsible: { hide_references: [ "wagon", "created_by_usr" ] } ]
+    hide_fields: [ "wagon", "station", "depot", "yard", "wagon_location", "wagon_responsible", "transfer_status_type" ]
+    top: [ transfer_act, transfer_receive_act, transfer_cancel_act ]
+    bottom: [ wagon_responsible, station, depot, yard ]
+    left: [ transfer_status_type ]
 
   trip:
     title: "Поездки и рейсы"
@@ -67,7 +69,7 @@ diagrams:
   system_dict:
     title: "Справочники: системные константы"
     description: "Значения отражены в константах кода (kz.zhsr.core.constants) и меняются только вместе с кодом. Данные - zhsr-database/src/main/resources/db/dict/*.tsv, загружаются при создании БД. В администрировании не редактируются."
-    tables: [ role_type, service, transport_type, location_type, trip_status_type, crew_duty_type, act_status_type, work_type, wagon_status_type, request_status_type, severity_type ]
+    tables: [ role_type, service, transport_type, location_type, trip_status_type, crew_duty_type, transfer_status_type, work_type, wagon_status_type, request_status_type, severity_type ]
 
   fault_type:
     title: "Справочник: типы неисправностей"
@@ -485,13 +487,12 @@ tables:
         title: "Код"
         description: "Уникален"
 
-  act_status_type:
-    title: "Статус акта"
+  transfer_status_type:
+    title: "Состояние передачи вагона"
     description: |
       Системный справочник.
-      Общий для актов отцепки, прицепки и приёма-передачи. Какие статусы допустимы, задаёт проверка в таблице акта:
-      у акта отцепки, прицепки - только "проведён" и "отменён".
-    constants_from: zhsr-database/src/main/resources/db/dict/act_status_type.tsv
+      Состояния фактической передачи вагона (transfer_wagon.transfer_status_type).
+    constants_from: zhsr-database/src/main/resources/db/dict/transfer_status_type.tsv
     columns:
       text:
         title: "Значение"
@@ -1183,34 +1184,84 @@ tables:
       error:
         title: "Последняя ошибка"
 
-  act_cancellation:
-    title: "Акт отмены"
-    description: |
-      На акт отмены ссылается отменённый акт приёма-передачи. Отменённый акт не удаляется,
-      но больше не действует.
-    columns:
-      created_by_usr:
-        title: "Кто отменил"
-      created_dt:
-        title: "Когда отменён"
-      reason:
-        title: "Причина отмены"
-
   transfer_act:
-    title: "Приём-передача вагонов между депо, станцией и парком отстоя"
+    title: "Акт передачи вагонов"
     description: |
-      Акт приёма-передачи вагонов: откуда и куда - разные расположения одного узла (станции одного участка, их депо и
-      парки отстоя) в любом сочетании: станция, депо, парк отстоя, в том числе станция - станция, депо - депо, парк
-      отстоя - парк отстоя. Узел проверяет сервер.
-      Передающая сторона: со станции - приёмщик, из депо или парка отстоя - мастер депо.
-      Принимающая сторона: на станцию - приёмщик, в депо или парк отстоя - мастер депо.
-      Откуда - ровно одно из from_station, from_depot, from_yard; куда - ровно одно из to_station, to_depot, to_yard.
-      Расположение вагонов меняется только при статусе "проведён" (принят). Акт можно оформить сразу принятым.
-      Отменяется весь акт целиком.
+      Общее для вагонов, переданных одним действием: номер и основания. Необязателен: места, время, люди и состояние
+      передачи - в записях вагонов (transfer_wagon).
     columns:
       number:
         title: "Номер"
         description: "Уникален"
+      comment:
+        title: "Основания и примечания"
+        description: "Общие для вагонов акта"
+      created_by_usr:
+        title: "Кто оформил"
+      created_dt:
+        title: "Когда оформлен"
+
+  transfer_receive_act:
+    title: "Акт приёма вагонов"
+    description: |
+      Общее для вагонов, принятых или отклонённых одним действием. При приёме необязателен, при отказе обязателен: в нём
+      причина отказа.
+    columns:
+      number:
+        title: "Номер"
+        description: "Уникален"
+      comment:
+        title: "Примечания приёма"
+      reject_reason:
+        title: "Причина отказа в приёме"
+        description: "Заполнена у акта отказа"
+      created_by_usr:
+        title: "Кто оформил"
+      created_dt:
+        title: "Когда оформлен"
+
+  transfer_cancel_act:
+    title: "Акт отмены передачи"
+    description: |
+      Общее для вагонов, передача которых отменена одним действием. Отменённая запись не удаляется, но больше не
+      действует.
+    columns:
+      number:
+        title: "Номер"
+        description: "Уникален"
+      cancel_reason:
+        title: "Причина отмены"
+      created_by_usr:
+        title: "Кто оформил"
+      created_dt:
+        title: "Когда оформлен"
+
+  transfer_wagon:
+    title: "Передача вагона: план и факт"
+    description: |
+      Передача вагонов между станциями, депо и парками отстоя одного участка. Одна запись - передача одного вагона.
+      Вагоны принимаются, отклоняются и отменяются по одному.
+      Откуда - ровно одно из from_station, from_depot, from_yard; куда - ровно одно из to_station, to_depot, to_yard.
+      Состояние передачи, отметка приёма, отказ, отмена и ссылки на записи журналов вагона - только у факта.
+      Расположение вагона меняется только при статусе "принят".
+      План отработан, когда факт принят: пока факт ожидает приёма, а также после отказа и отмены план ожидает.
+      Ответственные, выбранные в плане, - в transfer_wagon_usr.
+    columns:
+      wagon:
+        title: "Вагон"
+        description: "Уникален в акте, если акт есть"
+      kind:
+        title: "Слой"
+        description: "1 - план, 2 - факт"
+      plan_status:
+        title: "Статус плана"
+        description: "1 - ожидает, 2 - отработан, 3 - отменён; только у плана"
+      transfer_wagon_plan:
+        title: "Отработанный план"
+        description: "Только у факта; на один план - не больше одного ожидающего приёма или принятого факта"
+      dt:
+        title: "Время передачи"
+        description: "У плана - плановое, у факта - время сдачи. Приём время события не меняет."
       from_station:
         title: "Откуда: станция"
       from_depot:
@@ -1223,78 +1274,77 @@ tables:
         title: "Куда: депо"
       to_yard:
         title: "Куда: парк отстоя"
-      work_type:
-        title: "Вид работ"
-        description: "При передаче для ремонта"
-        constants_from: zhsr-database/src/main/resources/db/dict/work_type.tsv
-      act_status_type:
-        title: "Статус"
-        constants_from: zhsr-database/src/main/resources/db/dict/act_status_type.tsv
-      transferred_by_usr:
-        title: "Кто сдал"
-        description: "Сотрудник, оформивший акт или выбранный в списке"
-      transferred_by_name:
-        title: "Кто сдал: строкой"
-        description: "Не заполняется: ФИО строкой больше не вводят; значения в прежних актах показываются вместо transferred_by_usr"
-      transferred_dt:
-        title: "Когда сдан"
+      with_property:
+        title: "С имуществом"
+        description: "У факта обязательно; у плана может быть пустым"
+      comment:
+        title: "Примечания по вагону"
       created_by_usr:
         title: "Кто оформил"
-        description: "Сотрудник, оформивший акт: всегда текущий пользователь; может быть не сдавшим и не принявшим"
+        description: "Сотрудник, внёсший запись: всегда текущий пользователь; может быть не сдавшим и не принявшим"
+      transferred_by_usr:
+        title: "Кто сдаёт"
+        description: "У факта обязателен; у плана может быть пустым"
       received_by_usr:
-        title: "Кто принял или отказал"
-        description: "Пусто, пока приём не подтверждён (когда находится в процессе передачи)"
-      received_by_name:
-        title: "Кто принял: строкой"
-        description: "Не заполняется: ФИО строкой больше не вводят; значения в прежних актах показываются вместо received_by_usr"
+        title: "Кто принимает, принял или отказал"
+        description: "У факта пусто, пока приём не подтверждён; у плана может быть пустым"
       received_dt:
         title: "Когда принят или отказано"
-        description: "Пусто, пока приём не подтверждён (когда находится в процессе передачи)"
-      reject_reason:
-        title: "Причина отказа в приёме"
-        description: "Заполнена при статусе \"отказ\" и у отменённого акта, если до отмены был отказ"
-      act_cancellation:
+        description: "Пусто, пока приём не подтверждён"
+      transfer_status_type:
+        title: "Состояние передачи"
+        description: "Только у факта"
+        constants_from: zhsr-database/src/main/resources/db/dict/transfer_status_type.tsv
+      cancelled_by_usr:
+        title: "Кто отменил"
+        description: "Заполнен только при статусе \"отменён\""
+      cancelled_dt:
+        title: "Когда отменено"
+        description: "Заполнено только при статусе \"отменён\""
+      wagon_location:
+        title: "Запись расположения"
+        description: "wagon_location, открытая приёмом: расположение \"куда\"; пусто, пока вагон не принят"
+      wagon_responsible:
+        title: "Запись ответственных, открытая передачей"
+        description: "Факт wagon_responsible, открытый при передаче; при приёме состав ответственных можно сменить в этой записи; пусто у отменённой записи, при отказе и когда передача сняла всех ответственных"
+      closed_wagon_responsible:
+        title: "Запись ответственных, закрытая передачей"
+        description: "Факт wagon_responsible; отмена и отказ открывают её снова; пусто - ответственных не было"
+      transfer_act:
+        title: "Акт передачи"
+        description: "Пусто, если запись не входит в акт"
+      seq:
+        title: "Порядок в акте передачи"
+      transfer_receive_act:
+        title: "Акт приёма"
+        description: "Обязателен при отказе"
+      transfer_cancel_act:
         title: "Акт отмены"
         description: "Заполнен только при статусе \"отменён\""
 
-  transfer_act_wagon:
-    title: "Вагон в акте приёма-передачи"
+  transfer_wagon_usr:
+    title: "Ответственные, выбранные в плане передачи"
+    description: "Только у плана; у факта ответственные - в журнале wagon_responsible"
     columns:
-      transfer_act:
-        title: "Акт приёма-передачи"
-      wagon:
-        title: "Вагон"
-        description: "Уникален в акте"
-      seq:
-        title: "Порядок"
-      with_property:
-        title: "С имуществом"
-      note:
-        title: "Комментарий"
-      wagon_location:
-        title: "Запись расположения"
-        description: "wagon_location, открытая приёмом: депо или парк отстоя акта либо их станция; пусто, пока акт не принят"
-      wagon_responsible:
-        title: "Запись ответственных, открытая актом"
-        description: "Факт wagon_responsible, открытый актом при передаче; при приёме состав ответственных можно сменить в этой записи; пусто у отменённого акта, при отказе и когда акт снял всех ответственных"
-      closed_wagon_responsible:
-        title: "Запись ответственных, закрытая актом"
-        description: "Факт wagon_responsible; отмена акта и отказ открывают её снова; пусто - ответственных не было"
+      transfer_wagon:
+        title: "Запись плана"
+      usr:
+        title: "Сотрудник"
 
-  transfer_act_check_list:
+  transfer_check_list:
     title: "Нулевая опись вагона, переданного без имущества"
     description: |
-      Когда вагон, переданный без имущества, меняет расположение по акту, Система обнуляет имущество вагона: составляет
-      по каждому включённому шаблону вагона с пометкой transfer-act:check-list чек-лист с нулевыми количествами, без заявок. Время чек-листа - время
-      смены расположения: у акта, проведённого сразу, - время акта, у двухшагового - время приёма; автор - принявший.
-      Отмена приёмки и отмена акта удаляют эти чек-листы, и последней снова становится прежняя опись. Такой чек-лист не
+      Когда вагон, переданный без имущества, меняет расположение по передаче, Система обнуляет имущество вагона: составляет
+      по каждому включённому шаблону вагона с пометкой transfer:check-list чек-лист с нулевыми количествами, без заявок. Время чек-листа - время
+      смены расположения: у передачи, проведённой сразу, - время передачи, у двухшаговой - время приёма; автор - принявший.
+      Отмена приёмки и отмена передачи удаляют эти чек-листы, и последней снова становится прежняя опись. Такой чек-лист не
       исправляется и не считается описью в аналитике (последняя опись вагона).
     columns:
-      transfer_act_wagon:
-        title: "Вагон акта"
+      transfer_wagon:
+        title: "Передача вагона"
       check_list:
         title: "Нулевая опись"
-        description: "Уникальна: чек-лист связан не больше чем с одним вагоном акта"
+        description: "Уникальна: чек-лист связан не больше чем с одной передачей вагона"
 
   repair_request:
     title: "Заявка на ремонт"
@@ -1666,7 +1716,7 @@ tables:
         title: "Название на английском"
       code:
         title: "Пометки"
-        description: "Пометки (теги) шаблона через запятую, например transfer-act:check-list,trip-check:equipment; пробелы вокруг запятых не учитываются. Пометка не уникальна: одной пометкой можно отметить несколько шаблонов. Система ищет пометку среди пометок, а не сравнивает строку целиком"
+        description: "Пометки (теги) шаблона через запятую, например transfer:check-list,trip-check:equipment; пробелы вокруг запятых не учитываются. Пометка не уникальна: одной пометкой можно отметить несколько шаблонов. Система ищет пометку среди пометок, а не сравнивает строку целиком"
         constants_from: kz.zhsr.app.constants.CheckTemplateCode
       check_object:
         title: "Объект проверки"

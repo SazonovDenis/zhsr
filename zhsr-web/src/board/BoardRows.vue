@@ -50,7 +50,9 @@
         </div>
       </div>
     </template>
-    <div v-if="rows.length === 0" class="board-rows__empty q-pa-lg">{{ t('Поездов в ближайшие сутки нет') }}</div>
+    <div v-if="rows.length === 0" class="board-rows__empty zs-hint q-pa-lg">
+      {{ t('Поездов в ближайшие сутки нет') }}
+    </div>
   </div>
 </template>
 
@@ -130,10 +132,6 @@ function whenLine(row: BoardRow): string {
   font-size: 0.8rem;
   font-weight: 700;
   text-transform: uppercase;
-}
-
-.board-rows__empty {
-  color: $zs-text-muted;
 }
 
 .board-row {

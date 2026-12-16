@@ -43,7 +43,7 @@
               'data-table__row--muted': muted?.(item),
             }"
             role="row"
-            @click.capture="spacePick && (selected = keyOf(item))"
+            @click.capture="onRowCapture(item)"
             @click="onRowClick($event, item)"
             @dblclick="emit('row-dblclick', item)"
             @contextmenu="onContextMenu($event, item)"
@@ -81,7 +81,7 @@
       <LoadSpinner v-if="loading && rows.length === 0" />
       <!-- ошибка загрузки — на месте строк, а не «нет данных» -->
       <ErrorBox v-else-if="error && !loading" :error="error" :retry="retry" class="data-table__error q-ma-md" />
-      <div v-else-if="rows.length === 0 && !loading" class="data-table__empty q-pa-lg">{{ emptyText }}</div>
+      <div v-else-if="rows.length === 0 && !loading" class="data-table__empty zs-hint q-pa-lg">{{ emptyText }}</div>
 
       <!-- подвал по колонкам: есть, если подвал задан хотя бы у одной колонки -->
       <div v-if="hasColumnFooter" class="data-table__foot data-table__grid" :style="gridStyle" role="row">
@@ -297,9 +297,18 @@ function onContextMenu(e: MouseEvent, row: Row) {
   openMenu(row, e.clientX, e.clientY)
 }
 
+// строка была выбрана до этого щелчка: перехват при space-pick выбирает строку раньше обработчика щелчка
+let wasSelected = false
+function onRowCapture(row: Row) {
+  wasSelected = isSelected(row)
+  if (props.spacePick) selected.value = keyOf(row)
+}
+
 function onRowClick(e: MouseEvent, row: Row) {
   // второй щелчок двойного (detail 2) выбор не снимает: двойной щелчок — действие с этой строкой
-  const off = props.deselect && isSelected(row) && e.detail <= 1
+  // щелчок по кнопке, отметке или ячейке с data-keep-select строку выбирает, но выбор не снимает
+  const control = !!(e.target as HTMLElement).closest('button, input, label, .q-checkbox, [data-keep-select]')
+  const off = props.deselect && wasSelected && e.detail <= 1 && !control
   selected.value = off ? null : keyOf(row)
   emit('row-click', row)
 }
@@ -537,7 +546,6 @@ onMounted(() => scrollToSelected(selected.value))
 }
 
 .data-table__empty {
-  color: $zs-text-muted;
   text-align: center;
 }
 

@@ -2,7 +2,10 @@
   <div class="desktop-layout">
     <DesktopMenu v-show="!route.meta.hideMenu" />
     <main class="desktop-layout__main">
-      <router-view />
+      <!-- meta.remount: страница при другом адресе того же компонента открывается заново -->
+      <router-view #default="{ Component, route: shown }">
+        <component :is="Component" :key="shown.meta.remount ? shown.fullPath : undefined" />
+      </router-view>
     </main>
   </div>
 </template>

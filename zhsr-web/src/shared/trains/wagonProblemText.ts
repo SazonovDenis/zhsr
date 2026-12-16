@@ -32,26 +32,56 @@ export function planProblemPhrase(row: PlanProblem, p: WagonProblem): Phrase {
   })
   const dayTime = (dt: string): Phrase => ({
     key: '{date} в {time}',
-    params: { date: date.formatDate(dt, 'DD.MM'), time: date.formatDate(dt, 'HH:mm') },
+    params: { date: { bold: date.formatDate(dt, 'DD.MM') }, time: { bold: date.formatDate(dt, 'HH:mm') } },
   })
   const busy = p.wagonProblemType === WagonProblemType.BUSY
+  const inStation =
+    p.wagonProblemType === WagonProblemType.PLACE
+      ? p.locationType === LocationType.STATION || p.locationType === LocationType.TRIP || p.locationType === null
+      : p.wagonProblemType === WagonProblemType.STATION || p.wagonProblemType === WagonProblemType.SECTION
   let where: Phrase
   if (busy) {
     const detach = p.dend
-      ? t('отцепка запланирована на {time}', { time: formatDateTime(p.dend) })
+      ? p.dendStation === null
+        ? { key: 'отцепка запланирована на {time}', params: { time: { bold: formatDateTime(p.dend) } } }
+        : {
+            key: 'отцепка запланирована на {time} на станции {station}',
+            params: {
+              time: { bold: formatDateTime(p.dend) },
+              station: { bold: dictManager.getValue('Station', p.dendStation) },
+            },
+          }
       : t('отцепка не запланирована')
-    where = { key: 'в поезде {train} ({detach})', params: { train: p.train!.name, detach } }
-  } else if (p.wagonProblemType === WagonProblemType.STATION || p.wagonProblemType === WagonProblemType.SECTION) {
+    where = { key: 'в поезде {train} ({detach})', params: { train: { bold: p.train!.name }, detach } }
+  } else if (inStation) {
     where = p.station === null ? t('в рейсе') : station(p.station)
   } else {
     where = {
       key: p.locationType === LocationType.DEPOT ? 'в депо: {place}' : 'в парке отстоя: {place}',
-      params: { place: placeText(p.locationType, p.place) },
+      params: { place: { bold: placeText(p.locationType, p.place) } },
     }
   }
+  if (row.transfer) {
+    const need = placeText(p.needLocationType, p.needPlace)
+    return {
+      key: 'перед планируемой передачей {when} вагон будет {where}, а должен быть {target}.',
+      params: {
+        where,
+        when: dayTime(p.needDt),
+        target:
+          p.needLocationType === LocationType.STATION
+            ? station(p.needPlace)
+            : {
+                key: p.needLocationType === LocationType.DEPOT ? 'в депо: {place}' : 'в парке отстоя: {place}',
+                params: { place: { bold: need } },
+              },
+      },
+    }
+  }
+  const train = row.train!
   let purpose: Phrase
   if (row.trip) {
-    const link = { trip: row.trip.id, train: row.train.id, text: row.trip.trainNumber }
+    const link = { trip: row.trip.id, train: train.id, text: row.trip.trainNumber }
     const sameTime = date.getDateDiff(row.trip.plannedDt, p.needDt, 'minutes') === 0
     purpose = {
       key: 'для рейса {trip}',
@@ -62,12 +92,17 @@ export function planProblemPhrase(row: PlanProblem, p: WagonProblem): Phrase {
       },
     }
   } else if (busy) purpose = t('для прицепки вне рейса')
-  else purpose = { key: 'для прицепки к поезду {train} вне рейса', params: { train: row.train.name } }
+  else purpose = { key: 'для прицепки к поезду {train} вне рейса', params: { train: { bold: train.name } } }
+  // вагон окажется не там из-за передачи: конфликт передачи с этим планом
+  const afterTransfer = p.causeType === WagonLocationCause.TRANSFER
   return {
-    key: 'будет {where}, а нужен будет {target} {when}, {purpose}.',
+    key: afterTransfer
+      ? 'после запланированной передачи {transfer} будет {where}, а должен быть {when} {target}, {purpose}.'
+      : 'будет {where}, а нужен будет {when} {target}, {purpose}.',
     params: {
+      transfer: p.causeDt ? dayTime(p.causeDt) : '',
       where,
-      target: busy ? { key: 'в поезде {train}', params: { train: row.train.name } } : station(p.needStation),
+      target: busy ? { key: 'в поезде {train}', params: { train: { bold: train.name } } } : station(p.needStation),
       when: dayTime(p.needDt),
       purpose,
     },
@@ -120,6 +155,8 @@ function wagonCauseText(p: WagonProblem): string {
       time,
       train: p.causeTrain!.name,
     })
+  if (p.causeType === WagonLocationCause.TRANSFER)
+    return t('Окажется {where}: на {time} запланирована передача', { where: wagonStandText(p), time })
   if (p.locationType === LocationType.TRIP)
     return p.causeDt
       ? t('Окажется в рейсе: сейчас едет в рейсе {trip}, по плану прибытие {time} на станцию {station}', {

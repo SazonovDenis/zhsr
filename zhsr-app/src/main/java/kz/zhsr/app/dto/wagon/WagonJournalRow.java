@@ -23,7 +23,7 @@ public class WagonJournalRow {
     public static final int BASIS_ENTRY = 1;
     /** ручная правка: запись без документа, не первая */
     public static final int BASIS_MANUAL = 2;
-    /** акт приёма-передачи */
+    /** акт передачи */
     public static final int BASIS_TRANSFER = 3;
     /** отцепка в рейсе */
     public static final int BASIS_DETACH = 4;
@@ -58,7 +58,7 @@ public class WagonJournalRow {
     private boolean responsibleChanged;
     /** основание - константы BASIS_* */
     private int basisType;
-    /** номер акта - у актов приёма-передачи; иначе null */
+    /** номер акта - у актов передачи; иначе null */
     private String actNumber;
     /** рейс - у отправления, прибытия, отцепки и прицепки; иначе null */
     private TripRef basisTrip;

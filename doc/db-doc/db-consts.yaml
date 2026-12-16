@@ -67,7 +67,7 @@ classes:
   kz.zhsr.app.constants.CheckTemplateCode:
     file: zhsr-app/src/main/java/kz/zhsr/app/constants/CheckTemplateCode.java
     constants:
-      - {name: TRANSFER_ZERO, value: 'transfer-act:check-list', description: 'Чек-лист, который обнуляет передача вагона без имущества (Ф-АКТ-02): Система составляет по шаблону чек-лист с нулевыми количествами числовых пунктов.'}
+      - {name: TRANSFER_ZERO, value: 'transfer:check-list', description: 'Чек-лист, который обнуляет передача вагона без имущества (Ф-АКТ-02): Система составляет по шаблону чек-лист с нулевыми количествами числовых пунктов.'}
       - {name: EQUIPMENT, value: 'trip-check:equipment', description: 'Опись экипировки вагона: шаблоны «Экипировка (Приказ №545)», «Опись имущества». Роли - {@link kz.zhsr.app.service.check.CheckRights#EQUIP}; готовность рейса и журнал вагона считают недостачу по ним.'}
       - {name: MEDICAL, value: 'trip-check:medical', description: Медосмотр члена бригады.}
       - {name: BRIEFING, value: 'trip-check:briefing', description: Инструктаж члена бригады.}

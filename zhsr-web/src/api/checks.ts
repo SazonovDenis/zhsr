@@ -32,11 +32,11 @@ export const CheckValueKind = {
 
 /**
  * Пометки (теги) шаблонов — check_list_template.code (константы CheckTemplateCode). У шаблона может быть несколько пометок
- * через запятую: «transfer-act:check-list,trip-check:equipment»; сравнивать только через hasTag, не через ===.
+ * через запятую: «transfer:check-list,trip-check:equipment»; сравнивать только через hasTag, не через ===.
  */
 export const CheckTemplateCode = {
   /** чек-лист, который обнуляет передача вагона без имущества */
-  TRANSFER_ZERO: 'transfer-act:check-list',
+  TRANSFER_ZERO: 'transfer:check-list',
   /** опись экипировки вагона */
   EQUIPMENT: 'trip-check:equipment',
   /** медосмотр члена бригады */
@@ -226,7 +226,7 @@ export interface CheckListRow {
   repairRequest: RequestRef | null
   violationCount: number
   requestCount: number
-  /** акт приёма-передачи, который обнулил имущество вагона этим чек-листом; null — чек-лист составлен сотрудником */
+  /** акт передачи, который обнулил имущество вагона этим чек-листом; null — чек-лист составлен сотрудником */
   transferAct: number | null
 }
 

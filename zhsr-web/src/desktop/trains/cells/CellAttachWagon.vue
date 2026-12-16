@@ -1,5 +1,6 @@
 <template>
-  <div class="row no-wrap items-start">
+  <!-- отметка вагона - по ячейке вагона и по галочке, не по всей строке -->
+  <div class="cell-attach-wagon row no-wrap items-start" data-keep-select @click="pick.toggle(row)">
     <!-- место под номер есть у каждой строки: блоки вагонов стоят ровно -->
     <div class="cell-attach-wagon__num q-mr-sm">
       <WagonNum v-if="num !== undefined" :num="num" :bad="pick.isBusyNum(row)" @change="pick.setNum(row, $event)" />
@@ -34,6 +35,10 @@ const num = computed(() => pick.numOf(props.row))
 </script>
 
 <style scoped lang="scss">
+.cell-attach-wagon {
+  cursor: pointer;
+}
+
 .cell-attach-wagon__num {
   flex: none;
   width: 6rem;

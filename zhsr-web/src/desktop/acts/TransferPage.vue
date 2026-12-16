@@ -2,7 +2,8 @@
   <DesktopFrame :back="back">
     <template #header>
       <h1 class="desktop-frame__title">
-        {{ title.head }}<template v-if="title.kinds"
+        {{ title.head
+        }}<template v-if="title.kinds"
           >:
           <span class="transfer__kinds"
             >{{ title.kinds[0] }} <q-icon name="arrow_forward" /> {{ title.kinds[1] }}</span
@@ -36,7 +37,7 @@
             <CbList
               single
               placeholder="Выберите…"
-              :disabled="!node || !!act || fixedPlaces"
+              :disabled="!node || placesLocked"
               :model-value="fromCode"
               :values="fromChoices"
               :source="placesLoad"
@@ -56,7 +57,7 @@
               v-model="toCode"
               single
               placeholder="Выберите…"
-              :disabled="!node || !!act || fixedPlaces"
+              :disabled="!node || placesLocked"
               :values="toChoices"
               :source="placesLoad"
             >
@@ -68,23 +69,41 @@
               </template>
             </CbList>
           </FormField>
-          <FormField label="Время акта">
-            <DatePicker v-model="time" with-time date-text="Время акта" :disabled="!node || !!act" />
+          <FormField label="Оформление">
+            <CbSegment
+              single
+              required
+              :model-value="plan ? 'plan' : 'fact'"
+              :values="layers"
+              @update:model-value="setLayer($event === 'plan')"
+            />
           </FormField>
-          <!-- сдаёт по умолчанию тот, кто сдаёт; принявший — тот, кто принимает; другого выбирают из списка -->
-          <FormField label="Кто сдал вагоны">
+          <FormField v-if="plan" label="Плановое время передачи">
+            <DatePicker
+              v-model="planTime"
+              with-time
+              date-text="Плановое время передачи"
+              :disabled="!node || kind === 'view'"
+            />
+          </FormField>
+          <FormField v-else label="Время акта">
+            <DatePicker v-model="factTime" with-time date-text="Время акта" :disabled="!node || kind === 'view'" />
+          </FormField>
+          <!-- сдаёт по умолчанию тот, кто сдаёт; принявший — тот, кто принимает; другого выбирают из списка; в плане
+               сдающего и принимающего можно не указывать -->
+          <FormField :label="plan ? 'Кто сдаст вагоны' : 'Кто сдал вагоны'">
             <TransferPerson
               v-model="giver"
               :load="() => fetchTransferUsers(node!, fromRole)"
               :load-key="fromCode ?? ''"
               :disabled="!fromCode"
-              :locked="!!act"
+              :locked="kind === 'view'"
               :node="actNode"
               :place="fromInfo"
               :role="fromRole"
             />
           </FormField>
-          <FormField label="Кто принял вагоны">
+          <FormField :label="plan ? 'Кто примет вагоны' : 'Кто принял вагоны'">
             <!-- двухшаговый акт: принимающий отметится сам, когда примет вагоны, поэтому вместо контрола — пояснение -->
             <TransferPerson
               v-if="receiverShown"
@@ -92,7 +111,7 @@
               :load="() => fetchTransferUsers(node!, toRole)"
               :load-key="toCode ?? ''"
               :disabled="!toCode"
-              :locked="kind === 'view'"
+              :locked="kind === 'view' && !accepting"
               :node="actNode"
               :place="toInfo"
               :role="toRole"
@@ -100,13 +119,37 @@
             <!-- кто кому сдаёт и в один или два шага -->
             <InfoBox
               v-if="toCode && modeParts.length"
-              :kind="mode || act ? 'info' : 'warning'"
+              :kind="modeWarning ? 'warning' : 'info'"
               :class="{ 'q-mt-xs': receiverShown }"
             >
-              <span v-for="(part, i) in modeParts" :key="i" :class="part.bold ? 'text-weight-bold' : 'text-weight-regular'">{{
-                part.text
-              }}</span>
+              <span
+                v-for="(part, i) in modeParts"
+                :key="i"
+                :class="part.bold ? 'text-weight-bold' : 'text-weight-regular'"
+                >{{ part.text }}</span
+              >
             </InfoBox>
+          </FormField>
+          <FormField v-if="kind !== 'view'" label="Основания, примечания">
+            <NoteInput v-model="comment" :rows="2" />
+          </FormField>
+          <FormField v-else-if="comment" label="Основания, примечания">
+            <div>{{ comment }}</div>
+          </FormField>
+          <!-- примечания приёма: уже записанные и поле для нового приёма -->
+          <FormField v-if="receiveNotes.length" label="Примечания приёма">
+            <div v-for="line in receiveNotes" :key="line">{{ line }}</div>
+          </FormField>
+          <FormField v-if="accepting" label="Примечания к приёму">
+            <NoteInput v-model="receiveComment" :rows="2" />
+          </FormField>
+          <!-- ответственные за вагоны акта («кому») назначаются сразу, при оформлении или приёме -->
+          <FormField label="Ответственные за вагоны">
+            <ResponsiblePicker
+              v-model="responsible"
+              :section="node"
+              :disabled="!node || (kind === 'view' && !accepting)"
+            />
           </FormField>
         </div>
 
@@ -115,36 +158,59 @@
             <span>{{ t('Вагоны') }}</span>
             <span class="zs-sub text-weight-regular">{{ selText }}</span>
           </GroupTitle>
-          <DataTable :columns="columns" :rows="wagons" row-key="id" :loading="wagonsBusy" :empty="emptyText" />
+          <DataTable
+            v-model:selected="focused"
+            deselect
+            :columns="columns"
+            :rows="wagons"
+            row-key="id"
+            :loading="wagonsBusy"
+            :empty="emptyText"
+          />
+          <!-- выбранный вагон списка: таймлайн под списком вместо предупреждений -->
+          <WagonTimelinePanel
+            v-if="focused !== null"
+            :query="{ wagons: [focused], candidate: focusedChosen ? candidate : null }"
+            :reserve="reserve"
+            class="transfer__timeline"
+          />
         </div>
 
-        <!-- ответственные за вагоны акта («кому») назначаются сразу, при оформлении или приёме -->
-        <TransferResponsibles v-model="responsible" :section="node" :disabled="kind === 'view'" />
+        <!-- цепочка событий выбранного вагона: плану нужен вагон, который окажется в «откуда» позже -->
+        <TransferChain v-if="kind === 'new' && plan" :wagon="focused" :number="focusedNumber" :from="from" />
       </div>
 
+      <WagonProblemList v-if="focused === null && problemRows.length > 0" :rows="problemRows" class="q-mt-sm" />
+      <ErrorBox v-if="problemsError" :error="problemsError" class="q-mt-sm" />
       <ErrorBox v-if="error" :error="error" class="q-mt-sm" />
+      <ErrorBox v-if="actions.error.value" :error="actions.error.value" class="q-mt-sm" />
 
-      <!-- пояснение и кнопка внизу, как в диалогах -->
+      <!-- пояснение и кнопки внизу, как в диалогах -->
       <div class="transfer__footer row items-center no-wrap q-pt-md q-gutter-x-md">
-        <div class="transfer__hint col">
-          <div v-if="kind !== 'view'">{{ responsibleNote }}</div>
+        <div class="transfer__hint zs-hint col">
+          <div v-if="kind !== 'view' || accepting">{{ responsibleNote }}</div>
           <div v-if="okHint">{{ okHint }}</div>
         </div>
+        <!-- действия над отмеченными вагонами акта: кнопки видны всегда, причина недоступности — в подсказке -->
         <q-btn
-          v-if="kind === 'accept'"
+          v-for="action in viewActions"
+          :key="action"
           unelevated
           outline
           no-caps
           color="primary"
           class="zs-soft-border"
-          :disable="running"
-          @click="reject"
+          :disable="running || actions.running.value || !!pickedReason(action)"
+          :title="pickedReason(action) || undefined"
+          @click="actions.run(action, act!, pickedRecords)"
         >
-          {{ t('Отказать в приёме') }}
+          {{ t(ACTION_LABELS[action]) }}
         </q-btn>
-        <q-btn v-if="kind === 'view'" unelevated no-caps color="primary" @click="back">{{ t('Закрыть') }}</q-btn>
-        <q-btn v-else unelevated no-caps color="primary" :disable="!canSave" @click="save">
+        <q-btn unelevated no-caps color="primary" :disable="!canSave" :title="okHint || undefined" @click="save">
           {{ t(okText) }}
+        </q-btn>
+        <q-btn v-if="kind === 'view'" unelevated outline no-caps color="primary" class="zs-soft-border" @click="back">
+          {{ t('Закрыть') }}
         </q-btn>
       </div>
     </div>
@@ -156,10 +222,11 @@ import { date, Notify } from 'quasar'
 import { computed, provide, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import type { Transfer, TransferPlace, TransferWagon } from '@/api/transfers'
+import type { Transfer, TransferDraft, TransferPlace, TransferRecord, TransferWagon } from '@/api/transfers'
 import {
   acceptTransfer,
   createTransfer,
+  editTransfer,
   fetchTransfer,
   fetchTransferActWagons,
   fetchTransferPlaces,
@@ -172,16 +239,21 @@ import { t } from '@/boot/i18n'
 import { bus } from '@/shared/bus'
 import { provideBusy } from '@/shared/busy'
 import CbList from '@/shared/components/choice/CbList.vue'
-import { openDialog } from '@/shared/components/dialog/openDialog'
+import type { TimelineCandidate } from '@/api/timeline'
+import { TimelineCause } from '@/api/timeline'
+import CbSegment from '@/shared/components/choice/CbSegment.vue'
+import NoteInput from '@/shared/components/form/NoteInput.vue'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import FormField from '@/shared/components/form/FormField.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
 import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import DatePicker from '@/shared/components/period/DatePicker.vue'
-import { ActStatus, RoleType } from '@/shared/constants/systemDicts'
+import { TransferKind } from '@/shared/constants/TransferPlan'
+import { LocationType, TransferStatus, RoleType } from '@/shared/constants/systemDicts'
 import DataTable from '@/shared/components/table/DataTable.vue'
 import { defineColumns } from '@/shared/components/table/types'
-import { compareText } from '@/shared/format'
+import type { Column } from '@/shared/components/table/types'
+import { compareText, formatDateTime, isoDateTime } from '@/shared/format'
 import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
@@ -195,33 +267,43 @@ import {
   sectionPlaceList,
   transferPlaceText,
 } from '@/shared/transferPlace'
+import { useTransferProblems } from '@/shared/trains/useWagonProblems'
+import WagonProblemList from '@/shared/trains/WagonProblemList.vue'
 import { currentUser, hasRole, loadCurrentUser } from '@/shared/user'
 import DesktopFrame from '../frame/DesktopFrame.vue'
-import { locationColumn, stateColumn, wagonColumn } from '../wagons/compositionColumns'
+import { locationColumn, pickColumn, stateColumn, wagonColumn } from '../wagons/compositionColumns'
+import CellTransferPick from './cells/CellTransferPick.vue'
 import CellTransferProperty from './cells/CellTransferProperty.vue'
-import ActRejectDialog from './ActRejectDialog.vue'
+import CellTransferRecord from './cells/CellTransferRecord.vue'
 import TransferPerson from './TransferPerson.vue'
 import InfoBox from '@/shared/components/InfoBox.vue'
-import TransferResponsibles from './TransferResponsibles.vue'
-import { TRANSFER_CHOICE } from './transferChoice'
+import TransferChain from './TransferChain.vue'
+import WagonTimelinePanel from '../trains/WagonTimelinePanel.vue'
+import ResponsiblePicker from '@/shared/wagons/ResponsiblePicker.vue'
+import { TRANSFER_CHOICE, TRANSFER_PICK } from './transferChoice'
+import type { TransferAction } from './transferStates'
+import { actionReason, ACTION_LABELS, deviationText, fitting, receiveComments, recordStateText } from './transferStates'
+import { useTransferActions } from './useTransferActions'
 
 /**
- * Акт приёма-передачи вагонов (Ф-АКТ-02) в одном окне для оформления, приёма и просмотра. Маршрут acts/new — оформление
- * нового акта; acts/:id — акт из списка: если текущий сотрудник может принять вагоны, окно приёма (поля акта только для
- * просмотра, менять можно принявшего и ответственных; кнопки «Принять вагоны» и «Отказать в приёме»), иначе просмотр
- * (всё только для просмотра).
+ * Передача вагонов (Ф-АКТ-02) в одном окне: оформление плана или факта, отметка выполнения плана, исправление плана,
+ * приём и просмотр акта. Маршрут acts/new — оформление; с запросом mark=номер акта или edit=номер акта и rows=id записей
+ * через запятую — отметка выполнения или исправление этих планов; acts/:id — акт из списка: вагоны отмечены все,
+ * действия внизу выполняются над отмеченными; если акт ждёт приёма и текущий сотрудник может принять, меняются
+ * принявший и ответственные.
  *
  * Оформление: откуда и куда — разные расположения одного узла (станции участка, их депо и парки отстоя; станция без
- * участка — узел из одной станции); между участками вагоны передаются только рейсом. Акт принимающей стороны и
- * администратора проводится сразу, с указанием, кто сдал и кто принял вагоны; акт передающей стороны ждёт приёма. Запрос
- * страницы может заранее задать акт: from и to — коды расположений (shared/transferPlace.ts), wagons — номера вагонов
- * через запятую, которые таблица показывает одни, без отметки, пока «откуда» — из запроса (передача из меню строки
- * списка вагонов), only — номера вагонов через запятую, которые таблица показывает одни, без отметки, а участок, откуда и
- * куда не меняются («Вернуть на станцию» из прицепки и «Оформить перемещение» из формирования рейса). Проверки — на
- * сервере.
+ * участка — узел из одной станции); между участками вагоны передаются только рейсом. Факт принимающей стороны,
+ * планировщика вагонов и администратора проводится сразу, с указанием, кто сдал и кто принял вагоны; факт передающей
+ * стороны ждёт приёма. План расположение вагонов не меняет, сдающего и принимающего в нём можно не указывать; перед
+ * сохранением под вагонами — что будет мешать планам вагонов. Запрос страницы может заранее задать передачу: from и to —
+ * коды расположений (shared/transferPlace.ts), wagons — номера вагонов через запятую, которые таблица показывает одни,
+ * без отметки, пока «откуда» — из запроса, only — номера вагонов через запятую, которые таблица показывает одни, без
+ * отметки, а участок, откуда и куда не меняются. Проверки — на сервере.
  *
- * Вид — по макету: слева поля акта, справа таблица вагонов с колонками списка вагонов и колонкой «Передача» / «Приём» —
- * переключатель «с имуществом / без имущества»; выбор значения отмечает вагон. Внизу — кнопки.
+ * Вид — по макету: слева поля акта, справа таблица вагонов с колонками списка вагонов и колонкой «Передача» / «Приём»
+ * (при оформлении — переключатель «с имуществом / без имущества», выбор значения отмечает вагон; у акта из списка —
+ * состояние записи вагона). Внизу — кнопки.
  */
 const route = useRoute()
 const router = useRouter()
@@ -231,21 +313,43 @@ const busy = provideBusy()
 const query = route.query
 const str = (v: unknown) => (typeof v === 'string' && v ? v : null)
 
-// акт для просмотра или приёма: маршрут acts/:id; без него — оформление нового акта
-const actId = route.params.id ? Number(route.params.id) : null
+// акт из списка: маршрут acts/:id; отметка и исправление плана — запрос mark или edit; иначе оформление новой передачи
+const viewId = route.params.id ? Number(route.params.id) : null
+const markId = viewId === null && query.mark ? Number(query.mark) : null
+const editId = viewId === null && query.edit ? Number(query.edit) : null
+const actId = viewId ?? markId ?? editId
+const kind: 'new' | 'mark' | 'edit' | 'view' =
+  viewId !== null ? 'view' : markId !== null ? 'mark' : editId !== null ? 'edit' : 'new'
 const act = ref<Transfer | null>(null)
-// new — оформление; accept — акт ждёт приёма, и текущий сотрудник может принять: поля акта только для просмотра, кроме
-// принявшего и ответственных; view — всё только для просмотра
-const kind = computed<'new' | 'accept' | 'view'>(() => {
-  if (!act.value) return 'new'
-  return act.value.canReceive ? 'accept' : 'view'
-})
+// отмечаемые или исправляемые планы: записи акта из запроса rows
+const rowIds = new Set(
+  String(query.rows ?? '')
+    .split(',')
+    .map(Number),
+)
+const planRecords = computed(() =>
+  kind === 'mark' || kind === 'edit' ? (act.value?.wagons.filter((w) => rowIds.has(w.id)) ?? []) : [],
+)
+// слой передачи: true — план, false — факт
+const plan = ref(kind === 'edit')
 
 // выбранный участок — id справочника Section; пока не выбран, остальные поля акта недоступны
 const node = ref<number | null>(null)
 const fromCode = ref<string | null>(str(query.from))
 const toCode = ref<string | null>(str(query.to))
-const time = ref<string | null>(date.formatDate(new Date(), 'YYYY-MM-DDTHH:mm'))
+const INPUT_FORMAT = 'YYYY-MM-DDTHH:mm'
+const nextHour = () => {
+  const next = new Date()
+  next.setHours(next.getHours() + 1, 0, 0, 0)
+  return next
+}
+const factTime = ref<string | null>(date.formatDate(new Date(), INPUT_FORMAT))
+const planTime = ref<string | null>(date.formatDate(nextHour(), INPUT_FORMAT))
+const time = computed(() => (plan.value ? planTime.value : factTime.value))
+const comment = ref('')
+const receiveComment = ref('')
+// вагон, выбранный в таблице: плану показывается цепочка событий этого вагона
+const focused = ref<number | null>(null)
 const giver = ref<number | null>(null)
 const wagons = shallowRef<TransferWagon[]>([])
 // отмеченные вагоны: номер → с имуществом; с имуществом или без, пользователь выбирает сам
@@ -257,12 +361,13 @@ const listedFrom = fromCode.value
 const only = query.only ? new Set(String(query.only).split(',')) : null
 // открыто с only (из формирования рейса): участок, откуда и куда заданы и не меняются
 const fixedPlaces = only !== null
+// откуда и куда не меняются: заданы запросом, планом, который отмечают, или показанным актом
+const placesLocked = fixedPlaces || kind === 'mark' || kind === 'view'
 const selected = computed(() => Object.keys(chosen.value))
 provide(TRANSFER_CHOICE, {
   chosen,
-  // акт из списка: отметки только показываются
-  get readonly() {
-    return !!act.value
+  get plan() {
+    return plan.value
   },
   set(number, withProperty) {
     const next = { ...chosen.value }
@@ -271,6 +376,18 @@ provide(TRANSFER_CHOICE, {
     chosen.value = next
   },
 })
+
+// отмеченные вагоны показанного акта — id вагонов; вначале все
+const picked = ref(new Set<number>())
+provide(TRANSFER_PICK, {
+  isPicked: (wagon) => picked.value.has(wagon),
+  toggle(wagon) {
+    const next = new Set(picked.value)
+    if (!next.delete(wagon)) next.add(wagon)
+    picked.value = next
+  },
+})
+const pickedRecords = computed<TransferRecord[]>(() => act.value?.wagons.filter((w) => picked.value.has(w.wagon)) ?? [])
 const ready = ref(false)
 const running = ref(false)
 const wagonsBusy = ref(false)
@@ -278,6 +395,21 @@ const error = ref<ShownError | null>(null)
 
 const from = computed(() => placeOfCode(fromCode.value))
 const to = computed(() => placeOfCode(toCode.value))
+/** Передача, которую готовит окно: на таймлайне она встаёт в полосы, как записанный план. */
+const candidate = computed<TimelineCandidate | null>(() =>
+  time.value
+    ? {
+        cause: TimelineCause.TRANSFER,
+        dt: isoDateTime(new Date(time.value)),
+        fromStation: from.value.station,
+        fromDepot: from.value.depot,
+        fromYard: from.value.yard,
+        toStation: to.value.station,
+        toDepot: to.value.depot,
+        toYard: to.value.yard,
+      }
+    : null,
+)
 // роли сторон: со станции и на станцию работает приёмщик, из депо и парка отстоя и в них — мастер депо
 const fromRole = computed(() => (from.value.station !== null ? RoleType.RECEIVER : RoleType.MASTER))
 const toRole = computed(() => (to.value.station !== null ? RoleType.RECEIVER : RoleType.MASTER))
@@ -334,20 +466,21 @@ function placeChoice(p: TransferPlace) {
   return { id, text: transferPlaceText(p), group: kind, data: { name: placeName(p), count } }
 }
 const fromChoices = computed(() => places.value.map(placeChoice))
-const toChoices = computed(() =>
-  places.value
-    .filter((p) => placeCode(p) !== fromCode.value)
-    .map(placeChoice),
-)
+const toChoices = computed(() => places.value.filter((p) => placeCode(p) !== fromCode.value).map(placeChoice))
+
+const isAdmin = computed(() => hasRole(currentUser.value, RoleType.ADMIN))
+// планировщик вагонов действует за обе стороны в любом участке
+const isPlanner = computed(() => hasRole(currentUser.value, RoleType.WAGON_PLANNER))
+const bothSides = computed(() => isAdmin.value || isPlanner.value)
 
 /**
- * Роль пользователя в акте: immediate — принимающая сторона или администратор, акт проводится сразу; pending —
- * передающая сторона, акт ждёт приёма; null — роль не участвует. На станцию и со станции работает приёмщик, в депо,
- * в парк отстоя и из них — мастер депо; обе стороны — в участке своего депо.
+ * Роль пользователя в факте: immediate — принимающая сторона, планировщик или администратор, передача проводится сразу;
+ * pending — передающая сторона, акт ждёт приёма; null — роль не участвует. На станцию и со станции работает приёмщик,
+ * в депо, в парк отстоя и из них — мастер депо; обе стороны — в участке своего депо.
  */
 const mode = computed<'immediate' | 'pending' | null>(() => {
   const u = currentUser.value
-  if (hasRole(u, RoleType.ADMIN)) return 'immediate'
+  if (bothSides.value) return 'immediate'
   if (!fromCode.value || !toCode.value || u?.section == null || u.section !== node.value) return null
   if (hasRole(u, toRole.value)) return 'immediate'
   return hasRole(u, fromRole.value) ? 'pending' : null
@@ -356,57 +489,75 @@ const immediate = computed(() => mode.value === 'immediate')
 
 const giverRoleName = computed(() => (from.value.station !== null ? 'приёмщик' : 'мастер депо'))
 const takerName = computed(() => (to.value.station !== null ? 'приёмщик' : 'мастер депо'))
+const myTakerName = computed(() =>
+  isAdmin.value ? 'администратор' : isPlanner.value ? 'планировщик вагонов' : takerName.value,
+)
+
+// акт из списка ждёт приёма, и текущий сотрудник может принять
+const accepting = computed(
+  () =>
+    kind === 'view' &&
+    !!act.value?.canTake &&
+    act.value.wagons.some((w) => w.transferStatusType === TransferStatus.PENDING),
+)
+
+const modeWarning = computed(() => kind !== 'view' && !mode.value)
+
 // кто кому сдаёт, кусками: роли — жирным
 const modeParts = computed<{ text: string; bold?: boolean }[]>(() => {
-  if (act.value) {
-    // акт из списка: принимающему — его роль; просмотр акта, который ещё не принят, — когда будет указан принявший
-    if (kind.value === 'accept') {
-      return [
-        { text: t('Вы принимаете вагоны как') + ' ' },
-        { text: t(isAdmin.value ? 'администратор' : takerName.value), bold: true },
-        { text: '.' },
-      ]
-    }
-    return act.value.receivedByUsr ? [] : [{ text: t('Принявший будет указан при приёме.') }]
-  }
-  if (mode.value === 'immediate') {
-    return [
-      { text: t('Вы принимаете вагоны как') + ' ' },
-      { text: t(isAdmin.value ? 'администратор' : takerName.value), bold: true },
-      { text: '. ' + t('Акт оформляется сразу принятым, вагоны перемещаются сразу.') },
-    ]
-  }
-  if (mode.value === 'pending') {
-    return [
-      { text: t('Передача состоит из двух шагов, акт получит статус «Ожидает приёма». Вы сдаёте вагоны как') + ' ' },
-      { text: t(giverRoleName.value), bold: true },
-      { text: '.\n' + t('Когда вагоны примет') + ' ' },
-      { text: t(takerName.value), bold: true },
-      { text: ', ' + t('будет указан принявший, и изменится расположение вагонов.') },
-    ]
-  }
-  return [
+  const noRole = [
     { text: t('Ваша роль не участвует в такой передаче. Сдаёт со станции и принимает на станцию') + ' ' },
     { text: t('приёмщик'), bold: true },
     { text: ', ' + t('в депо и парк отстоя и из них') + ' — ' },
     { text: t('мастер депо'), bold: true },
     { text: '.' },
   ]
+  if (kind === 'view') {
+    if (accepting.value) {
+      return [{ text: t('Вы принимаете вагоны как') + ' ' }, { text: t(myTakerName.value), bold: true }, { text: '.' }]
+    }
+    return plan.value || act.value?.receivedByUsr ? [] : [{ text: t('Принявший будет указан при приёме.') }]
+  }
+  if (!mode.value) return noRole
+  if (plan.value) return [{ text: t('План не меняет расположение вагонов.') }]
+  if (mode.value === 'immediate') {
+    return [
+      { text: t('Вы принимаете вагоны как') + ' ' },
+      { text: t(myTakerName.value), bold: true },
+      { text: '. ' + t('Акт оформляется сразу принятым, вагоны перемещаются сразу.') },
+    ]
+  }
+  return [
+    { text: t('Передача состоит из двух шагов, акт получит статус «Ожидает приёма». Вы сдаёте вагоны как') + ' ' },
+    { text: t(giverRoleName.value), bold: true },
+    { text: '.\n' + t('Когда вагоны примет') + ' ' },
+    { text: t(takerName.value), bold: true },
+    { text: ', ' + t('будет указан принявший, и изменится расположение вагонов.') },
+  ]
 })
 
-// заголовок: «Перемещение вагонов: станция → депо»; у акта из списка — «Акт № …»; пока «откуда» и «куда» не выбраны,
+// заголовок: «Передача вагонов: станция → депо»; у акта из списка — «Акт № …»; пока «откуда» и «куда» не выбраны,
 // без вида расположений
 const title = computed<{ head: string; kinds: [string, string] | null }>(() => {
-  const head = act.value ? t('Акт № {n}', { n: act.value.number }) : t('Перемещение вагонов')
+  const n = act.value?.number
+  const head = !act.value
+    ? t('Передача вагонов')
+    : kind === 'mark'
+      ? t('Выполнение плана, акт № {n}', { n })
+      : kind === 'edit'
+        ? t('План передачи, акт № {n}', { n })
+        : t('Акт № {n}', { n })
   const kinds = [from.value, to.value].map((p) => placeKind(p))
   if (kinds[0] === null || kinds[1] === null) return { head, kinds: null }
   const [a, b] = kinds.map((k) => dictManager.getValue('LocationKind', k).toLowerCase()) as [string, string]
   return { head, kinds: [a, b] }
 })
 
-// кнопка — как в макете: кто оформляет и куда; у акта из списка — приём
+// кнопка — как в макете: кто оформляет и куда; у акта из списка — приём или отметка выполнения
 const okText = computed(() => {
-  if (act.value) return 'Принять вагоны'
+  if (kind === 'view') return plan.value ? ACTION_LABELS.mark : ACTION_LABELS.accept
+  if (kind === 'edit') return 'Сохранить'
+  if (plan.value) return 'Запланировать'
   const take = immediate.value
   if (to.value.depot !== null) return take ? 'Принять вагоны в депо' : 'Передать вагоны в депо'
   if (to.value.yard !== null) return take ? 'Принять вагоны в парк отстоя' : 'Передать вагоны в парк отстоя'
@@ -414,30 +565,124 @@ const okText = computed(() => {
   return take ? 'Принять вагоны' : 'Передать вагоны'
 })
 
+// действия над отмеченными вагонами акта, кроме того, что на главной кнопке
+const viewActions = computed<TransferAction[]>(() => {
+  if (kind !== 'view' || !act.value) return []
+  return plan.value ? ['edit', 'cancelPlan', 'restore'] : ['reject', 'unaccept', 'cancel', 'comment']
+})
+
+/** Почему действие над отмеченными вагонами недоступно; пусто — доступно. */
+function pickedReason(action: TransferAction): string {
+  if (!pickedRecords.value.length) return t('Отметьте вагоны')
+  return actionReason(action, act.value!, pickedRecords.value)
+}
+
+// выделенный вагон отмечен для передачи: только тогда операция окна передаётся на сервер и рисуется
+const focusedChosen = computed(() => !!focusedNumber.value && chosen.value[focusedNumber.value] !== undefined)
+/** Тексты блока и подписи будущей передачи: под них таймлайн оставляет место, пока вагон не отмечен. */
+const reserve = computed(() => {
+  if (!time.value || focusedChosen.value) return undefined
+  const kind = placeKind(to.value)
+  const caption =
+    kind === null
+      ? 'Передача'
+      : kind === LocationType.DEPOT
+        ? 'Передача в депо'
+        : kind === LocationType.YARD
+          ? 'Передача в парк отстоя'
+          : 'Передача на станцию'
+  return {
+    segment:
+      kind === null ? t('Выберите куда') : `${dictManager.getValue('LocationKind', kind)} ${placeName(to.value)}`,
+    caption: t(caption),
+  }
+})
+const focusedNumber = computed(() => wagons.value.find((w) => w.id === focused.value)?.number ?? '')
+
+/** «окажется на станции Астана-1 к 22.12 11:45» — вагон, которого сейчас нет в «откуда». */
+function expectedText(w: TransferWagon): string {
+  if (!w.expectedDt) return ''
+  const kind = placeKind(from.value)
+  const where = placeName(from.value)
+  const time = formatDateTime(w.expectedDt)
+  if (kind === LocationType.DEPOT) return t('окажется в депо {place} к {time}', { place: where, time })
+  if (kind === LocationType.YARD) return t('окажется в парке отстоя {place} к {time}', { place: where, time })
+  return t('окажется на станции {place} к {time}', { place: where, time })
+}
+
+const receiveNotes = computed(() => (act.value && kind === 'view' ? receiveComments(act.value) : []))
+
+// запись вагона показанного акта
+const recordOf = computed(() => new Map(act.value?.wagons.map((w) => [w.wagon, w])))
+
+function recordText(wagon: number): string {
+  const w = recordOf.value.get(wagon)
+  if (!w) return ''
+  const property =
+    w.withProperty === null ? t('имущество не указано') : t(w.withProperty ? 'с имуществом' : 'без имущества')
+  return [property, recordStateText(w), deviationText(w), w.rejectReason ?? w.cancelReason ?? '']
+    .filter(Boolean)
+    .join('\n')
+}
+
+/** «Запланировано»: ближайший ожидающий план передачи вагона. */
+function plannedText(w: TransferWagon): string {
+  if (!w.plannedDt) return ''
+  const place = { station: w.plannedToStation, depot: w.plannedToDepot, yard: w.plannedToYard }
+  const origin = { station: w.plannedFromStation, depot: w.plannedFromDepot, yard: w.plannedFromYard }
+  const act = w.plannedActNumber ? ` • ${t('акт № {n}', { n: w.plannedActNumber })}` : ''
+  return `${formatDateTime(w.plannedDt)} • ${transferPlaceText(origin)} → ${transferPlaceText(place)}${act}`
+}
+
 // колонки и их ширины — общие с составом поезда и экранами прицепки и отцепки (compositionColumns), и «Передача» /
-// «Приём»: с имуществом или без, выбор отмечает вагон; ширина колонки — постоянная, чтобы колонки не прыгали по строкам
-const columns = computed(() =>
-  defineColumns<TransferWagon>([
+// «Приём»: при оформлении — с имуществом или без, выбор отмечает вагон; ширина колонки — постоянная, чтобы колонки не
+// прыгали по строкам
+const columns = computed(() => {
+  const title = to.value.station !== null ? 'Приём' : 'Передача'
+  const list: Column<TransferWagon>[] = [
     wagonColumn<TransferWagon>(),
     locationColumn<TransferWagon>(),
     stateColumn<TransferWagon>(),
-    {
+  ]
+  if (kind === 'view') {
+    list.unshift(pickColumn<TransferWagon>(CellTransferPick))
+    list.push({
       field: 'pendingAct',
-      title: to.value.station !== null ? 'Приём' : 'Передача',
+      title,
       width: '16.2rem',
-      cell: CellTransferProperty,
-    },
-  ]),
-)
+      cell: CellTransferRecord,
+      format: (_, row) => recordText(row.id),
+    })
+  } else {
+    if (kind === 'new') {
+      list.push({
+        field: 'plannedDt',
+        title: 'Запланировано',
+        width: 'minmax(8rem, 0.8fr)',
+        format: (_, row) => plannedText(row),
+      })
+      // вагон, которого сейчас нет в «откуда», показывает, когда он там окажется; события — справа
+      if (plan.value) {
+        list.push({
+          field: 'expectedDt',
+          title: 'Окажется',
+          width: 'minmax(8rem, 0.8fr)',
+          format: (_, row) => expectedText(row),
+        })
+      }
+    }
+    list.push({ field: 'pendingAct', title, width: '16.2rem', cell: CellTransferProperty })
+  }
+  return defineColumns<TransferWagon>(list)
+})
 
 const wagonsText = (n: number) => (n > 0 ? t('{n} вагонов', n) : t('Вагонов нет'))
 
 // «выбрано 1 из 15»; пока ничего не выбрано, количество не пишется
-const selText = computed(() =>
-  selected.value.length > 0 && !act.value
-    ? t('выбрано {a} из {b}', { a: selected.value.length, b: wagons.value.length })
-    : '',
-)
+const selText = computed(() => {
+  const n = kind === 'view' ? picked.value.size : selected.value.length
+  return n > 0 ? t('выбрано {a} из {b}', { a: n, b: wagons.value.length }) : ''
+})
 
 const emptyText = computed(() => {
   if (!node.value) return t('Выберите участок')
@@ -445,19 +690,20 @@ const emptyText = computed(() => {
   return t('Вагонов нет')
 })
 
-// почему оформить нельзя — подсказка на кнопке; пусто — можно
+// почему главная кнопка недоступна — подсказка на кнопке; пусто — можно
 const okHint = computed(() => {
-  if (act.value) {
-    return kind.value === 'accept' && receiver.value === null
-      ? t('Укажите, кто принял вагоны')
-      : ''
+  if (kind === 'view') {
+    if (!act.value) return ''
+    const reason = pickedReason(plan.value ? 'mark' : 'accept')
+    if (reason || plan.value) return reason
+    return receiver.value === null ? t('Укажите, кто принял вагоны') : ''
   }
   if (!fromCode.value || !toCode.value) return t('Выберите, откуда и куда передаются вагоны')
   if (!mode.value) return t('Ваша роль не участвует в такой передаче')
-  if (!time.value) return t('Укажите время акта')
+  if (!time.value) return t(plan.value ? 'Укажите плановое время' : 'Укажите время акта')
   if (selected.value.length === 0) return t('Отметьте вагоны')
-  if (immediate.value && giver.value === null) return t('Укажите, кто сдал вагоны')
-  if (immediate.value && receiver.value === null) return t('Укажите, кто принял вагоны')
+  if (!plan.value && immediate.value && giver.value === null) return t('Укажите, кто сдал вагоны')
+  if (!plan.value && immediate.value && receiver.value === null) return t('Укажите, кто принял вагоны')
   return ''
 })
 const canSave = computed(() => !running.value && !okHint.value)
@@ -465,7 +711,9 @@ const canSave = computed(() => !running.value && !okHint.value)
 // откуда берутся ответственные за вагоны
 const responsibleNote = computed(() =>
   t(
-    'Ответственные за вагоны назначаются всем отмеченным вагонам. В списке — сотрудники участка: по принадлежности и по тому, где они находятся сейчас.',
+    plan.value
+      ? 'Ответственные за вагоны запоминаются в плане и предлагаются при отметке выполнения.'
+      : 'Ответственные за вагоны назначаются всем отмеченным вагонам. В списке — сотрудники участка: по принадлежности и по тому, где они находятся сейчас.',
   ),
 )
 
@@ -477,25 +725,39 @@ const responsible = ref<number[]>([])
 // сдаёт и принимает: сотрудники из списка
 const receiver = ref<number | null>(null)
 // кто по умолчанию: сдающий — вы, если вы сдаёте (двухшаговый акт); принявший — вы, если вы принимаете (одношаговый
-// акт или приём), кроме администратора: у него оба поля пустые и обязательны
-const isAdmin = computed(() => hasRole(currentUser.value, RoleType.ADMIN))
-const giverDefault = computed(() => (mode.value === 'pending' ? (currentUser.value?.id ?? null) : null))
+// акт или приём), кроме администратора и планировщика: у них оба поля пустые. В плане по умолчанию никого. У отметки и
+// исправления плана — указанные в нём
+const giverDefault = computed(() => (!plan.value && mode.value === 'pending' ? (currentUser.value?.id ?? null) : null))
 const receiverDefault = computed(() =>
-  mode.value === 'immediate' && !isAdmin.value ? (currentUser.value?.id ?? null) : null,
+  !plan.value && mode.value === 'immediate' && !bothSides.value ? (currentUser.value?.id ?? null) : null,
 )
 function applyDefaults() {
   // акт из списка: стороны заданы им самим
-  if (act.value) return
-  giver.value = giverDefault.value
-  receiver.value = receiverDefault.value
+  if (kind === 'view') return
+  const planned = planRecords.value[0]
+  giver.value = planned?.transferredByUsr?.id ?? giverDefault.value
+  receiver.value = planned?.receivedByUsr?.id ?? receiverDefault.value
 }
-// другое «куда» или другая роль — другие стороны: выбор сбрасывается к значениям по умолчанию
-watch([toCode, mode], applyDefaults)
+// другое «куда», другая роль или слой — другие стороны: выбор сбрасывается к значениям по умолчанию
+watch([toCode, mode, plan], applyDefaults)
 
-// принявший показывается полем: в оформлении — если акт проводится сразу; у акта из списка — при приёме или если он уже
-// принят; двухшаговый акт вместо поля показывает пояснение
+// переключатель «Фактом» / «Планом»: у отметки выполнения, исправления плана и акта из списка слой не меняется
+const layers = computed(() => [
+  { id: 'plan', text: 'Планом', disabled: kind !== 'new' && !plan.value },
+  { id: 'fact', text: 'Фактом', disabled: kind !== 'new' && plan.value },
+])
+function setLayer(value: boolean) {
+  plan.value = value
+  // у плана другие вагоны: ещё и те, что окажутся в «откуда» позже
+  void loadWagons()
+}
+
+// принявший показывается полем: в оформлении — если передача проводится сразу или это план; у акта из списка — при
+// приёме или если он указан; двухшаговый акт вместо поля показывает пояснение
 const receiverShown = computed(() =>
-  act.value ? kind.value === 'accept' || !!act.value.receivedByUsr : mode.value !== 'pending',
+  kind === 'view'
+    ? accepting.value || !!act.value?.receivedByUsr || plan.value
+    : plan.value || mode.value !== 'pending',
 )
 
 async function loadWagons() {
@@ -503,13 +765,15 @@ async function loadWagons() {
     wagons.value = []
     return
   }
+  // вагоны отметки и исправления плана заданы записями акта и от «откуда» не зависят
+  if (kind !== 'new') return
   wagonsBusy.value = true
   try {
-    wagons.value = await fetchTransferWagons(from.value)
+    wagons.value = await fetchTransferWagons(from.value, plan.value)
     if (only) wagons.value = wagons.value.filter((w) => only.has(w.number))
     if (listed && fromCode.value === listedFrom) wagons.value = wagons.value.filter((w) => listed.has(w.number))
     // отметки остаются только у вагонов, которые можно передать
-    const shown = new Set(wagons.value.filter((w) => !w.pendingAct).map((w) => w.number))
+    const shown = new Set(wagons.value.filter((w) => plan.value || !w.pendingAct).map((w) => w.number))
     chosen.value = Object.fromEntries(Object.entries(chosen.value).filter(([n]) => shown.has(n)))
   } catch (e) {
     error.value = shownError(e)
@@ -529,7 +793,7 @@ function setNode(value: number | null) {
 function setFrom(value: string | null) {
   fromCode.value = value
   if (!toChoices.value.some((p) => p.id === toCode.value)) toCode.value = null
-  chosen.value = {}
+  if (kind === 'new') chosen.value = {}
   // другое «откуда» — другие сдающие: список сотрудников нового расположения, выбор — по умолчанию
   applyDefaults()
   void loadWagons()
@@ -537,20 +801,43 @@ function setFrom(value: string | null) {
 
 /** Показать акт из списка: поля, вагоны с отметками, ответственные; принимающему — он сам принявший по умолчанию. */
 async function openAct(a: Transfer) {
+  const list = await fetchTransferActWagons(a.id)
   act.value = a
+  plan.value = a.kind === TransferKind.PLAN
   node.value = a.section
   fromCode.value = placeCode(transferFrom(a))
   toCode.value = placeCode(transferTo(a))
-  time.value = date.formatDate(new Date(a.transferredDt), 'YYYY-MM-DDTHH:mm')
-  giver.value = a.transferredByUsr.id
-  if (a.canReceive) {
-    receiver.value = receiverDefault.value
-  } else {
-    receiver.value = a.receivedByUsr?.id ?? null
-  }
-  chosen.value = Object.fromEntries(a.wagons.map((w) => [w.number, w.withProperty]))
-  responsible.value = (a.wagons[0]?.usrs ?? []).map((u) => u.id)
-  wagons.value = await fetchTransferActWagons(a.id)
+  const shownTime = date.formatDate(new Date(a.dt), INPUT_FORMAT)
+  if (plan.value) planTime.value = shownTime
+  else factTime.value = shownTime
+  comment.value = a.comment ?? ''
+  giver.value = a.transferredByUsr?.id ?? null
+  wagons.value = list
+  picked.value = new Set(a.wagons.map((w) => w.wagon))
+  receiver.value = accepting.value && !bothSides.value ? (currentUser.value?.id ?? null) : (a.receivedByUsr?.id ?? null)
+  const first = a.wagons.find((w) => w.transferStatusType === TransferStatus.PENDING) ?? a.wagons[0]
+  responsible.value = (first?.usrs ?? []).map((u) => u.id)
+}
+
+/** Отметить выполнение или исправить планы акта: поля и вагоны — из его записей. */
+async function openPlans(a: Transfer) {
+  const list = await fetchTransferActWagons(a.id)
+  act.value = a
+  const records = planRecords.value
+  const first = records[0]
+  if (!first) return
+  node.value = first.section
+  fromCode.value = placeCode(transferFrom(first))
+  toCode.value = placeCode(transferTo(first))
+  planTime.value = date.formatDate(new Date(first.dt), INPUT_FORMAT)
+  comment.value = a.comment ?? ''
+  const ids = new Set(records.map((w) => w.wagon))
+  wagons.value = list.filter((w) => ids.has(w.id))
+  chosen.value = Object.fromEntries(
+    records.filter((w) => w.withProperty !== null).map((w) => [w.number, w.withProperty!]),
+  )
+  responsible.value = first.usrs.map((u) => u.id)
+  applyDefaults()
 }
 
 void busy
@@ -573,7 +860,8 @@ void busy
       ),
     ])
     if (loadedAct) {
-      await openAct(loadedAct)
+      if (kind === 'view') await openAct(loadedAct)
+      else await openPlans(loadedAct)
       ready.value = true
       void placesLoad.run()
       return
@@ -587,65 +875,93 @@ void busy
   })
   .catch((e: unknown) => (error.value = shownError(e)))
 
-/** Принять вагоны акта из списка с указанным принявшим и ответственными. */
+const actions = useTransferActions({
+  changed: async () => openAct(await fetchTransfer(actId!)),
+})
+
+/** Передача, как её сейчас задают поля страницы. */
+function draft(): TransferDraft {
+  return {
+    fromStation: from.value.station,
+    fromDepot: from.value.depot,
+    fromYard: from.value.yard,
+    toStation: to.value.station,
+    toDepot: to.value.depot,
+    toYard: to.value.yard,
+    fact: !plan.value,
+    dt: time.value,
+    transferredByUsr: giver.value,
+    receivedByUsr: receiver.value,
+    comment: comment.value,
+    wagons: wagons.value
+      .filter((w) => chosen.value[w.number] !== undefined)
+      .map((w) => ({
+        wagon: w.id,
+        withProperty: chosen.value[w.number]!,
+        plan: planRecords.value.find((r) => r.wagon === w.id)?.id ?? null,
+      })),
+    responsibleUsrs: responsible.value,
+  }
+}
+
+// что будет мешать планам вагонов, если сохранить
+const { rows: problemRows, error: problemsError } = useTransferProblems(() => {
+  if (kind === 'view' || !fromCode.value || !toCode.value || !time.value || !selected.value.length) return null
+  return draft()
+})
+
+/** Принять отмеченные вагоны акта с указанным принявшим и ответственными; остались ждущие приёма — акт на месте. */
 async function accept() {
   const a = act.value!
-  await acceptTransfer(a.id, {
+  const updated = await acceptTransfer(a.id, {
+    transferWagons: fitting('accept', pickedRecords.value).map((w) => w.id),
     responsibleUsrs: responsible.value,
     receivedByUsr: receiver.value,
+    comment: receiveComment.value,
   })
+  receiveComment.value = ''
   Notify.create({ message: t('Вагоны приняты'), type: 'positive', position: 'bottom' })
-}
-
-/** Отказать в приёме акта из списка: причина — в окне отказа. */
-async function reject() {
-  const done = await openDialog<Transfer>(ActRejectDialog, { actId: act.value!.id })
-  if (!done) return
-  Notify.create({ message: t('В приёме отказано'), position: 'bottom' })
   bus.emit('state-refresh')
-  back()
+  if (updated.wagons.some((w) => w.transferStatusType === TransferStatus.PENDING)) await openAct(updated)
+  else back()
 }
 
-async function save() {
-  error.value = null
-  running.value = true
-  try {
-    if (act.value) {
-      await accept()
-      bus.emit('state-refresh')
-      back()
-      return
-    }
-    const created = await createTransfer({
-      fromStation: from.value.station,
-      fromDepot: from.value.depot,
-      fromYard: from.value.yard,
-      toStation: to.value.station,
-      toDepot: to.value.depot,
-      toYard: to.value.yard,
-      transferredByUsr: giver.value,
-      receivedByUsr: receiver.value,
-      transferredDt: time.value!,
-      wagons: selected.value.map((number) => ({
-        wagon: wagons.value.find((w) => w.number === number)!.id,
-        withProperty: chosen.value[number]!,
-      })),
-      responsibleUsrs: responsible.value,
-    })
+/** Оформить новую передачу, выполнение плана или исправление плана. */
+async function store() {
+  if (kind === 'edit') {
+    await editTransfer(editId!, draft())
+    Notify.create({ message: t('План сохранён'), type: 'positive', position: 'bottom' })
+  } else {
+    const created = await createTransfer(draft())
     Notify.create({
-      message:
-        created.actStatusType === ActStatus.DONE
+      message: plan.value
+        ? t('Передача запланирована')
+        : created.wagons.every((w) => w.transferStatusType === TransferStatus.DONE)
           ? t('Акт оформлен, вагоны приняты')
           : t('Акт оформлен и ожидает приёма'),
       type: 'positive',
       position: 'bottom',
     })
-    bus.emit('state-refresh')
-    back()
+  }
+  bus.emit('state-refresh')
+  back()
+}
+
+async function save() {
+  // показанный план: главная кнопка ведёт на отметку выполнения
+  if (kind === 'view' && plan.value) {
+    await actions.run('mark', act.value!, pickedRecords.value)
+    return
+  }
+  error.value = null
+  running.value = true
+  try {
+    if (kind === 'view') await accept()
+    else await store()
   } catch (e) {
     error.value = shownError(e)
-    // пока акт оформлялся, вагон мог уйти в другой акт или в другое расположение: список — заново, причина видна в строке
-    if (!act.value) void loadWagons()
+    // пока передача оформлялась, вагон мог уйти в другой акт или в другое расположение: список — заново
+    if (kind === 'new') void loadWagons()
   } finally {
     running.value = false
   }
@@ -658,6 +974,20 @@ async function save() {
   display: inline-flex;
   align-items: center;
   gap: 0.3em;
+}
+
+// таймлайн выбранного вагона по высоте содержимого, без прокрутки: список над ним занимает остальное место
+.transfer__timeline {
+  flex: none;
+
+  // сам таймлайн не сжимается и по вертикали не прокручивается
+  :deep(.wt-panel__view) {
+    flex: none;
+  }
+
+  :deep(.wt) {
+    overflow-y: hidden;
+  }
 }
 
 .transfer {
@@ -682,8 +1012,7 @@ async function save() {
 
 // пояснение внизу, как в диалогах
 .transfer__hint {
-  color: $zs-text-muted;
-  font-size: 0.8rem;
+  min-width: 0;
 }
 
 .transfer__place {

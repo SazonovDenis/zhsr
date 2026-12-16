@@ -74,7 +74,7 @@ export interface WagonTrip {
   tripStatusType: number
 }
 
-/** Акт приёма-передачи, ожидающий приёма по вагону: номер и куда передаётся вагон (ровно одно из to*). */
+/** Акт передачи, ожидающий приёма по вагону: номер и куда передаётся вагон (ровно одно из to*). */
 export interface WagonPendingTransfer {
   id: number
   number: string
@@ -225,7 +225,14 @@ export interface RequestWagon {
  * в составе сервер ещё не отдаёт — по номеру вагона.
  */
 export async function fetchTripWagons(tripId: number): Promise<RequestWagon[]> {
-  const wagons = await fetchWagonOptions({ number: '', station: null, trip: tripId, locationKinds: [], states: [], classes: [] })
+  const wagons = await fetchWagonOptions({
+    number: '',
+    station: null,
+    trip: tripId,
+    locationKinds: [],
+    states: [],
+    classes: [],
+  })
   return wagons.map(requestWagon)
 }
 
@@ -239,7 +246,14 @@ export const WAGON_SEARCH_LIMIT = 50
  * Поиск вагона по цифрам номера среди всех вагонов, без видимости по роли; не больше WAGON_SEARCH_LIMIT вагонов.
  */
 export async function findWagons(number: string): Promise<RequestWagon[]> {
-  const wagons = await fetchWagonOptions({ number, station: null, trip: null, locationKinds: [], states: [], classes: [] })
+  const wagons = await fetchWagonOptions({
+    number,
+    station: null,
+    trip: null,
+    locationKinds: [],
+    states: [],
+    classes: [],
+  })
   return wagons.map(requestWagon)
 }
 
@@ -309,7 +323,7 @@ export interface WagonJournalRow {
   responsibleChanged: boolean
   /** основание — константы JournalBasis */
   basisType: number
-  /** номер акта приёма-передачи; иначе null */
+  /** номер акта передачи; иначе null */
   actNumber: string | null
   /** рейс отправления, прибытия, отцепки или прицепки; иначе null */
   basisTrip: TripRef | null
@@ -323,7 +337,7 @@ export interface WagonJournalRow {
   checkListTemplate: CheckTemplateRef | null
   /** число нарушений чек-листа или описи — у основания CHECK */
   violationCount: number | null
-  /** основание-документ: прицепка или отцепка в рейсе (DETACH, ATTACH) — id train_wagon_change, акт приёма-передачи
+  /** основание-документ: прицепка или отцепка в рейсе (DETACH, ATTACH) — id train_wagon_change, акт передачи
    * (TRANSFER) — id акта; иначе null */
   act: number | null
   /** текущий сотрудник может отменить основание: акт (Ф-АКТ-06), прицепку или отцепку (Ф-АКТ-01) */

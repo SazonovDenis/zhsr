@@ -162,19 +162,25 @@ final class ListSql {
                 order by train_wagon_change_item.wagon, train_wagon_change.dt desc, train_wagon_change.id desc),
             wagon_at as (
                 select wagon.id,
-                       case plan_last.change_type when :detach then cast(:stationType as bigint)
-                            when :attach then cast(:tripType as bigint) else wagon_location.location_type end
-                            as location_type,
-                       case plan_last.change_type when :detach then plan_last.station
-                            when :attach then plan_last.trip
+                       case when plan_last.change_type = :detach
+                                 or (plan_last.change_type = :attach and plan_last.trip is null)
+                                 then cast(:stationType as bigint)
+                            when plan_last.change_type = :attach then cast(:tripType as bigint)
+                            else wagon_location.location_type end as location_type,
+                       case when plan_last.change_type = :detach
+                                 or (plan_last.change_type = :attach and plan_last.trip is null)
+                                 then plan_last.station
+                            when plan_last.change_type = :attach then plan_last.trip
                             else coalesce(wagon_location.station, wagon_location.depot, wagon_location.yard,
                                           wagon_location.trip) end as place,
-                       case plan_last.change_type when :detach then null when :attach then plan_last.trip
+                       case when plan_last.change_type = :detach then null
+                            when plan_last.change_type = :attach then plan_last.trip
                             else wagon_location.trip end as trip,
                        case when not wagon_status.wagon_status_type = any(:working)
                                  then wagon_status.wagon_status_type
                             when plan_last.change_type = :detach then cast(:idle as bigint)
-                            when plan_last.change_type = :attach then cast(:inTrip as bigint)
+                            when plan_last.change_type = :attach and plan_last.trip is not null
+                                 then cast(:inTrip as bigint)
                             else wagon_status.wagon_status_type end as wagon_status_type
                 from wagon
                 left join plan_last on plan_last.wagon = wagon.id
@@ -214,16 +220,16 @@ final class ListSql {
     }
 
     /**
-     * Вагоны актов, ожидающих приёма, - второй проход списка вагонов: от ожидающих актов (индекс
-     * ix_transfer_act_pending), а не от вагонов. Параметр pending - состояние акта.
+     * Вагоны передач, ожидающих приёма, - второй проход списка вагонов: от ожидающих записей (индекс
+     * ix_transfer_wagon_pending), а не от вагонов. Параметр pending - состояние.
      */
     static String pendingTransferWagons() {
         return """
-                select transfer_act_wagon.wagon, transfer_act.id, transfer_act.number, transfer_act.to_station,
-                       transfer_act.to_depot, transfer_act.to_yard
-                from transfer_act
-                join transfer_act_wagon on transfer_act_wagon.transfer_act = transfer_act.id
-                where transfer_act.act_status_type = :pending
+                select transfer_wagon.wagon, transfer_act.id, transfer_act.number, transfer_wagon.to_station,
+                       transfer_wagon.to_depot, transfer_wagon.to_yard
+                from transfer_wagon
+                join transfer_act on transfer_act.id = transfer_wagon.transfer_act
+                where transfer_wagon.transfer_status_type = :pending
                 """;
     }
 

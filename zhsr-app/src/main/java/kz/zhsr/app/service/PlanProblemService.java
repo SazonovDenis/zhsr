@@ -7,6 +7,8 @@ import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
 import kz.zhsr.app.constants.TrainWagonChangeType;
 import kz.zhsr.app.constants.TrainWagonPlanStatus;
+import kz.zhsr.app.constants.TransferKind;
+import kz.zhsr.app.constants.TransferPlanStatus;
 import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.dto.ref.TrainRef;
 import kz.zhsr.app.dto.ref.TripRef;
@@ -16,14 +18,18 @@ import kz.zhsr.app.dto.trip.TripFilter;
 import kz.zhsr.app.dto.trip.TripOption;
 import kz.zhsr.app.dto.trip.TripReadiness;
 import kz.zhsr.core.constants.TrainWagonKind;
+import kz.zhsr.core.constants.TransferStatus;
 import kz.zhsr.core.constants.TripStatus;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Проблемы планов (GET /plan-problems): неготовность вагонов от настоящего момента до времени to - для отчёта и
@@ -53,10 +59,10 @@ public class PlanProblemService {
     }
 
     /**
-     * Рейсы в статусе «план» (с плановым отправлением до to, в том числе просроченным) и «выполняется» и ожидающие
-     * плановые прицепки вне рейса с плановым временем не позже to, у вагонов которых есть неготовность, по времени.
-     * Рейсы видны по тем же правилам, что в списке рейсов; прицепки вне рейса - только сотрудникам, у которых список
-     * рейсов не ограничен депо или своим рейсом.
+     * Рейсы в статусе «план» (с плановым отправлением до to, в том числе просроченным) и «выполняется», ожидающие
+     * плановые прицепки вне рейса и ожидающие планы передачи с плановым временем не позже to, у вагонов которых есть
+     * неготовность, по времени. Рейсы видны по тем же правилам, что в списке рейсов; прицепки вне рейса и планы
+     * передачи - только сотрудникам, у которых список рейсов не ограничен депо или своим рейсом.
      */
     public List<PlanProblem> list(OffsetDateTime to) throws Exception {
         CurrentUser me = currentUserService.get();
@@ -65,6 +71,7 @@ public class PlanProblemService {
         Visibility.Access access = visibility.access(me, null);
         if (!access.byPlace() && access.trip() == null) {
             res.addAll(attaches(to));
+            res.addAll(transfers(to));
         }
         res.sort(Comparator.comparing(PlanProblem::getDt));
         refResolver.resolve(res);
@@ -127,6 +134,40 @@ public class PlanProblemService {
             }
         }
         return res;
+    }
+
+    /** Планы передачи - строкой на акт; план, по которому вагон сдан и ждёт приёма, уже выполняется. */
+    private List<PlanProblem> transfers(OffsetDateTime to) throws Exception {
+        Set<Long> handedOver = db.loadList("transfer_wagon", Map.of("transfer_status_type", TransferStatus.PENDING))
+                .stream()
+                .filter(f -> f.get("transfer_wagon_plan") != null)
+                .map(f -> f.getLong("transfer_wagon_plan"))
+                .collect(Collectors.toSet());
+        List<DbRec> plans = db.loadList("transfer_wagon",
+                        Map.of("kind", TransferKind.PLAN, "plan_status", TransferPlanStatus.WAITING))
+                .stream()
+                .filter(p -> !handedOver.contains(p.getLong("id")) && !p.getDateTimeTZ("dt").isAfter(to))
+                .toList();
+        List<List<WagonProblem>> found = wagonProblems.findTransfers(plans);
+        Map<String, PlanProblem> rows = new LinkedHashMap<>();
+        for (int i = 0; i < plans.size(); i++) {
+            if (found.get(i).isEmpty()) {
+                continue;
+            }
+            DbRec plan = plans.get(i);
+            Long act = plan.get("transfer_act") == null ? null : plan.getLong("transfer_act");
+            // план без акта - своя строка
+            String key = act != null ? "act " + act : "record " + plan.getLong("id");
+            rows.computeIfAbsent(key, k -> {
+                PlanProblem row = new PlanProblem();
+                row.setDt(plan.getDateTimeTZ("dt"));
+                row.setTransfer(true);
+                row.setTransferAct(act);
+                row.setProblems(new ArrayList<>());
+                return row;
+            }).getProblems().addAll(found.get(i));
+        }
+        return new ArrayList<>(rows.values());
     }
 
 }

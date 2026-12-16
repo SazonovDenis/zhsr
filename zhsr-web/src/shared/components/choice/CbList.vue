@@ -146,7 +146,10 @@
               </span>
             </div>
           </template>
-          <div v-if="filtered.length === 0 && customCandidates.length === 0" class="cb-list__no-options q-pa-sm">
+          <div
+            v-if="filtered.length === 0 && customCandidates.length === 0"
+            class="cb-list__no-options zs-hint q-pa-sm"
+          >
             {{ t(searchFirst && !query ? 'Введите условие поиска' : 'Нет вариантов') }}
           </div>
           <!-- после всех строк, в том числе когда вариантов нет: действие вызывающего, например «Добавить нового сотрудника» -->
@@ -1036,7 +1039,6 @@ onBeforeUnmount(() => {
 }
 
 .cb-list__no-options {
-  color: $zs-text-faint;
   text-align: center;
 }
 

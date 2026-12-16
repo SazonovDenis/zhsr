@@ -45,7 +45,7 @@
             <q-item-section @click.stop="pick(item)"><CbOption :item="item" /></q-item-section>
           </q-item>
           <q-item v-if="filtered.length === 0">
-            <q-item-section class="text-grey text-center">{{ t('Нет вариантов') }}</q-item-section>
+            <q-item-section class="zs-hint text-center">{{ t('Нет вариантов') }}</q-item-section>
           </q-item>
         </q-list>
 

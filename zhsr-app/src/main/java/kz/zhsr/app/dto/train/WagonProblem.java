@@ -33,6 +33,10 @@ public class WagonProblem {
     private Long station;
     /** на какой станции вагон нужен */
     private Long needStation;
+    /** где вагон нужен плану передачи (вид PLACE): вид расположения «откуда» (LocationType) */
+    private Long needLocationType;
+    /** id станции, депо или парка отстоя по needLocationType */
+    private Long needPlace;
 
     /** почему вагон окажется в этом расположении - константы WagonLocationCause; null - вид "в другом поезде" */
     private Integer causeType;
@@ -53,6 +57,8 @@ public class WagonProblem {
     private OffsetDateTime dbeg;
     /** когда вагон освободится: запланированная отцепка; null - отцепка не запланирована */
     private OffsetDateTime dend;
+    /** станция запланированной отцепки (dend); null - отцепка не запланирована или станция не задана */
+    private Long dendStation;
     /** прицепка к другому поезду выполнена фактом, а не запланирована */
     private boolean fact;
 }

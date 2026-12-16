@@ -110,4 +110,6 @@
 
     <include file="db/changelog/34-usr-location-depot-yard.xml"/>
 
+    <include file="db/changelog/35-transfer-plan.xml"/>
+
 </databaseChangeLog>

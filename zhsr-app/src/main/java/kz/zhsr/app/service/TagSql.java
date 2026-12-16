@@ -2,7 +2,7 @@ package kz.zhsr.app.service;
 
 /**
  * SQL пометок (тегов) справочника: в колонке несколько пометок через запятую, например
- * {@code transfer-act:check-list,trip-check:equipment} (см. {@link kz.zhsr.app.constants.CheckTemplateCode}).
+ * {@code transfer:check-list,trip-check:equipment} (см. {@link kz.zhsr.app.constants.CheckTemplateCode}).
  */
 public final class TagSql {
 
