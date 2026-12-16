@@ -93,6 +93,11 @@ const { visibleValues, hiddenValues, isSelected, onButtonClick, onMenuPick, tabS
   border: var(--cb-segment-border) solid $zs-border-input;
   border-radius: var(--cb-segment-radius);
   background: #fff;
+
+  // недоступные сегменты (все) — рамка бледнее, текст обычный
+  &:has(.cb-segment__item:disabled) {
+    border-color: $zs-border-disabled;
+  }
 }
 
 .cb-segment__label {
@@ -122,7 +127,6 @@ const { visibleValues, hiddenValues, isSelected, onButtonClick, onMenuPick, tabS
   }
 
   &:disabled {
-    opacity: 0.5;
     cursor: default;
   }
 }

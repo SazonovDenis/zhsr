@@ -25,4 +25,5 @@ export const PROBLEM_ICONS: Record<number, string> = {
   [WagonProblemType.STATION]: 'wrong_location',
   [WagonProblemType.YARD]: 'sync_alt',
   [WagonProblemType.BUSY]: 'sync_problem',
+  [WagonProblemType.TAKEN]: 'call_split',
 }

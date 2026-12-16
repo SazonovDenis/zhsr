@@ -72,10 +72,22 @@ public class PlanProblemService {
         if (!access.byPlace() && access.trip() == null) {
             res.addAll(attaches(to));
             res.addAll(transfers(to));
+            addTaken(res, to);
         }
         res.sort(Comparator.comparing(PlanProblem::getDt));
         refResolver.resolve(res);
         return res;
+    }
+
+    /** Встречные проблемы прицепок, отцепок и передач; встречные проблемы рейсов уже есть в готовности рейсов. */
+    private void addTaken(List<PlanProblem> res, OffsetDateTime to) throws Exception {
+        List<Long> wagons = res.stream().flatMap(r -> r.getProblems().stream())
+                .map(p -> p.getWagon().getId()).distinct().toList();
+        for (PlanProblem row : wagonProblems.taken(wagons)) {
+            if (row.getTrip() == null && !row.getDt().isAfter(to)) {
+                res.add(row);
+            }
+        }
     }
 
     private List<PlanProblem> trips(OffsetDateTime to) throws Exception {
@@ -98,28 +110,26 @@ public class PlanProblemService {
         return res;
     }
 
-    /** Плановые прицепки вне рейса; у просроченной вагон нужен с настоящего момента. */
+    /** Плановые прицепки вне рейса: вагон нужен с планового времени прицепки. */
     private List<PlanProblem> attaches(OffsetDateTime to) throws Exception {
         List<DbRec> plans = journalStore.wagonChanges(Map.of("kind", TrainWagonKind.PLAN,
                         "plan_status", TrainWagonPlanStatus.WAITING, "change_type", TrainWagonChangeType.ATTACH))
                 .stream()
                 .filter(p -> p.get("trip") == null && !p.getDateTimeTZ("dt").isAfter(to))
                 .toList();
-        OffsetDateTime now = OffsetDateTime.now();
         List<WagonProblems.Need> needs = new ArrayList<>();
         for (DbRec p : plans) {
             long wagon = p.getLong("wagon");
             long train = p.getLong("train");
             OffsetDateTime dt = p.getDateTimeTZ("dt");
-            OffsetDateTime from = dt.isAfter(now) ? dt : now;
             OffsetDateTime end = journalStore.wagonChanges(Map.of("train", train, "wagon", wagon,
                             "kind", TrainWagonKind.PLAN, "plan_status", TrainWagonPlanStatus.WAITING,
                             "change_type", TrainWagonChangeType.DETACH))
                     .stream()
                     .map(r -> r.getDateTimeTZ("dt"))
-                    .filter(d -> d.isAfter(from))
+                    .filter(d -> d.isAfter(dt))
                     .min(Comparator.naturalOrder()).orElse(null);
-            needs.add(new WagonProblems.Need(wagon, train, p.getLong("station"), from, end));
+            needs.add(new WagonProblems.Need(wagon, train, p.getLong("station"), dt, end));
         }
         List<List<WagonProblem>> found = wagonProblems.find(needs);
         List<PlanProblem> res = new ArrayList<>();

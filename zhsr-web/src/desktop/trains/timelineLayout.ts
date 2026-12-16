@@ -52,6 +52,8 @@ export interface TimelineLayout {
 
 /** Ширина подписи времени «15.12 09:18», rem. */
 const TIME_W = 5.2
+/** Отступ времени и подписи события от границы колонок, rem. */
+const EVENT_GAP = 0.35
 /** Запас между подписями соседних моментов, rem. */
 const GAP = 0.6
 /** Наименьшее расстояние между соседними моментами, rem: чтобы линии и черты разных вагонов не сливались. */
@@ -102,15 +104,16 @@ export function layoutTimeline(tl: WagonTimeline, measure: Measure): TimelineLay
       const items = lane.segments.map((p) => {
         const width = measure.segment(p.seg)
         const cap = p.seg.event ? measure.caption(p.seg.event) : 0
-        // событие: время и описание по центру момента, у первой колонки - от её края; без события - время от начала
-        const centered = !!p.seg.event && p.from !== 0
+        // событие: время и описание стоят в своём участке, от границы колонок вправо (у первой колонки - от её края);
+        // с transform они сдвинуты влево на полширины, но места подписям хватает и в соседнем участке
+        const gap = p.seg.event && p.from !== 0 ? EVENT_GAP : 0
         return {
           p,
           width,
-          timeLeft: centered ? TIME_W / 2 : 0,
-          timeRight: centered ? TIME_W / 2 : TIME_W,
-          capLeft: centered ? cap / 2 : 0,
-          capRight: p.seg.event ? (centered ? cap / 2 : cap) : 0,
+          timeLeft: 0,
+          timeRight: gap + TIME_W,
+          capLeft: 0,
+          capRight: p.seg.event ? gap + cap : 0,
         }
       })
       items.forEach((a, i) => {
@@ -138,4 +141,11 @@ export function layoutTimeline(tl: WagonTimeline, measure: Measure): TimelineLay
   const nowAt = index.get(Date.parse(tl.now))
   const now = nowAt === undefined ? null : starts[nowAt]!
   return { count, widths, starts, total, wagons, now }
+}
+
+/** Отметка вагонов в колонке «Вагон»: отмечен ли вагон, почему нельзя отметить (пусто — можно), отметить или снять. */
+export interface TimelinePick {
+  checked(wagon: number): boolean
+  block(wagon: number): string
+  toggle(wagon: number): void
 }

@@ -13,7 +13,6 @@ import type { TransferWagon } from '@/api/transfers'
 import { t } from '@/boot/i18n'
 import CbSegment from '@/shared/components/choice/CbSegment.vue'
 import type { ChoiceModel } from '@/shared/components/choice/choice'
-import type { CellProps } from '@/shared/components/table/types'
 import { TRANSFER_CHOICE } from '../transferChoice'
 
 /**
@@ -21,7 +20,8 @@ import { TRANSFER_CHOICE } from '../transferChoice'
  * Выбор значения отмечает вагон, повторный клик по выбранному — снимает отметку. Вагон, который ждёт приёма по другому
  * акту, фактом не передаётся: вместо переключателя — как он передаётся в том акте и номер акта.
  */
-const props = defineProps<CellProps<TransferWagon>>()
+// value и column — от таблицы; в расписании ячейка ставится в колонку «Вагон» без них
+const props = defineProps<{ row: TransferWagon; value?: unknown; column?: unknown }>()
 
 const choice = inject(TRANSFER_CHOICE)!
 

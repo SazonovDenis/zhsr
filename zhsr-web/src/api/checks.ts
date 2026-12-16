@@ -1,6 +1,7 @@
 import type { TableSort } from '@/shared/components/table/types'
 import { http } from './http'
 import type { UserRef, WagonRef } from './requests'
+import type { TripOption } from './trips'
 import type { TripRef } from './wagons'
 
 /**
@@ -283,8 +284,8 @@ export async function fetchCheckTemplates(): Promise<CheckTemplate[]> {
  * Рейсы проверок — варианты фильтра списка проверок: у которых есть чек-листы, и выбранный рейс trip, даже без
  * чек-листов; сначала поздние.
  */
-export async function fetchCheckTrips(trip: number | null): Promise<TripRef[]> {
-  return (await http.get<TripRef[]>('/check-lists/trips', { params: { trip } })).data
+export async function fetchCheckTrips(trip: number | null): Promise<TripOption[]> {
+  return (await http.get<TripOption[]>('/check-lists/trips', { params: { trip } })).data
 }
 
 /** Проверяемые сотрудники — варианты фильтра списка проверок: у кого есть чек-листы, по ФИО. */

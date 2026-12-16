@@ -16,9 +16,12 @@
       v-else
       :timeline="data"
       :reserve="reserve"
+      :pick="wagonPick"
       class="wt-panel__view"
       :class="{ 'wt-panel__view--busy': busy }"
-    />
+    >
+      <template #wagon="slot"><slot name="wagon" v-bind="slot" /></template>
+    </WagonTimeline>
   </div>
 </template>
 
@@ -35,6 +38,7 @@ import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
 import { dayStart } from '@/shared/format'
+import type { TimelinePick } from './timelineLayout'
 import WagonTimeline from './WagonTimeline.vue'
 
 /**
@@ -44,12 +48,14 @@ import WagonTimeline from './WagonTimeline.vue'
  *
  * @prop query  что показать; период в нём не задаётся
  * @prop period  показывать выбор периода
+ * @prop wagonPick отметка вагонов в колонке «Вагон»; не задана — отметок нет. Слот wagon (wagon — id вагона): свой контрол в колонке «Вагон»
  * @prop reserve операция, которой в данных ещё нет, но окно её готовит: тексты блока и подписи, под них резервируется место
  */
 const props = defineProps<{
   query: TimelineQuery
   period?: boolean
-  reserve?: { segment: string; caption: string } | undefined
+  reserve?: { segment: string; caption: string; at?: string } | undefined
+  wagonPick?: TimelinePick | undefined
 }>()
 
 const data = shallowRef<Timeline | null>(null)
@@ -65,7 +71,8 @@ const isoDay = (iso: string) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-// ближайшие события: период по правилу сервера, его даты (последний день включительно); обновляются, пока период не выбран
+// ближайшие события или выбранный рейс: период по правилу сервера, его даты (последний день включительно); обновляются, пока период не выбран.
+// У выбранного рейса период сервера точен до секунды: в запросе своих границ нет, на контроле даты не показываются
 const auto = ref<{ from: string; to: string } | null>(null)
 
 // сколько дней от сегодняшнего: период сервера как готовый период панели
@@ -81,8 +88,11 @@ const presets = computed<PeriodPreset[]>(() => [
   {
     value: 'nearest',
     // выбраны ближайшие события - подписаны датами периода, иначе названием
-    label:
-      !custom.value && auto.value ? `${dayText(auto.value.from)} – ${dayText(auto.value.to)}` : 'Ближайшие события',
+    label: props.query.trip
+      ? 'Выбранный рейс'
+      : !custom.value && auto.value
+        ? `${dayText(auto.value.from)} – ${dayText(auto.value.to)}`
+        : 'Ближайшие события',
     from: auto.value ? dayOffset(auto.value.from) : 0,
     to: auto.value ? dayOffset(auto.value.to) : 0,
   },

@@ -29,6 +29,8 @@ public class TimelineSegment {
     private Long arrivalStation;
     /** участок выполнен: расположение по журналу; false - по плану */
     private boolean fact;
+    /** вагон на участке в поезде: в рейсе, а вне рейса - в проезде (до рейса или после него, до отцепки) */
+    private boolean inTrain;
     /** событие, которое открыло участок; null - участок открыт расположением (отправление, прибытие) */
     private TimelineEvent event;
 }

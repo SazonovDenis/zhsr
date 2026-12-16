@@ -10,7 +10,6 @@
         gridTemplateColumns: `${LABEL_WIDTH} ${layout.widths.map((w) => `minmax(${w}rem, ${w}fr)`).join(' ')}`,
         minWidth: `calc(${LABEL_WIDTH} + ${layout.total}rem)`,
         maxWidth: `calc(${LABEL_WIDTH} + ${layout.total * MAX_STRETCH}rem)`,
-        paddingBottom: captionReserve ? 'calc(0.4rem + 1.8rem)' : undefined,
       }"
       @mousemove="onMove"
       @mouseleave="lineAt = null"
@@ -23,9 +22,24 @@
           :style="{ gridRow: `${w.row} / span ${w.lanes.length}` }"
           @click="emit('select', w.wagon.wagon.id, null)"
         >
-          <div class="zs-mono text-weight-bold">{{ w.wagon.wagon.number }}</div>
+          <div class="row items-center no-wrap">
+            <!-- отметка вагона: тот же выбор, что в списке вагонов экрана -->
+            <q-checkbox
+              v-if="pick"
+              class="q-mr-xs"
+              dense
+              :model-value="pick.checked(w.wagon.wagon.id)"
+              :disable="!!pick.block(w.wagon.wagon.id)"
+              :title="pick.block(w.wagon.wagon.id) || undefined"
+              @click.stop
+              @update:model-value="pick.toggle(w.wagon.wagon.id)"
+            />
+            <div class="zs-mono text-weight-bold">{{ w.wagon.wagon.number }}</div>
+          </div>
           <div>{{ dictManager.getValue('WagonType', w.wagon.wagon.wagonType) }}</div>
           <div class="zs-sub">{{ dictManager.getValue('WagonModel', w.wagon.modelType) }}</div>
+          <!-- свой контрол вагона под всеми его данными (слот экрана) -->
+          <slot name="wagon" :wagon="w.wagon.wagon.id" />
         </div>
 
         <template v-for="(lane, li) in w.lanes" :key="lane.row">
@@ -35,6 +49,7 @@
             class="wt__seg"
             :class="{
               'wt__seg--first': li === 0 && wi > 0,
+              'wt__seg--branch': li > 0,
               'wt__seg--edge': p.from === 0,
             }"
             :style="{
@@ -57,8 +72,9 @@
             >
               <span class="wt__at"
                 ><q-icon
-                  v-if="p.seg.event && !p.seg.event.candidate && overdue(p.seg.event)"
+                  v-if="late(p.seg)"
                   name="schedule"
+                  color="red-10"
                   class="wt__late"
                 />{{ formatDateTime(p.seg.event?.dt ?? p.seg.dbeg) }}</span
               >
@@ -70,6 +86,7 @@
                 p.seg.fact ? 'wt__bar--fact' : 'wt__bar--plan',
                 p.seg.locationType === LocationType.TRIP ? 'wt__bar--trip' : 'wt__bar--place',
                 { 'wt__bar--tail': !p.seg.dend },
+                { 'wt__bar--train': p.seg.inTrain && p.seg.locationType !== LocationType.TRIP },
               ]"
             >
               <!-- событие открывает участок чертой по границе колонок, чуть выше и ниже блока -->
@@ -100,17 +117,7 @@
               <span v-if="p.seg.event && transferCaption(p.seg.event)" class="wt__at">{{
                 transferCaption(p.seg.event)
               }}</span>
-              <i18n-t
-                v-else-if="p.seg.event"
-                :keypath="captionKey(p.seg.event)"
-                tag="span"
-                scope="global"
-                class="wt__at"
-              >
-                <template #place
-                  ><b>{{ placeName(p.seg.event.locationType, p.seg.event.place) }}</b></template
-                >
-              </i18n-t>
+              <span v-else-if="p.seg.event" class="wt__at">{{ t(captionKey(p.seg.event)) }}</span>
             </div>
           </div>
         </template>
@@ -156,7 +163,8 @@ import { LocationType, WagonStatus } from '@/shared/constants/systemDicts'
 import { dictManager } from '@/shared/dict/DictManager'
 import { formatDateTime } from '@/shared/format'
 import type { Measure } from './timelineLayout'
-import { layoutTimeline } from './timelineLayout'
+import type { TimelinePick } from './timelineLayout'
+import { layoutTimeline, timelineTimes } from './timelineLayout'
 
 /**
  * Таймлайн событий (прицепка, отцепка, передача) и расположений вагонов (в рейсе, на станции, в депо, в парке отстоя):
@@ -171,7 +179,11 @@ import { layoutTimeline } from './timelineLayout'
  *               оставляет для них место справа и внизу, чтобы при её появлении остальное не сдвинулось
  * @event select  клик по вагону (участок null) или по участку: id вагона и участок
  */
-const props = defineProps<{ timeline: WagonTimeline; reserve?: { segment: string; caption: string } | undefined }>()
+const props = defineProps<{
+  timeline: WagonTimeline
+  reserve?: { segment: string; caption: string; at?: string } | undefined
+  pick?: TimelinePick | undefined
+}>()
 const emit = defineEmits<{ select: [wagon: number, segment: TimelineSegment | null] }>()
 
 const LABEL_WIDTH = '9rem'
@@ -180,7 +192,7 @@ const MAX_STRETCH = 1.5
 // верх пунктира операции окна от верха таблицы без --wt-top, rem: сразу под подписью «Время операции»
 const LINE_TOP = -0.235
 // на сколько верх времени операции выше верха её черты, rem: пунктир идёт до верха времени, не до черты
-const DATE_ABOVE_STRIPE = 0.9
+const DATE_ABOVE_STRIPE = 0.8
 
 /** Положение от начала колонок, rem, в процентах ширины колонок. */
 const pct = (x: number) => `${(x / layout.value.total) * 100}%`
@@ -198,6 +210,8 @@ function textRem(text: string, size: number, bold = false): number {
 // поля блока по бокам и запас на округление
 const BAR_PAD = 0.8
 const CAPTION_PAD = 0.3
+// наименьшая ширина ячейки с расположением (станция, депо, парк), rem
+const PLACE_MIN = 7
 
 const measure: Measure = {
   // в рейсе станции и номер стоят друг под другом: нужна ширина самой длинной строки
@@ -208,17 +222,18 @@ const measure: Measure = {
           textRem(dictManager.getValue('Station', s.arrivalStation), 0.8, true),
           textRem(t('Рейс {trip}', { trip: s.trip?.trainNumber ?? '' }), 0.9),
         ) + BAR_PAD
-      : s.place === null
-        ? textRem(unsetText(s), 0.8) + BAR_PAD
-        : textRem(`${placeKind(s.locationType)} `, 0.9) +
-          textRem(placeName(s.locationType, s.place), 0.9, true) +
-          BAR_PAD,
+      : Math.max(
+          PLACE_MIN,
+          s.place === null
+            ? textRem(unsetText(s), 0.8) + BAR_PAD
+            : // вид и название переносятся сами, когда не помещаются в строку: ширина по более длинной из двух строк
+              Math.max(textRem(placeKind(s.locationType), 0.9), textRem(placeName(s.locationType, s.place), 0.9, true)) +
+                BAR_PAD,
+        ),
   caption: (e) =>
     transferCaption(e)
       ? textRem(transferCaption(e), 0.85) + CAPTION_PAD
-      : textRem(t(captionKey(e), { place: '' }).trim() + ' ', 0.85) +
-        textRem(placeName(e.locationType, e.place), 0.85, true) +
-        CAPTION_PAD,
+      : textRem(t(captionKey(e)), 0.85) + CAPTION_PAD,
 }
 
 const over = useTemplateRef<HTMLElement>('over')
@@ -253,24 +268,36 @@ const hasCandidate = computed(() =>
 )
 const reserved = computed(() => (props.reserve && !hasCandidate.value ? props.reserve : null))
 
-/** Справа место под блок будущей операции: расположения в конце ленты и её подпись. */
+/**
+ * Место под будущую операцию: справа - блок расположения в конце ленты и его подпись; внизу - строка описаний у первой
+ * полосы каждого вагона, если описаний у неё нет (операция продолжит первую полосу). Новая полоса под операцию не
+ * резервируется.
+ */
 const layout = computed(() => {
   const base = layoutBase.value
   const r = reserved.value
   if (!r || base.count === 0) return base
-  const extra = textRem(r.segment, 0.9) + BAR_PAD
+  // справа место нужно, только если операция позже всех моментов ленты: иначе она делит уже занятый участок
+  const times = timelineTimes(props.timeline)
+  const appended = r.at === undefined || Date.parse(r.at) >= times[times.length - 1]!
+  // блок будущей операции: ширина, как у участка, по более длинной из двух строк
+  const [kindText = '', ...nameWords] = r.segment.split(' ')
+  const extra = appended
+    ? Math.max(textRem(kindText, 0.9), textRem(nameWords.join(' '), 0.9, true)) + BAR_PAD
+    : 0
   const widths = [...base.widths]
   widths[widths.length - 1]! += extra
-  return { ...base, widths, total: base.total + extra }
+  const wagons = base.wagons.map((w) => ({
+    ...w,
+    lanes: w.lanes.map((lane, i) => (i === 0 && !lane.captions ? { ...lane, captions: true } : lane)),
+  }))
+  return { ...base, widths, total: base.total + extra, wagons }
 })
 
-/** Внизу место под строку описаний, если у нижней полосы описаний нет, а подпись будущей операции появится. */
-const captionReserve = computed(() => !!reserved.value && layout.value.wagons.at(-1)?.lanes.at(-1)?.captions === false)
-
-/** Низ полосы «сейчас»: ниже ленты самой нижней полосы на 0,3rem, как у черт событий; под лентой строка описаний (1,8rem) и запас снизу (0,4rem). */
+/** Низ полосы «сейчас»: ниже ленты самой нижней полосы на 0,3rem, как у черт событий; под лентой строка описаний (1,5rem) и запас снизу (0,4rem). */
 const nowBottom = computed(() => {
   const last = layout.value.wagons.at(-1)?.lanes.at(-1)
-  return last?.captions || captionReserve.value ? '1.9rem' : '0.1rem'
+  return last?.captions ? '1.6rem' : '0.1rem'
 })
 
 /** Операция окна: положение её черты от начала колонок, rem; null - операции нет. */
@@ -324,6 +351,12 @@ const labelShift = computed(() => {
 
 const overdue = (e: TimelineEvent) => !e.fact && Date.parse(e.dt) < Date.parse(props.timeline.now)
 
+/** Участок помечается часами: просрочен план события или неотмеченный рейс. */
+function late(s: TimelineSegment): boolean {
+  if (s.event) return !s.event.candidate && overdue(s.event)
+  return !s.fact && s.locationType === LocationType.TRIP && Date.parse(s.dbeg) < Date.parse(props.timeline.now)
+}
+
 /** Вид расположения словом: «Станция», «Депо», «Парк отстоя». */
 function placeKind(type: number): string {
   if (type === LocationType.DEPOT) return t('Депо')
@@ -350,7 +383,12 @@ function unsetText(seg: TimelineSegment): string {
 function factColors(seg: TimelineSegment): Record<string, string> {
   if (!seg.fact) return {}
   const c = DICT_COLORS.WagonState![seg.locationType === LocationType.TRIP ? WagonStatus.IN_TRIP : WagonStatus.IN_IDLE]!
-  return { '--wt-bg': String(c.bg), '--wt-fg': String(c.fg) }
+  const trip = DICT_COLORS.WagonState![WagonStatus.IN_TRIP]!
+  return {
+    '--wt-bg': String(c.bg),
+    '--wt-fg': String(c.fg),
+    '--wt-trip': String(trip.bg),
+  }
 }
 
 /** Подпись передачи без названия места (оно в блоке рядом): «Передача в депо»; куда не выбрано - «Передача». Не передача - пусто. */
@@ -364,7 +402,7 @@ function transferCaption(e: TimelineEvent): string {
 
 /** Подпись прицепки и отцепки - на станции. */
 function captionKey(e: TimelineEvent): string {
-  return e.cause === TimelineCause.ATTACH ? 'Прицепка на станции {place}' : 'Отцепка на станции {place}'
+  return e.cause === TimelineCause.ATTACH ? 'Прицепка' : 'Отцепка'
 }
 </script>
 
@@ -422,20 +460,27 @@ $wt-line: rgb(0 0 0 / 8%);
   &--first {
     margin-top: 1.2rem;
   }
+
+  // ветка того же вагона - вплотную под предыдущей строкой
+  &--branch {
+    margin-top: 0;
+  }
 }
 
 // черта события: чуть выше и ниже блока; время над ней и подпись под ней - по центру черты
 .wt__event {
   position: absolute;
-  top: -0.3rem;
-  bottom: -0.3rem;
+  top: -1rem;
+  bottom: -0.45rem;
   left: 0;
   // над линией времени и блоком состояния; середина черты - на границе колонок
   z-index: 2;
   width: 0.3rem;
   border-radius: 0.15rem;
   background: $wt-plan-event;
-  transform: translateX(-50%);
+  // середина - отрицательным отступом, а не transform: без transform края привязываются к пикселям экрана, и
+  // толщина черты везде одна (с transform она на дробной позиции размывается и выглядит тоньше)
+  margin-left: -0.15rem;
 
   &--fact {
     background: var(--wt-fg);
@@ -487,15 +532,16 @@ $wt-line: rgb(0 0 0 / 8%);
 }
 
 .wt__time .wt__at {
-  top: 0.2rem;
+  // время события - выше конца черты
+  top: -0.4rem;
 }
 
 // просроченный план: маленькие часы перед временем, строку не увеличивают
 .wt__late {
   margin-right: 0.15rem;
-  font-size: 0.8rem;
+  font-size: 0.7rem;
   line-height: 0;
-  vertical-align: -0.1rem;
+  vertical-align: -0.1em;
 }
 
 .wt__seg--edge .wt__at {
@@ -520,7 +566,11 @@ $wt-line: rgb(0 0 0 / 8%);
   line-height: 1.1;
   text-align: center;
   cursor: pointer;
-  background: var(--wt-fill);
+  background: var(--wt-hatch), var(--wt-fill);
+  // штриховка - одна диагональ в плитке 1rem: плитки одинаковы, и линии везде одной толщины
+  background-size: 1rem 1rem, auto;
+  // по умолчанию штриховки нет
+  --wt-hatch: linear-gradient(transparent, transparent);
 
   &--fact {
     color: var(--wt-fg);
@@ -535,11 +585,36 @@ $wt-line: rgb(0 0 0 / 8%);
   }
 
   &--plan.wt__bar--trip {
-    --wt-fill: #{$wt-plan-trip};
+    --wt-fill: color-mix(in srgb, #{$wt-plan-trip}, white 25%);
+  }
+
+  // не в рейсе (станция, депо, парк) - бледнее заливки рейса
+  &--fact.wt__bar--place {
+    --wt-fill: color-mix(in srgb, var(--wt-bg), white 75%);
   }
 
   &--plan.wt__bar--place {
-    --wt-fill: #{$wt-plan-place};
+    --wt-fill: color-mix(in srgb, #{$wt-plan-place}, white 75%);
+  }
+
+  // вагон в проезде (в поезде, но не в рейсе): редкая тонкая штриховка цветом рейса
+  &--train {
+    --wt-hatch: linear-gradient(
+      135deg,
+      transparent calc(50% - 0.0625rem),
+      color-mix(in srgb, var(--wt-trip), black 6%) calc(50% - 0.0625rem) calc(50% + 0.0625rem),
+      transparent calc(50% + 0.0625rem)
+    );
+  }
+
+  &--plan.wt__bar--train {
+    --wt-trip: color-mix(in srgb, #{$wt-plan-trip}, white 25%);
+    --wt-hatch: linear-gradient(
+      135deg,
+      transparent calc(50% - 0.0625rem),
+      var(--wt-trip) calc(50% - 0.0625rem) calc(50% + 0.0625rem),
+      transparent calc(50% + 0.0625rem)
+    );
   }
 
   // последний участок уходит в будущее без конца: его заливка плавно растворяется справа, текст и черта остаются
@@ -552,7 +627,8 @@ $wt-line: rgb(0 0 0 / 8%);
       position: absolute;
       inset: 0;
       z-index: -1;
-      background: var(--wt-fill);
+      background: var(--wt-hatch), var(--wt-fill);
+      background-size: 1rem 1rem, auto;
       mask-image: linear-gradient(to right, #000 calc(100% - 3rem), transparent);
     }
   }
@@ -575,7 +651,7 @@ $wt-line: rgb(0 0 0 / 8%);
 
 .wt__caption {
   position: relative;
-  min-height: 1.8rem;
+  min-height: 1.5rem;
   font-size: 0.85rem;
   line-height: 1.15;
 
@@ -632,7 +708,7 @@ $wt-line: rgb(0 0 0 / 8%);
   // привязывает края к пикселям экрана, и толщина везде одна
   width: $wt-line-width;
   margin-left: -$wt-line-width * 0.5;
-  background: $wt-now;
+  background: color-mix(in srgb, #{$wt-now}, white 30%);
 }
 
 // операция, которую готовит окно: та же черта события, но пунктиром

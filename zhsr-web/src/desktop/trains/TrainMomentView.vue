@@ -500,7 +500,7 @@ const transfer: ReadinessSource['transfer'] = {
   inPlace: (w) =>
     forecast.value &&
     props.trip!.departureStation !== null &&
-    !props.trip!.problems.some((p) => p.wagon.id === w.wagon),
+    !props.trip!.problems.some((p) => p.wagon.id === w.wagon && p.wagonProblemType !== WagonProblemType.TAKEN),
   problems: (w) => (forecast.value ? props.trip!.problems.filter((p) => p.wagon.id === w.wagon) : []),
   // передачу оформляют сейчас: по текущему расположению вагона, а не по расположению на момент состава
   reason: (row) => {

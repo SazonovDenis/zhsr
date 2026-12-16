@@ -20,6 +20,12 @@ public final class WagonProblemType {
     /** К плановому времени передачи вагон будет не в расположении «откуда». */
     public static final int PLACE = 5;
 
+    /**
+     * План забирает вагон у другого плана: оба плана конкурируют за вагон и не складываются в одну цепочку. Ставится
+     * плану-причине, у другого плана - своя неготовность.
+     */
+    public static final int TAKEN = 6;
+
     private WagonProblemType() {
     }
 

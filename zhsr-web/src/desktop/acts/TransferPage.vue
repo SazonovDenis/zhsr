@@ -154,30 +154,52 @@
         </div>
 
         <div class="transfer__list">
-          <GroupTitle>
-            <span>{{ t('Вагоны') }}</span>
-            <span class="zs-sub text-weight-regular">{{ selText }}</span>
-          </GroupTitle>
-          <DataTable
-            v-model:selected="focused"
-            deselect
-            :columns="columns"
-            :rows="wagons"
-            row-key="id"
-            :loading="wagonsBusy"
-            :empty="emptyText"
-          />
-          <!-- выбранный вагон списка: таймлайн под списком вместо предупреждений -->
+          <!-- переключатель вне GroupTitle: подпись группы задаёт жирный шрифт -->
+          <div class="row items-center no-wrap">
+            <GroupTitle class="col">
+              <span>{{ t('Вагоны') }}</span>
+              <span class="zs-sub text-weight-regular">{{ selText }}</span>
+            </GroupTitle>
+            <CbSegment v-model="viewMode" single required :values="viewModes" class="q-ml-md" />
+          </div>
+          <template v-if="viewMode === 'wagons'">
+            <DataTable
+              v-model:selected="focused"
+              deselect
+              :columns="columns"
+              :rows="wagons"
+              row-key="id"
+              :loading="wagonsBusy"
+              :empty="emptyText"
+            />
+            <!-- выбранный вагон списка: таймлайн под списком вместо предупреждений -->
+            <WagonTimelinePanel
+              v-if="focused !== null"
+              :query="{ wagons: [focused], candidate: focusedChosen ? candidate : null }"
+              :reserve="reserve"
+              class="transfer__timeline"
+            />
+          </template>
+          <!-- расписание: таймлайн отмеченных вагонов с будущей передачей, а пока никто не отмечен - всех вагонов списка -->
           <WagonTimelinePanel
-            v-if="focused !== null"
-            :query="{ wagons: [focused], candidate: focusedChosen ? candidate : null }"
-            :reserve="reserve"
-            class="transfer__timeline"
-          />
+            v-else-if="scheduleQuery"
+            :query="scheduleQuery"
+            period
+            class="transfer__schedule"
+          >
+            <!-- «с имуществом / без имущества» - тот же выбор, что в колонке «Передача» таблицы -->
+            <template #wagon="{ wagon }">
+              <CellTransferProperty
+                v-if="kind !== 'view' && wagonById(wagon)"
+                :row="wagonById(wagon)!"
+                class="q-mt-xs"
+              />
+            </template>
+          </WagonTimelinePanel>
         </div>
 
         <!-- цепочка событий выбранного вагона: плану нужен вагон, который окажется в «откуда» позже -->
-        <TransferChain v-if="kind === 'new' && plan" :wagon="focused" :number="focusedNumber" :from="from" />
+        <TransferChain v-if="kind === 'new' && plan && viewMode === 'wagons'" :wagon="focused" :number="focusedNumber" :from="from" />
       </div>
 
       <WagonProblemList v-if="focused === null && problemRows.length > 0" :rows="problemRows" class="q-mt-sm" />
@@ -239,8 +261,9 @@ import { t } from '@/boot/i18n'
 import { bus } from '@/shared/bus'
 import { provideBusy } from '@/shared/busy'
 import CbList from '@/shared/components/choice/CbList.vue'
-import type { TimelineCandidate } from '@/api/timeline'
+import type { TimelineCandidate, TimelineQuery } from '@/api/timeline'
 import { TimelineCause } from '@/api/timeline'
+import type { ChoiceItem } from '@/shared/components/choice/choice'
 import CbSegment from '@/shared/components/choice/CbSegment.vue'
 import NoteInput from '@/shared/components/form/NoteInput.vue'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
@@ -350,6 +373,11 @@ const comment = ref('')
 const receiveComment = ref('')
 // вагон, выбранный в таблице: плану показывается цепочка событий этого вагона
 const focused = ref<number | null>(null)
+const viewMode = ref<'wagons' | 'schedule'>('wagons')
+const viewModes: ChoiceItem[] = [
+  { id: 'wagons', text: 'Вагоны' },
+  { id: 'schedule', text: 'Расписание' },
+]
 const giver = ref<number | null>(null)
 const wagons = shallowRef<TransferWagon[]>([])
 // отмеченные вагоны: номер → с имуществом; с имуществом или без, пользователь выбирает сам
@@ -595,7 +623,18 @@ const reserve = computed(() => {
     segment:
       kind === null ? t('Выберите куда') : `${dictManager.getValue('LocationKind', kind)} ${placeName(to.value)}`,
     caption: t(caption),
+    at: isoDateTime(new Date(time.value)),
   }
+})
+/** Вагон списка по id. */
+const wagonById = (id: number) => wagons.value.find((w) => w.id === id)
+/** Расписание: все вагоны списка; операция окна - только у отмеченных; пусто - null. */
+const scheduleQuery = computed<TimelineQuery | null>(() => {
+  const picked = wagons.value.filter((w) => chosen.value[w.number] !== undefined).map((w) => w.id)
+  const ids = wagons.value.map((w) => w.id)
+  return ids.length
+    ? { wagons: ids, candidate: picked.length ? candidate.value : null, candidateWagons: picked }
+    : null
 })
 const focusedNumber = computed(() => wagons.value.find((w) => w.id === focused.value)?.number ?? '')
 
@@ -1025,6 +1064,10 @@ async function save() {
 .transfer__place-count {
   color: $zs-text-muted;
   text-align: right;
+}
+
+.transfer__schedule {
+  flex: 1;
 }
 
 .transfer__list {

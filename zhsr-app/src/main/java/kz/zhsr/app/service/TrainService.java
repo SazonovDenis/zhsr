@@ -470,11 +470,7 @@ public class TrainService {
 
     /** Занятость вагонов по факту: поезда, в которых вагоны находятся сейчас. */
     List<WagonBusy> factBusy(List<Long> wagons) throws Exception {
-        OffsetDateTime now = OffsetDateTime.now();
-        List<WagonProblems.Need> needs = wagons.stream()
-                .map(wagon -> new WagonProblems.Need(wagon, 0, null, now, now.plusMinutes(1)))
-                .toList();
-        return wagonProblems.find(needs).stream().flatMap(List::stream).filter(WagonProblem::isFact).map(p -> {
+        return wagonProblems.factBusy(wagons).stream().map(p -> {
             WagonBusy b = new WagonBusy();
             b.setNumber(p.getWagon().getNumber());
             b.setTrain(p.getTrain());
@@ -1041,6 +1037,18 @@ public class TrainService {
         if (TrainJournalStore.isSeq(change)) {
             return undoOrder(change);
         }
+        undoWagonFact(change);
+        return card(train);
+    }
+
+    /**
+     * Отменить факт прицепки или отцепки вагона: проверки порядка фактов, журналы вагона, участие поезда. Права не
+     * проверяет - их проверяет вызывающий.
+     */
+    private void undoWagonFact(DbRec change) throws Exception {
+        long changeId = change.getLong("id");
+        long train = change.getLong("train");
+        Long trip = change.getLong("trip");
         long wagon = change.getLong("wagon");
         OffsetDateTime dt = change.getDateTimeTZ("dt");
         // более поздние факты этого же вагона - в этом поезде или в другом (там вагон оказался бы в двух поездах сразу)
@@ -1101,7 +1109,62 @@ public class TrainService {
             throw DbErrors.translate(e);
         }
         evictTrainCrew(train);
-        return card(train);
+    }
+
+    /**
+     * Вагон принятой передачи в депо уходит из поезда: если вагон в составе поезда по факту, записывается факт отцепки
+     * временем передачи на станции, где вагон стоял. Прав не проверяет: отцепку делает сама передача. Вызывается до
+     * смены расположения вагона. Вагон не на станции (в депо, парке отстоя) отцепляет только планировщик вагонов.
+     */
+    @Transactional
+    public void detachOnTransfer(long wagonId, OffsetDateTime time) throws Exception {
+        DbRec state = openState(wagonId);
+        if (state == null) {
+            return;
+        }
+        long train = state.getLong("train");
+        DbRec wagon = requireWagon(wagonId);
+        Long station = stationAt(wagonId, time);
+        if (station == null) {
+            return;
+        }
+        Place place = new Place(null, false, null, station, -1, 0, null);
+        try {
+            insertFact(train, wagon, TrainWagonChangeType.DETACH, time, null, null, place, null, "Передача в депо",
+                    null, currentUserService.get());
+            trainJournal.applyFact(train, time);
+            trainJournal.rebuildPlan(train);
+            dissolveIfEmpty(train, time);
+        } catch (ApiException e) {
+            throw e;
+        } catch (Exception e) {
+            throw DbErrors.translate(e);
+        }
+        evictTrainCrew(train);
+    }
+
+    /** Открытая запись Факта участия вагона в любом поезде; нет - null. */
+    private DbRec openState(long wagon) throws Exception {
+        Map<String, Object> params = new HashMap<>();
+        params.put("wagon", wagon);
+        params.put("kind", TrainWagonKind.FACT);
+        params.put("dend", null);
+        return db.loadRec("train_wagon", params);
+    }
+
+    /**
+     * Отменить отцепку, которую записала передача в депо (см. {@link #detachOnTransfer}): факт отцепки вагона временем
+     * передачи. Такой отцепки нет - ничего не делает. Прав не проверяет.
+     */
+    @Transactional
+    public void undoDetachOnTransfer(long wagonId, OffsetDateTime time) throws Exception {
+        for (DbRec r : journalStore.wagonChanges(Map.of("wagon", wagonId, "kind", TrainWagonKind.FACT,
+                "change_type", TrainWagonChangeType.DETACH))) {
+            if (r.getDateTimeTZ("dt").isEqual(time) && r.getLong("trip") == null) {
+                undoWagonFact(r);
+                return;
+            }
+        }
     }
 
     // --- внутреннее: порядок и нумерация

@@ -59,7 +59,7 @@ const foundStops = computed(() => {
 // в выпадающем списке на широком экране — ширина окна из макета; на телефоне — по ширине списка
 @media (min-width: $breakpoint-sm-min) {
   .trip-option--list {
-    min-width: 42.5rem;
+    min-width: 53.1rem;
   }
 }
 

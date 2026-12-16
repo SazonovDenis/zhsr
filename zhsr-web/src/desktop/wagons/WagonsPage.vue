@@ -41,7 +41,6 @@
           placeholder="Рейс"
           :values="tripChoices"
           :source="tripLoad"
-          style="width: 26.6rem"
         />
         <CbButton
           v-model="filter.locationKinds"

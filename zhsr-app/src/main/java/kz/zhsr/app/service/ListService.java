@@ -243,6 +243,20 @@ public class ListService {
     }
 
     /**
+     * Рейсы по id как варианты выбора, сначала поздние по плановому отправлению; видимости по ролям нет: у проверки
+     * рейс виден всем, кто видит проверку.
+     */
+    public List<TripOption> tripOptions(List<Long> ids) throws Exception {
+        CurrentUser me = currentUserService.get();
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        Visibility.Access all = new Visibility.Access(true, null, null, null, null, null, null, null);
+        TripFilter filter = new TripFilter(null, null, null, null, null, null, null, null, null);
+        return tripRows(filter, ids, new ListSort("plannedDt", true), TripOption.class, me, all);
+    }
+
+    /**
      * Список маршрутов (GET /routes). По умолчанию - по номеру поезда.
      */
     public List<RouteRow> routes(RouteFilter filter, ListSort sort) throws Exception {
@@ -292,8 +306,12 @@ public class ListService {
      */
     private <T extends TripOption> List<T> tripRows(TripFilter filter, ListSort sort, Class<T> clazz) throws Exception {
         CurrentUser me = currentUserService.get();
-        Visibility.Access access = visibility.access(me, filter.depot());
-        SqlQuery q = ListSql.trips(filter, access, sort);
+        return tripRows(filter, null, sort, clazz, me, visibility.access(me, filter.depot()));
+    }
+
+    private <T extends TripOption> List<T> tripRows(TripFilter filter, List<Long> ids, ListSort sort, Class<T> clazz,
+                                                    CurrentUser me, Visibility.Access access) throws Exception {
+        SqlQuery q = ListSql.trips(filter, ids, access, sort);
         List<T> trips = db.loadSql(q.sql(), q.params(), clazz);
         if (trips.isEmpty()) {
             return trips;

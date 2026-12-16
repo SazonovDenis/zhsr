@@ -126,7 +126,7 @@ const { visibleValues, hiddenValues, isSelected, onButtonClick, onMenuPick, tabS
   }
 
   &:disabled {
-    opacity: 0.5;
+    border-color: $zs-border-disabled;
     cursor: default;
   }
 }

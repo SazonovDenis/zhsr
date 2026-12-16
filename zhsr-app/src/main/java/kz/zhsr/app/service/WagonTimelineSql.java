@@ -22,6 +22,19 @@ final class WagonTimelineSql {
                 """;
     }
 
+    /**
+     * Стоянка вагонов на станции перед началом рейса: запись расположения «станция», которая началась не позже beg и
+     * не кончилась раньше него. Параметры wagons, station, beg.
+     */
+    static String stationBefore() {
+        return """
+                select wagon_location.wagon, wagon_location.dbeg
+                from wagon_location
+                where wagon_location.wagon = any(:wagons) and wagon_location.location_type = :station
+                  and wagon_location.dbeg <= :beg and (wagon_location.dend is null or wagon_location.dend >= :beg)
+                """;
+    }
+
     /** Текущая запись журнала расположения вагонов. Параметр wagons. */
     static String currentLocations() {
         return """
@@ -70,9 +83,22 @@ final class WagonTimelineSql {
                 """.formatted(RouteSql.DURATION);
     }
 
+    /** Неотменённые рейсы поезда с началом и концом (фактическим или плановым). Параметры train, cancelled. */
+    static String trainTrips() {
+        return """
+                select trip.id,
+                       coalesce(trip.departed_dt, trip.planned_dt) as beg,
+                       coalesce(trip.arrived_dt, trip.planned_dt + make_interval(mins => %s)) as fin
+                from trip
+                join route on route.id = trip.route
+                where trip.train = :train and trip.trip_status_type <> :cancelled
+                """.formatted(RouteSql.DURATION);
+    }
+
     /**
      * Вагоны поезда, которые были, есть или будут в нём между beg и fin (по обоим слоям), по номеру в поезде и номеру
-     * вагона. Параметры train, beg, fin.
+     * вагона. Параметры train, beg (у рейса - конец предыдущего рейса поезда: берутся и вагоны, ушедшие до отправления),
+     * fin.
      */
     static String trainWagons() {
         return """

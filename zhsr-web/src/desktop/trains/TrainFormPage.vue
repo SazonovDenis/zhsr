@@ -1,5 +1,5 @@
 <template>
-  <DesktopFrame v-model:floating="floating" :back="back" :right-open="true">
+  <DesktopFrame v-model:floating="floating" :back="back" :right-open="viewMode !== 'schedule'">
     <template #header>
       <h1 class="desktop-frame__title">{{ card ? t('Поезд – {name}', { name: card.name }) : t('Поезд') }}</h1>
       <div v-if="card" class="desktop-frame__actions">
@@ -16,10 +16,8 @@
         />
         <q-btn
           unelevated
-          outline
           no-caps
           color="primary"
-          class="zs-soft-border"
           :disable="!!detachReason || actions.running.value"
           :title="detachReason || undefined"
           :label="t('Отцепить вагоны')"
@@ -70,7 +68,6 @@
             placeholder="Рейс не выбран"
             :values="tripChoices"
             :source="tripLoad"
-            class="train-form__trip"
             @update:model-value="pickTrip($event as number | null)"
           />
           <!-- «Только настоящее / С прошлым и будущим» скрыт: переключатель не работает; код оставлен -->
@@ -121,8 +118,6 @@
         form-page
         :past-trips="past"
         :closable="false"
-        :edit-reason="card && !card.canEdit ? t('Поезд меняет планировщик вагонов') : ''"
-        @edit="rename"
       >
         <!-- условие — внутри слота: с v-if на самом слоте панель успевает отрисовать его уже без вагона -->
         <template #details>
@@ -140,7 +135,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import type { TrainCard, TrainRow } from '@/api/trains'
+import type { TrainCard } from '@/api/trains'
 import { fetchTrain } from '@/api/trains'
 import type { TripCrew, TripOption } from '@/api/trips'
 import { fetchTripCrew, fetchTripOptions } from '@/api/trips'
@@ -148,7 +143,6 @@ import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
 import type { ChoiceItem } from '@/shared/components/choice/choice'
 import CbSegment from '@/shared/components/choice/CbSegment.vue'
-import { openDialog } from '@/shared/components/dialog/openDialog'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
 import FieldLabel from '@/shared/components/form/FieldLabel.vue'
@@ -169,7 +163,6 @@ import TrainJournalList from './TrainJournalList.vue'
 import TrainMap from './TrainMap.vue'
 import type { TrainMapView } from './trainMapView'
 import TrainMomentView from './TrainMomentView.vue'
-import TrainNameDialog from './TrainNameDialog.vue'
 import TrainPanel from './TrainPanel.vue'
 import TrainWagonDetails from './TrainWagonDetails.vue'
 import WagonTimelinePanel from './WagonTimelinePanel.vue'
@@ -181,8 +174,8 @@ import { useTrainActions } from './useTrainActions'
  * факту); слева — журнал прицепок и отцепок (виден всегда): прошлое —
  * факты, настоящее — текущее состояние и ожидающие планы. Выбор записи журнала показывает состав на её время: у факта — по факту, у плана —
  * ожидаемый. Смена порядка вагонов, прицепка и отцепка нескольких вагонов — кнопками в шапке, отцепка вагона — меню вагона, отметка и отмена
- * плана, удаление ошибочного факта — меню записи журнала. Справа — панель поезда с кнопкой «Редактировать»
- * (обозначение); под рейсами панели — готовность и планы выделенного вагона. Над составом — выбор рейса поезда (Ф-РЕЙ-02, адрес ?trip=): состав на отправление рейса (до
+ * плана, удаление ошибочного факта — меню записи журнала. Справа — панель поезда (в режиме «Расписание»
+ * скрыта); под рейсами панели — готовность и планы выделенного вагона. Над составом — выбор рейса поезда (Ф-РЕЙ-02, адрес ?trip=): состав на отправление рейса (до
  * отправления — ожидаемый, у вагона не на станции отправления — «Оформить передачу»), журнал — записи рейса и записи
  * вне рейса за период от конца предыдущего рейса до начала следующего, план по умолчанию — к отправлению рейса. Проверки — на сервере; здесь только
  * доступность кнопок.
@@ -444,12 +437,6 @@ const actions = useTrainActions({
   changed,
   failed: (e) => (error.value = shownError(e)),
 })
-
-async function rename() {
-  const tr = card.value!
-  const saved = await openDialog<TrainRow>(TrainNameDialog, { train: { id: tr.id, name: tr.name } })
-  if (saved) await load()
-}
 </script>
 
 <style scoped lang="scss">
@@ -479,9 +466,4 @@ async function rename() {
 }
 
 // выбор рейса растягивается на свободную ширину строки, но не шире 40rem
-.train-form__trip {
-  flex: 1 1 20rem;
-  min-width: 0;
-  max-width: 40rem;
-}
 </style>

@@ -242,6 +242,13 @@ final class ListSql {
     );
 
     static SqlQuery trips(TripFilter filter, Visibility.Access access, ListSort sort) {
+        return trips(filter, null, access, sort);
+    }
+
+    /**
+     * @param ids id рейсов: только эти рейсы; null или пусто - без условия
+     */
+    static SqlQuery trips(TripFilter filter, List<Long> ids, Visibility.Access access, ListSort sort) {
         SqlWhere where = new SqlWhere();
         where.visible(
                 place(access, routeViaDepot("trip.route"), routeViaSection("trip.route")),
@@ -254,6 +261,7 @@ final class ListSql {
         if (filter.id() != null) {
             where.add("trip.id = :id", "id", filter.id());
         }
+        where.any("trip.id", "ids", ids);
         if (filter.route() != null) {
             where.add("trip.route = :route", "route", filter.route());
         }

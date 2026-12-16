@@ -2,8 +2,8 @@
   <!-- тело не прокручивается: прокручивается только таблица вагонов внизу -->
   <SidePanel
     :empty="train ? '' : 'Выберите поезд в списке'"
-    :title="train ? t('Поезд – {name}', { name: train.name }) : ''"
-    :edit-reason="train ? editReason : null"
+    :title="train && !formPage ? t('Поезд – {name}', { name: train.name }) : ''"
+    :edit-reason="train && !formPage ? editReason : null"
     :closable="closable"
     :scroll="formPage"
     @close="emit('close')"
@@ -76,7 +76,7 @@ import { wagonsColumns } from '../wagons/wagonsColumns'
  * Панель поезда (Ф-ПОЕ-00): обозначение, число плановых
  * прицепок и отцепок; после заголовка — карандаш «Редактировать» (обозначение поезда, событие edit; editReason — почему
  * недоступен); ниже — рейсы поезда ссылками на состав поезда с рейсом и вагоны списком по порядку. На списке поездов —
- * блок «Вагоны» с кнопкой «Состав поезда»; на экране состава поезда (formPage) блока «Вагоны» нет (состав — в середине
+ * блок «Вагоны» с кнопкой «Состав поезда»; на экране состава поезда (formPage) нет заголовка с карандашом и блока «Вагоны» (состав — в середине
  * экрана), под рейсами — слот details, внизу — слот bottom; панель тогда прокручивается целиком. Справочники Station, Depot, Yard, LocationKind, WagonType, WagonModel, TripState готовит страница.
  */
 const props = withDefaults(

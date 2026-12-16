@@ -27,7 +27,7 @@ import { TripStatus } from '@/shared/constants/systemDicts'
 import { WagonProblemType } from '@/shared/constants/WagonProblemType'
 import { formatWagons } from '@/shared/format'
 import { openRequestsText } from '@/shared/requests/openRequests'
-import { wagonProblemText } from '@/shared/trains/wagonProblemText'
+import { chipType, wagonProblemText } from '@/shared/trains/wagonProblemText'
 import { crewCheckCodes } from '@/shared/trips/crewCheckCodes'
 import { PROBLEM_ICONS, ReadinessIcon, ReadinessSvg } from '@/shared/trips/readinessIcons'
 import { currentUser } from '@/shared/user'
@@ -49,6 +49,7 @@ const PROBLEM_CHIPS = [
   [WagonProblemType.STATION, 'На другой станции: {wagons}'],
   [WagonProblemType.YARD, 'Нужна передача на станцию: {wagons}'],
   [WagonProblemType.BUSY, 'В другом поезде: {wagons}'],
+  [WagonProblemType.TAKEN, 'Вагон занят: {wagons}'],
 ] as const
 
 /** Проверки бригады по пометкам шаблонов: чек-листы проводят по члену бригады на рейс; у каждой пометки свой пункт. */
@@ -119,7 +120,7 @@ const items = computed<Item[]>(() => {
   if (r.train && !inTrip && r.riding === 0) add('wagons', CRITICAL, t('В поезде нет вагонов'))
   // неготовность вагонов тремя видами: плашка с числом вагонов, подробности — в подсказке
   for (const [type, label] of PROBLEM_CHIPS) {
-    const list = r.problems.filter((p) => p.wagonProblemType === type)
+    const list = r.problems.filter((p) => chipType(p) === type)
     if (!list.length) continue
     const count = new Set(list.map((p) => p.wagon.id)).size
     // уровень неготовности одного вида одинаков — задаёт сервер
@@ -131,7 +132,9 @@ const items = computed<Item[]>(() => {
     )
   }
   // расположение проверяется только до отправления
-  if (!inTrip && r.riding > 0 && !r.problems.length) add('wagons', OK, t('Вагоны на станции'))
+  // вагон занят не значит, что вагон не на станции
+  if (!inTrip && r.riding > 0 && r.problems.every((p) => p.wagonProblemType === WagonProblemType.TAKEN))
+    add('wagons', OK, t('Вагоны на станции'))
 
   // ПЭМ и ЛНП: одинаковое состояние — одной плашкой, разное — двумя плашками своего цвета
   if (r.pem && r.lnp) add('chief', OK, t('Назначены ПЭМ и ЛНП'))

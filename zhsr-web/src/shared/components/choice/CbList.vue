@@ -828,7 +828,7 @@ onBeforeUnmount(() => {
 }
 
 .cb-list--disabled .cb-list__field {
-  opacity: 0.45;
+  border-color: $zs-border-disabled;
   cursor: default;
 
   input {
@@ -960,6 +960,11 @@ onBeforeUnmount(() => {
   &--open {
     transform: rotate(180deg);
   }
+}
+
+// недоступный список: шеврон бледный, как рамка
+.cb-list--disabled .cb-list__arrow {
+  color: $zs-border-disabled;
 }
 
 .cb-list__dropdown {

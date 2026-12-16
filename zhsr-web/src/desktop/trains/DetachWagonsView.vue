@@ -9,6 +9,10 @@
     :problems="problemRows"
     :timeline-wagons="focused === null ? [] : [focused]"
     :candidate="candidate"
+    :schedule-wagons="scheduleWagons"
+    :schedule-candidate="picked.size > 0 ? candidate : null"
+    :schedule-candidate-wagons="[...picked]"
+    :schedule-pick="schedulePick"
     :note="responsible.note.value"
     :back="back"
     @ok="save"
@@ -24,15 +28,30 @@
         :trip="trip"
         :plan="plan"
       />
+      <!-- ответственные - как в передаче вагонов: сотрудники участка станции -->
+      <FormField label="Ответственные за вагоны" class="q-mt-sm">
+        <ResponsiblePicker
+          v-model="responsible.choice.value"
+          :section="stationSection(fields?.targetStation ?? null)"
+          :disabled="!!responsible.reason.value"
+          :title="responsible.reason.value ? t(responsible.reason.value) : undefined"
+        />
+      </FormField>
     </template>
 
     <!-- фильтр и список вагонов — с небольшим отступом, меньше промежутка тела диалога -->
-    <div class="detach-wagons__list">
-      <GroupTitle class="q-mb-sm">
-        <span>{{ t('Выбор вагонов') }}</span>
-        <span class="zs-sub text-weight-regular q-ml-auto">{{ t('Отмечено: {n}', { n: picked.size }) }}</span>
-      </GroupTitle>
+    <template #default="{ view }">
+    <div class="detach-wagons__list" :class="{ 'detach-wagons__list--schedule': view.mode === 'schedule' }">
+      <!-- переключатель вне GroupTitle: подпись группы задаёт жирный шрифт -->
+      <div class="row items-center no-wrap q-mb-sm">
+        <GroupTitle class="col">
+          <span>{{ t('Выбор вагонов') }}</span>
+          <span class="zs-sub text-weight-regular q-ml-auto">{{ t('Отмечено: {n}', { n: picked.size }) }}</span>
+        </GroupTitle>
+        <CbSegment v-model="view.mode" single required :values="view.modes" class="q-ml-md" />
+      </div>
       <DataTable
+        v-if="view.mode === 'wagons'"
         v-model:selected="focused"
         deselect
         space-pick
@@ -46,17 +65,8 @@
         class="detach-wagons__table"
       />
       <!-- отмеченные вагоны: что будет мешать их планам, если отцепить -->
-      <ErrorBox v-if="problemsError" :error="problemsError" />
+      <ErrorBox v-if="problemsError && view.mode === 'wagons'" :error="problemsError" />
     </div>
-
-    <template #right>
-      <CouplingResponsibles
-        v-model="responsible.choice.value"
-        :reason="responsible.reason.value"
-        :station="fields?.targetStation ?? null"
-        :trip="responsible.trip.value"
-        :crew-only="responsible.crewOnly.value"
-      />
     </template>
   </CouplingFrame>
 </template>
@@ -73,6 +83,7 @@ import { fetchWagons } from '@/api/wagons'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
+import CbSegment from '@/shared/components/choice/CbSegment.vue'
 import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import DataTable from '@/shared/components/table/DataTable.vue'
 import { defineColumns } from '@/shared/components/table/types'
@@ -89,7 +100,11 @@ import { locationAtColumn, locationColumn, pickColumn, stateColumn, wagonColumn 
 import type { AttachChoice, StopGroup } from './attach'
 import ChangeWhereFields from './ChangeWhereFields.vue'
 import CouplingFrame from './CouplingFrame.vue'
-import CouplingResponsibles from './CouplingResponsibles.vue'
+import type { TimelinePick } from './timelineLayout'
+import FormField from '@/shared/components/form/FormField.vue'
+import ResponsiblePicker from '@/shared/wagons/ResponsiblePicker.vue'
+import { dictManager } from '@/shared/dict/DictManager'
+import { stationSection } from '@/shared/section'
 import { useCouplingResponsible } from './couplingResponsible'
 
 /** Вагон состава для выбора: строка списка вагонов (расположение сейчас и на момент) и номер в поезде. */
@@ -159,6 +174,7 @@ async function load() {
   loadError.value = null
   try {
     await busy.run(async () => {
+      await dictManager.prepareDicts('Station', 'Section', 'Branch', 'Organization', 'Depot', 'Yard', 'Role')
       const ids = props.card.trainWagons.map((w) => w.wagon)
       const list = ids.length
         ? await fetchWagons(
@@ -183,6 +199,15 @@ const rows = computed<PickRow[]>(() => {
     return { ...row, id: m.wagon.wagon, key: m.wagon.wagon, num: m.state.num }
   })
 })
+
+// вагоны расписания: все вагоны списка, не только отмеченные
+const scheduleWagons = computed(() => rows.value.map((r) => r.id))
+// отметка вагонов в расписании - тот же выбор, что в списке
+const schedulePick: TimelinePick = {
+  checked: (id) => picked.value.has(id),
+  block: () => '',
+  toggle: (id) => toggle({ id }),
+}
 
 // вагон, которого нет в составе на новое время или в новом виде, снимается
 watch(rows, (list) => {
@@ -254,6 +279,11 @@ async function save() {
   flex: 1 1 0;
   flex-direction: column;
   min-height: 0;
+
+  // расписание: от списка остался один заголовок, всё место отдано таймлайну под ним
+  &--schedule {
+    flex: none;
+  }
 }
 
 // таблица занимает свободную высоту экрана

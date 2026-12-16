@@ -6,7 +6,7 @@ import { ReadinessLevel } from '@/shared/constants/ReadinessLevel'
 import { WagonProblemType } from '@/shared/constants/WagonProblemType'
 import { formatDateTime } from '@/shared/format'
 import { openRequestsText } from '@/shared/requests/openRequests'
-import { wagonBusyParts, wagonProblemLines } from '@/shared/trains/wagonProblemText'
+import { chipType, wagonBusyParts, wagonProblemLines } from '@/shared/trains/wagonProblemText'
 import { PROBLEM_ICONS, ReadinessIcon, ReadinessSvg } from '@/shared/trips/readinessIcons'
 import type { WagonNorm } from '@/shared/trips/crewNorm'
 import { problemsText } from '@/shared/trips/crewNorm'
@@ -17,6 +17,7 @@ const PROBLEM_TITLES: Record<number, string> = {
   [WagonProblemType.STATION]: 'На другой станции',
   [WagonProblemType.YARD]: 'Нужна передача на станцию',
   [WagonProblemType.BUSY]: 'В другом поезде',
+  [WagonProblemType.TAKEN]: 'Вагон занят',
 }
 
 /** Вагон состава для расчёта готовности: состояние на момент состава не нужно. */
@@ -92,8 +93,8 @@ export function wagonReadiness(row: ReadinessWagon & { ghost: boolean }, source:
     const reason = transfer.reason(row)
     entries.push({
       level: p.readinessLevel,
-      title: t(PROBLEM_TITLES[p.wagonProblemType]!),
-      icon: PROBLEM_ICONS[p.wagonProblemType],
+      title: t(PROBLEM_TITLES[chipType(p)]!),
+      icon: PROBLEM_ICONS[chipType(p)],
       lines: p.wagonProblemType === WagonProblemType.BUSY ? busyLines(p) : wagonProblemLines(p),
       links:
         p.wagonProblemType === WagonProblemType.YARD || p.wagonProblemType === WagonProblemType.STATION

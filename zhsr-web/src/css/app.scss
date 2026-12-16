@@ -223,3 +223,23 @@ button {
     opacity: 0.65;
   }
 }
+
+// Недоступные поля и кнопки Quasar: Quasar гасит их прозрачностью целиком; здесь — бледнеет только рамка, текст
+// внутри остаётся обычным
+.q-field--disabled,
+.q-btn.disabled {
+  opacity: 1 !important;
+}
+
+.q-field--disabled .q-field__control::before,
+.q-btn--outline.disabled::before {
+  border-color: $zs-border-disabled;
+}
+
+.q-field--disabled .q-field__native,
+.q-field--disabled .q-field__prefix,
+.q-field--disabled .q-field__suffix,
+.q-field--disabled .q-field__input {
+  color: $zs-text;
+  -webkit-text-fill-color: $zs-text;
+}

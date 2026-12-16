@@ -111,7 +111,11 @@ defineExpose({ focus })
 
   &:disabled {
     background: $zs-bg-button-soft;
-    color: $zs-text-faint;
+    border-color: $zs-border-disabled;
+    color: $zs-text;
+    // Safari красит текст недоступного поля своим цветом
+    -webkit-text-fill-color: $zs-text;
+    opacity: 1;
   }
 
   &--mono {

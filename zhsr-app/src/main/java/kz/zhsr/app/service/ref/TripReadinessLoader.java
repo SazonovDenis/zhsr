@@ -12,6 +12,7 @@ import kz.zhsr.app.constants.TrainWagonChangeType;
 import kz.zhsr.app.constants.TrainWagonPlanStatus;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.request.WagonRequestCount;
+import kz.zhsr.app.dto.train.PlanProblem;
 import kz.zhsr.app.dto.train.WagonProblem;
 import kz.zhsr.app.dto.trip.TripCrew;
 import kz.zhsr.app.dto.trip.TripReadiness;
@@ -470,6 +471,13 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
         for (int i = 0; i < needs.size(); i++) {
             if (!found.get(i).isEmpty()) {
                 res.computeIfAbsent(needTrips.get(i), k -> new ArrayList<>()).addAll(found.get(i));
+            }
+        }
+        // встречные проблемы: неотмеченный рейс забирает вагон у другого плана
+        Set<Long> ids = trips.stream().map(t -> t.getLong("id")).collect(Collectors.toSet());
+        for (PlanProblem row : wagonProblems.taken(needs.stream().map(WagonProblems.Need::wagon).distinct().toList())) {
+            if (row.getTrip() != null && ids.contains(row.getTrip().getId())) {
+                res.computeIfAbsent(row.getTrip().getId(), k -> new ArrayList<>()).addAll(row.getProblems());
             }
         }
         return res;

@@ -17,7 +17,7 @@ export const DICT_COLORS: Partial<Record<DictName, Record<number, Record<string,
     [WagonStatus.OUT_OF_SERVICE]: { bg: '#fbe1de', fg: '#a3261b' },
   },
   TripState: {
-    [TripStatus.PLANNED]: { bg: '#ece3fa', fg: '#5b2ba8' },
+    [TripStatus.PLANNED]: { bg: '#e2e4e8', fg: '#3d4650' },
     [TripStatus.IN_PROGRESS]: { bg: '#ddebfa', fg: '#14508f' },
     [TripStatus.DONE]: { bg: '#dff0e2', fg: '#1d5e2c' },
     [TripStatus.CANCELLED]: { bg: '#eef0f3', fg: '#62666d' },

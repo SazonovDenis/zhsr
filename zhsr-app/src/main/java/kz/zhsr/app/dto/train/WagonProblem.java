@@ -11,7 +11,9 @@ import java.time.OffsetDateTime;
 /**
  * Неготовность вагона к прицепке или к рейсу - вычисляемое (WagonProblems). Расположение (виды «другая станция» и «в
  * депо или парке») - поля locationType, place, station и needStation; занятость в другом поезде - поля train, trip, dbeg,
- * dend и fact, на каждый другой поезд - своя запись.
+ * dend и fact, на каждый другой поезд - своя запись. Вид «вагон нужен другому плану» - поля другого плана: trip и train
+ * (рейс), train без trip (прицепка вне рейса), без обоих - передача; needDt, needStation или needLocationType и
+ * needPlace - когда и где вагон нужен; locationType, place, station - куда уводит вагон этот план, пусто - занимает.
  */
 @Getter
 @Setter
@@ -48,6 +50,9 @@ public class WagonProblem {
     private TrainRef causeTrain;
     /** станция прибытия рейса, в котором вагон сейчас; null - вагон не в рейсе или станция не задана */
     private Long causeStation;
+
+    /** причина неготовности - другой план: планы конкурируют за вагон; false - мешает факт */
+    private boolean competition;
 
     /** другой поезд */
     private TrainRef train;

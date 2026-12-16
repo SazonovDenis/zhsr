@@ -23,7 +23,6 @@
           placeholder="вне рейса"
           :values="w.tripChoices"
           :disabled="w.tripLocked"
-          :style="widthOf('36rem')"
         />
       </FormField>
     </div>

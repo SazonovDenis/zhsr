@@ -17,7 +17,7 @@ import kz.zhsr.app.dto.check.CheckNormRow;
 import kz.zhsr.app.dto.check.CheckTemplateBody;
 import kz.zhsr.app.dto.check.CheckTemplateRow;
 import kz.zhsr.app.dto.common.ListSort;
-import kz.zhsr.app.dto.ref.TripRef;
+import kz.zhsr.app.dto.trip.TripOption;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.service.check.CheckAdminService;
 import kz.zhsr.app.service.check.CheckService;
@@ -82,7 +82,7 @@ public class CheckController {
     }
 
     @GetMapping("/check-lists/trips")
-    public List<TripRef> trips(@RequestParam(required = false) Long trip) throws Exception {
+    public List<TripOption> trips(@RequestParam(required = false) Long trip) throws Exception {
         return checkService.trips(trip);
     }
 

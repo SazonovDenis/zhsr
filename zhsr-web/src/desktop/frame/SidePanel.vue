@@ -3,7 +3,8 @@
     <div v-if="empty" class="side-panel__empty q-pa-lg">{{ t(empty) }}</div>
 
     <template v-else>
-      <div class="side-panel__header q-pt-lg q-px-lg q-pb-md">
+      <!-- нечего показывать в шапке — шапки нет -->
+      <div v-if="title || subtitle || closable || editReason !== null" class="side-panel__header q-pt-lg q-px-lg q-pb-md">
         <div class="side-panel__titles">
           <div class="side-panel__title row no-wrap items-start q-gutter-x-md">
             <span>{{ title }}</span>

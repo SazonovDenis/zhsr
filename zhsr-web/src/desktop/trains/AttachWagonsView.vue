@@ -9,6 +9,10 @@
     :problems="pickedRows"
     :timeline-wagons="focused === null ? [] : [focused]"
     :candidate="candidate"
+    :schedule-wagons="scheduleWagons"
+    :schedule-candidate="picked.size > 0 ? candidate : null"
+    :schedule-candidate-wagons="[...picked]"
+    :schedule-pick="schedulePick"
     :note="responsible.note.value"
     :back="back"
     @ok="save"
@@ -25,15 +29,29 @@
         :at="at"
         :trip="trip"
       />
+      <!-- ответственные - как в передаче вагонов: сотрудники участка станции -->
+      <FormField label="Ответственные за вагоны" class="q-mt-sm">
+        <ResponsiblePicker
+          v-model="responsible.choice.value"
+          :section="stationSection(targetStation)"
+          :disabled="!!responsible.reason.value"
+          :title="responsible.reason.value ? t(responsible.reason.value) : undefined"
+        />
+      </FormField>
     </template>
 
     <!-- фильтр и список вагонов — с небольшим отступом, меньше промежутка тела диалога -->
-    <div class="attach-wagons__list">
-      <GroupTitle class="q-mb-sm">
-        <span>{{ t('Выбор вагонов') }}</span>
-        <span class="zs-sub text-weight-regular q-ml-auto">{{ t('Отмечено: {n}', { n: picked.size }) }}</span>
-      </GroupTitle>
-      <FilterBar class="attach-wagons__filter">
+    <template #default="{ view }">
+    <div class="attach-wagons__list" :class="{ 'attach-wagons__list--schedule': view.mode === 'schedule' }">
+      <!-- переключатель вне GroupTitle: подпись группы задаёт жирный шрифт -->
+      <div class="row items-center no-wrap q-mb-sm">
+        <GroupTitle class="col">
+          <span>{{ t('Выбор вагонов') }}</span>
+          <span class="zs-sub text-weight-regular q-ml-auto">{{ t('Отмечено: {n}', { n: picked.size }) }}</span>
+        </GroupTitle>
+        <CbSegment v-model="view.mode" single required :values="view.modes" class="q-ml-md" />
+      </div>
+      <FilterBar v-if="view.mode === 'wagons'" class="attach-wagons__filter">
         <TextInput
           ref="searchField"
           v-model="filter.number"
@@ -67,6 +85,7 @@
       </FilterBar>
 
       <DataTable
+        v-if="view.mode === 'wagons'"
         ref="dataTable"
         v-model:selected="focused"
         deselect
@@ -84,17 +103,8 @@
         @sort="sort = $event"
       />
       <!-- отмеченные вагоны (в том числе скрытые фильтром): что будет мешать их планам, если прицепить -->
-      <ErrorBox v-if="pickedError" :error="pickedError" />
+      <ErrorBox v-if="pickedError && view.mode === 'wagons'" :error="pickedError" />
     </div>
-
-    <template #right>
-      <CouplingResponsibles
-        v-model="responsible.choice.value"
-        :reason="responsible.reason.value"
-        :station="targetStation"
-        :trip="responsible.trip.value"
-        :crew-only="responsible.crewOnly.value"
-      />
     </template>
   </CouplingFrame>
 </template>
@@ -112,6 +122,7 @@ import { TimelineCause } from '@/api/timeline'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
 import CbButton from '@/shared/components/choice/CbButton.vue'
+import CbSegment from '@/shared/components/choice/CbSegment.vue'
 import type { ChoiceItem } from '@/shared/components/choice/choice'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import FilterBar from '@/shared/components/FilterBar.vue'
@@ -150,12 +161,14 @@ import CellAttachStateAt from './cells/CellAttachStateAt.vue'
 import type { AttachChoice, StopGroup } from './attach'
 import ChangeWhereFields from './ChangeWhereFields.vue'
 import CouplingFrame from './CouplingFrame.vue'
-import CouplingResponsibles from './CouplingResponsibles.vue'
+import type { TimelinePick } from './timelineLayout'
+import FormField from '@/shared/components/form/FormField.vue'
+import ResponsiblePicker from '@/shared/wagons/ResponsiblePicker.vue'
 import { useCouplingResponsible } from './couplingResponsible'
 import { stationSection } from '@/shared/section'
 
 /**
- * Экран «Прицепить вагоны» (Ф-ПОЕ-02, Ф-РЕЙ-02), справа — ответственные за вагоны: как, где и на какую позицию — по тому, где поезд и вагоны (ChangeWhereFields), и список вагонов как основной (GET /wagons):
+ * Экран «Прицепить вагоны» (Ф-ПОЕ-02, Ф-РЕЙ-02), слева — ответственные за вагоны, как в передаче вагонов: как, где и на какую позицию — по тому, где поезд и вагоны (ChangeWhereFields), и список вагонов как основной (GET /wagons):
  * вагоны станции прицепки (станция выбирается одна — в полях экрана), фильтр по расположению и состоянию; состояние «Отставлен» не
  * подбирается. Кроме текущих расположения и состояния — они же на момент прицепки. Вагон, который
  * уже в этом поезде, не выбирается: вместо отметки — замок. Остальные вагоны выбираются; под номером — предупреждения:
@@ -265,6 +278,20 @@ const running = ref(false)
 const picked = ref(new Set<number>())
 // вагон, выделенный в списке строкой: его таймлайн под списком; повторный щелчок снимает выделение
 const focused = ref<number | null>(null)
+// вагоны расписания: все вагоны списка, не только отмеченные
+const scheduleWagons = computed(() => rows.value.map((r) => r.id))
+// отметка вагонов в расписании - тот же выбор, что в списке
+const schedulePick: TimelinePick = {
+  checked: (id) => picked.value.has(id),
+  block: (id) => {
+    const w = rows.value.find((r) => r.id === id)
+    return w ? fit(w).block : ''
+  },
+  toggle: (id) => {
+    const w = rows.value.find((r) => r.id === id)
+    if (w) toggle(w)
+  },
+}
 
 // колонки и их ширины — общие с составом поезда (compositionColumns); под вагоном предупреждения, поэтому «Вагон» шире
 const columns = defineColumns<WagonRow>([
@@ -406,7 +433,19 @@ watch([mode, moment, inTrain], () => {
 async function init() {
   try {
     await busy.run(
-      dictManager.prepareDicts('Station', 'Depot', 'Yard', 'WagonType', 'WagonModel', 'LocationKind', 'WagonState'),
+      dictManager.prepareDicts(
+        'Station',
+        'Section',
+        'Branch',
+        'Organization',
+        'Depot',
+        'Yard',
+        'Role',
+        'WagonType',
+        'WagonModel',
+        'LocationKind',
+        'WagonState',
+      ),
     )
   } catch (e) {
     loadError.value = shownError(e)
@@ -446,6 +485,11 @@ async function save() {
   flex: 1 1 0;
   flex-direction: column;
   min-height: 0;
+
+  // расписание: от списка остался один заголовок, всё место отдано таймлайну под ним
+  &--schedule {
+    flex: none;
+  }
 }
 
 .attach-wagons__filter {

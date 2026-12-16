@@ -67,7 +67,7 @@ function next() {
   }
 
   &:disabled {
-    opacity: 0.5;
+    border-color: $zs-border-disabled;
     cursor: default;
   }
 }

@@ -11,11 +11,18 @@ import { tripRefDatedText } from '@/shared/trips/tripRefText'
 import { placeText } from '@/shared/wagonPlace'
 import type { Phrase } from './phrase'
 
+/**
+ * Вид плашки неготовности: если причина — другой план, обе стороны показаны одинаково — «вагон занят».
+ */
+export function chipType(p: WagonProblem): number {
+  return p.competition ? WagonProblemType.TAKEN : p.wagonProblemType
+}
+
 /** Неготовность вагона словами. Справочники Station, Depot, Yard и LocationKind должен загрузить вызывающий. */
 export function wagonProblemText(p: WagonProblem): string {
   const detail = wagonProblemDetail(p)
   const text =
-    p.wagonProblemType === WagonProblemType.YARD ? t('нужна передача на станцию: {place}', { place: detail }) : detail
+    chipType(p) === WagonProblemType.YARD ? t('нужна передача на станцию: {place}', { place: detail }) : detail
   return t('Вагон {n}: {text}', { n: p.wagon.number, text })
 }
 
@@ -34,6 +41,7 @@ export function planProblemPhrase(row: PlanProblem, p: WagonProblem): Phrase {
     key: '{date} в {time}',
     params: { date: { bold: date.formatDate(dt, 'DD.MM') }, time: { bold: date.formatDate(dt, 'HH:mm') } },
   })
+  if (p.wagonProblemType === WagonProblemType.TAKEN) return takenPhrase(row, p, dayTime(p.needDt))
   const busy = p.wagonProblemType === WagonProblemType.BUSY
   const inStation =
     p.wagonProblemType === WagonProblemType.PLACE
@@ -109,6 +117,84 @@ export function planProblemPhrase(row: PlanProblem, p: WagonProblem): Phrase {
   }
 }
 
+/** Встречная проблема фразой: план строки row забирает вагон у другого плана. */
+function takenPhrase(row: PlanProblem, p: WagonProblem, when: Phrase): Phrase {
+  const target: Phrase = p.trip
+    ? { key: 'рейсу {trip}', params: { trip: { trip: p.trip.id, train: p.train!.id, text: p.trip.trainNumber } } }
+    : p.train
+      ? { key: 'прицепке к поезду {train}', params: { train: { bold: p.train.name } } }
+      : t('передаче')
+  const cause = row.trip ? t('этот рейс') : t('этот план')
+  return p.locationType === null
+    ? { key: 'нужен {target} {when}, а {cause} занимает вагон.', params: { target, when, cause } }
+    : {
+        key: 'нужен {target} {when} {needed}, а {cause} увозит вагон: вагон окажется {where}.',
+        params: { target, when, needed: takenNeedText(p), cause, where: takenWhereText(p) },
+      }
+}
+
+/** Где вагон нужен другому плану. */
+function takenNeedText(p: WagonProblem): string {
+  if (p.needStation !== null)
+    return t('на станции {place}', { place: dictManager.getValue('Station', p.needStation) })
+  const place = placeText(p.needLocationType, p.needPlace)
+  if (p.needLocationType === LocationType.DEPOT) return t('в депо {place}', { place })
+  if (p.needLocationType === LocationType.YARD) return t('в парке отстоя {place}', { place })
+  return t('на станции {place}', { place })
+}
+
+/** Куда план уводит вагон. */
+function takenWhereText(p: WagonProblem): string {
+  return p.locationType === LocationType.TRIP ? t('в рейсе') : wagonStandText(p)
+}
+
+/** Встречная проблема рейса двумя строками: кому ещё нужен вагон и куда этот рейс уводит вагон. */
+function takenLines(p: WagonProblem): string[] {
+  const target = p.trip
+    ? t('рейсу {trip}', { trip: tripRefDatedText(p.trip) })
+    : p.train
+      ? t('прицепке к поезду {train}', { train: p.train.name })
+      : t('передаче')
+  const when = formatDateTime(p.needDt)
+  return p.locationType === null
+    ? [t('Вагон нужен и {target} с {when}', { target, when }), t('Этот рейс занимает вагон')]
+    : [
+        t('Вагон нужен и {target} с {when} {needed}', { target, when, needed: takenNeedText(p) }),
+        t('Этот рейс увозит вагон: вагон окажется {where}', { where: takenWhereText(p) }),
+      ]
+}
+
+/** Конкуренция со стороны плана, которому вагона не хватает: какой другой план уводит вагон и куда. */
+function rivalLines(p: WagonProblem): string[] {
+  const where = takenWhereText(p)
+  const rival =
+    p.causeType === WagonLocationCause.ARRIVAL
+      ? t('Вагон нужен и рейсу {trip}: тот рейс увозит вагон, вагон окажется {where}', {
+          trip: tripRefDatedText(p.causeTrip!),
+          where,
+        })
+      : p.causeType === WagonLocationCause.DETACH
+        ? t('Вагон участвует и в отцепке от поезда {train} {when}: вагон окажется {where}', {
+            train: p.causeTrain!.name,
+            when: formatDateTime(p.causeDt),
+            where,
+          })
+        : t('Вагон участвует и в передаче {when}: вагон окажется {where}', {
+            when: formatDateTime(p.causeDt),
+            where,
+          })
+  const time = formatDateTime(p.needDt)
+  return [
+    rival,
+    p.needStation === null
+      ? t('Вагон нужен с {time} {needed}', { time, needed: takenNeedText(p) })
+      : t('Нужен на станции {station} с {time}', {
+          station: dictManager.getValue('Station', p.needStation),
+          time,
+        }),
+  ]
+}
+
 /**
  * Неготовность по расположению развёрнуто: где вагон окажется, когда и за счёт чего, затем где и когда он нужен; вагон,
  * который стоит на месте, — одной строкой «Находится …, а нужен …». Занятость в другом поезде — одной строкой
@@ -116,6 +202,8 @@ export function planProblemPhrase(row: PlanProblem, p: WagonProblem): Phrase {
  */
 export function wagonProblemLines(p: WagonProblem): string[] {
   if (p.wagonProblemType === WagonProblemType.BUSY) return [wagonProblemDetail(p)]
+  if (p.wagonProblemType === WagonProblemType.TAKEN) return takenLines(p)
+  if (p.competition) return rivalLines(p)
   const needStation = dictManager.getValue('Station', p.needStation)
   const needTime = formatDateTime(p.needDt)
   const cause = wagonCauseText(p)
@@ -192,6 +280,8 @@ export function wagonProblemDetail(p: WagonProblem): string {
     const { head, tripText, tail } = wagonBusyParts(p)
     return tripText ? `${head} (${t('рейс {trip}', { trip: tripText })}) ${tail}` : `${head} ${tail}`
   }
+  if (p.wagonProblemType === WagonProblemType.TAKEN) return takenLines(p).join('. ')
+  if (p.competition) return rivalLines(p).join('. ')
   const station = (id: number | null) => dictManager.getValue('Station', id)
   if (p.wagonProblemType === WagonProblemType.STATION) {
     return t('будет на станции {station}, а нужен на станции {need}: требуется передача на станцию', {

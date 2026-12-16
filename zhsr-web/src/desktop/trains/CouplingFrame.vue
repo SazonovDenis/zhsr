@@ -11,17 +11,29 @@
         <!-- поля с отступом от краёв: прокручиваемая колонка не обрезает рамку поля в фокусе -->
         <div class="coupling-frame__fields q-px-xs"><slot name="fields" /></div>
         <div class="coupling-frame__list col column no-wrap">
-          <slot />
+          <slot :view="view" />
           <!-- вагон, выделенный в списке: таймлайн под списком вместо предупреждений -->
           <WagonTimelinePanel
-            v-if="timelineWagons.length > 0"
+            v-if="view.mode === 'wagons' && timelineWagons.length > 0"
             :query="{ wagons: timelineWagons, candidate }"
             class="coupling-frame__timeline q-mt-sm"
+          />
+          <!-- расписание: таймлайн отмеченных вагонов с операцией окна или, пока никто не отмечен, всех вагонов списка -->
+          <WagonTimelinePanel
+            v-else-if="view.mode === 'schedule' && scheduleWagons.length > 0"
+            :query="{ wagons: scheduleWagons, candidate: scheduleCandidate, candidateWagons: scheduleCandidateWagons }"
+            :wagon-pick="schedulePick"
+            period
+            class="coupling-frame__schedule"
           />
         </div>
         <slot name="right" />
       </div>
-      <WagonProblemList v-if="timelineWagons.length === 0 && problems.length > 0" :rows="problems" class="q-mt-sm" />
+      <WagonProblemList
+        v-if="view.mode === 'wagons' && timelineWagons.length === 0 && problems.length > 0"
+        :rows="problems"
+        class="q-mt-sm"
+      />
       <ErrorBox v-if="shown" :error="shown" closable class="q-mt-sm" @close="dismiss" />
       <!-- кнопки общие для всего экрана — в правом нижнем углу -->
       <div class="row items-center no-wrap q-gutter-x-md q-mt-md">
@@ -34,15 +46,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, provide, ref, watch } from 'vue'
+import { computed, provide, reactive, ref, watch } from 'vue'
 
 import type { TimelineCandidate } from '@/api/timeline'
 import type { PlanProblem } from '@/api/trains'
 import { t } from '@/boot/i18n'
+import type { ChoiceItem } from '@/shared/components/choice/choice'
 import { DIALOG_EDIT } from '@/shared/components/dialog/dialogEdit'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import type { ShownError } from '@/shared/errors'
 import WagonProblemList from '@/shared/trains/WagonProblemList.vue'
+import type { TimelinePick } from './timelineLayout'
 import WagonTimelinePanel from './WagonTimelinePanel.vue'
 import DesktopFrame from '../frame/DesktopFrame.vue'
 
@@ -60,6 +74,10 @@ import DesktopFrame from '../frame/DesktopFrame.vue'
  * @prop problems что будет мешать планам отмеченных вагонов; пока отмечены вагоны, вместо них показан таймлайн
  * @prop timelineWagons вагон, выделенный строкой (id), для таймлайна; пусто — таймлайна нет, показаны предупреждения
  * @prop candidate     операция окна для таймлайна: сервер раскладывает её по полосам, как записанные планы
+ * @prop scheduleWagons    вагоны расписания (отмеченные или все вагоны списка); пусто — расписание не показывается
+ * @prop scheduleCandidate операция окна расписания: у отмеченных вагонов; null — без операции
+ * @prop scheduleCandidateWagons вагоны с операцией окна в расписании (отмеченные)
+ * @prop schedulePick      отметка вагонов в расписании: тот же выбор, что в списке
  */
 const props = withDefaults(
   defineProps<{
@@ -73,10 +91,23 @@ const props = withDefaults(
     problems: PlanProblem[]
     timelineWagons?: number[]
     candidate?: TimelineCandidate | null
+    scheduleWagons?: number[]
+    scheduleCandidate?: TimelineCandidate | null
+    scheduleCandidateWagons?: number[]
+    schedulePick: TimelinePick
     back: () => void
   }>(),
-  { timelineWagons: () => [], candidate: null },
+  { timelineWagons: () => [], candidate: null, scheduleWagons: () => [], scheduleCandidate: null, scheduleCandidateWagons: () => [] },
 )
+
+// вид списка: «Вагоны» - выбор вагонов, «Расписание» - таймлайн; переключатель стоит в заголовке списка экрана (слот)
+const view = reactive<{ mode: 'wagons' | 'schedule'; modes: ChoiceItem[] }>({
+  mode: 'wagons',
+  modes: [
+    { id: 'wagons', text: 'Вагоны' },
+    { id: 'schedule', text: 'Расписание' },
+  ],
+})
 const emit = defineEmits<{ ok: [] }>()
 
 // ошибку убрал пользователь; новая ошибка показывается снова
@@ -120,6 +151,10 @@ function onOk() {
 .coupling-frame__list {
   min-width: 0;
   min-height: 0;
+}
+
+.coupling-frame__schedule {
+  flex: 1;
 }
 
 // таймлайн по высоте содержимого, без прокрутки: список над ним занимает остальное место

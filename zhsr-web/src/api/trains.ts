@@ -335,6 +335,8 @@ export interface WagonProblem {
   causeTrain: TrainRef | null
   /** станция прибытия рейса, в котором вагон сейчас */
   causeStation: number | null
+  /** причина — другой план: планы конкурируют за вагон */
+  competition: boolean
   /** другой поезд */
   train: TrainRef | null
   /** рейс другого поезда в это время */

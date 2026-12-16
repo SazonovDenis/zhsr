@@ -71,7 +71,6 @@
         placeholder="Рейс"
         :values="tripChoices"
         :source="tripLoad"
-        style="width: 20rem"
       />
       <CbList
         v-model="usrChoice"
@@ -113,7 +112,7 @@ import { useRoute, useRouter } from 'vue-router'
 import type { CheckListFilter, CheckListRow, CheckTemplate } from '@/api/checks'
 import type { UserRef } from '@/api/requests'
 import { fetchCheckList, fetchCheckLists, fetchCheckTemplates, fetchCheckTrips, fetchCheckUsrs } from '@/api/checks'
-import type { TripRef } from '@/api/wagons'
+import type { TripOption } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
 import { CODE_FILTER_LABELS } from '@/shared/checks/labels'
@@ -132,8 +131,9 @@ import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
 import { useLoad } from '@/shared/loadable'
 import { wagonRequestsPeriod } from '@/shared/requests/requestView'
-import { formatDateTime } from '@/shared/format'
+import { dictManager } from '@/shared/dict/DictManager'
 import TripCbList from '@/shared/trips/TripCbList.vue'
+import { tripOptionItem } from '@/shared/trips/tripOptionItem'
 import { loadCurrentUser, userName } from '@/shared/user'
 import DesktopFrame from '../frame/DesktopFrame.vue'
 import { useSidePanel } from '../frame/useSidePanel'
@@ -194,10 +194,10 @@ const templateChoice = computed({
 
 // рейсы проверок — варианты фильтра «Рейс»: своя загрузка, список её не ждёт. Выбранный переходом рейс без
 // чек-листов тоже вариант: иначе поле его не покажет — варианты загружаются заново
-const trips = shallowRef<TripRef[]>([])
+const trips = shallowRef<TripOption[]>([])
 const tripLoad = useLoad(async () => {
   const trip = filter.trip ?? null
-  const list = await fetchCheckTrips(trip)
+  const [, list] = await Promise.all([dictManager.prepareDicts('Station', 'TripState'), fetchCheckTrips(trip)])
   // ответ загрузки, начатой до смены рейса, без нового рейса — не показывается
   if (trip === (filter.trip ?? null) || list.some((x) => x.id === filter.trip)) trips.value = list
 })
@@ -208,9 +208,7 @@ watch(
     if (id && !trips.value.some((x) => x.id === id)) void tripLoad.run()
   },
 )
-const tripChoices = computed<ChoiceItem[]>(() =>
-  trips.value.map((x) => ({ id: x.id, text: `${x.trainNumber} • ${x.name} • ${formatDateTime(x.plannedDt)}` })),
-)
+const tripChoices = computed(() => trips.value.map(tripOptionItem))
 const tripChoice = computed({
   get: () => filter.trip ?? null,
   set: (v: ChoiceModel) => (filter.trip = typeof v === 'number' ? v : null),

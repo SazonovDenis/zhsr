@@ -613,7 +613,7 @@ function apply() {
 }
 
 .date-picker--disabled {
-  opacity: 0.45;
+  border-color: $zs-border-disabled;
 }
 
 // фокус в поле даты — рамка подсвечивается, как у остальных полей
@@ -652,6 +652,11 @@ function apply() {
   height: 100%;
   border-radius: calc(var(--date-picker-radius) - var(--date-picker-border));
   color: $zs-text-muted;
+
+  // недоступная дата: «...» бледные, как рамка
+  &.disabled {
+    color: $zs-border-disabled;
+  }
 }
 
 .date-picker__quick :deep(.q-btn) {

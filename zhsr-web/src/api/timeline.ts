@@ -40,6 +40,8 @@ export interface TimelineSegment {
   arrivalStation: number | null
   /** расположение по журналу; false — по плану */
   fact: boolean
+  /** вагон в поезде: в рейсе, а вне рейса — в проезде (до рейса или после него, до отцепки) */
+  inTrain: boolean
   /** событие, которое открыло участок */
   event: TimelineEvent | null
 }
@@ -94,6 +96,8 @@ export interface TimelineQuery {
   from?: string | null
   to?: string | null
   candidate?: TimelineCandidate | null
+  /** вагоны, которым готовится операция; пусто — всем вагонам запроса */
+  candidateWagons?: number[]
 }
 
 export async function fetchWagonTimeline(query: TimelineQuery): Promise<WagonTimeline> {
@@ -103,6 +107,7 @@ export async function fetchWagonTimeline(query: TimelineQuery): Promise<WagonTim
     trip: query.trip ?? undefined,
     from: query.from ?? undefined,
     to: query.to ?? undefined,
+    candidateWagons: query.candidateWagons?.length ? query.candidateWagons : undefined,
     // вложенная запись - полями candidate.cause, candidate.dt...
     ...Object.fromEntries(
       Object.entries(query.candidate ?? {})

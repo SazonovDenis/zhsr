@@ -129,13 +129,15 @@ public class TransferService {
     private final CheckService checkService;
     private final TgNotify tgNotify;
     private final WagonProblems wagonProblems;
+    private final TrainService trainService;
 
     public TransferService(Db db, CurrentUserService currentUserService, Visibility visibility,
                            WagonJournal wagonJournal, ResponsibleService responsibleService,
                            ListService listService, RefResolver refResolver,
                            SectionService sectionService, CheckService checkService, TgNotify tgNotify,
-                           WagonProblems wagonProblems) {
+                           WagonProblems wagonProblems, TrainService trainService) {
         this.wagonProblems = wagonProblems;
+        this.trainService = trainService;
         this.tgNotify = tgNotify;
         this.sectionService = sectionService;
         this.checkService = checkService;
@@ -676,6 +678,10 @@ public class TransferService {
     private void move(DbRec row, long receiver, OffsetDateTime time) throws Exception {
         TransferPlace to = to(row);
         long wagon = row.getLong("wagon");
+        if (to.depot() != null) {
+            // вагон, переданный в депо, уже не в поезде: отцепка - временем передачи, до смены расположения
+            trainService.detachOnTransfer(wagon, time);
+        }
         long opened = wagonJournal.moveLocation(wagon, time, to.locationType(), to.station(), to.depot(), to.yard());
         db.updateRec("transfer_wagon", Map.of("id", row.getLong("id"), "wagon_location", opened));
         if (!row.getBoolean("with_property")) {
@@ -695,6 +701,9 @@ public class TransferService {
         deleteZeroEquipment(row.getLong("id"));
         Long location = row.getLong("wagon_location");
         if (location != null) {
+            if (to(row).depot() != null) {
+                trainService.undoDetachOnTransfer(row.getLong("wagon"), row.getDateTimeTZ("received_dt"));
+            }
             Map<String, Object> values = new HashMap<>();
             values.put("id", row.getLong("id"));
             values.put("wagon_location", null);

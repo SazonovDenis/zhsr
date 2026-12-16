@@ -25,7 +25,8 @@ import kz.zhsr.app.dto.check.CheckNormRow;
 import kz.zhsr.app.dto.check.CheckTemplateRow;
 import kz.zhsr.app.dto.check.CheckValueDraft;
 import kz.zhsr.app.dto.common.ListSort;
-import kz.zhsr.app.dto.ref.TripRef;
+import kz.zhsr.app.dto.trip.TripOption;
+import kz.zhsr.app.service.ListService;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.service.ApiException;
 import kz.zhsr.app.service.SqlQuery;
@@ -89,15 +90,18 @@ public class CheckService {
     private final RequestService requestService;
     private final FileStorage storage;
     private final RefResolver refResolver;
+    private final ListService listService;
 
     public CheckService(Db db, CurrentUserService currentUserService, CheckAdminService checkAdminService,
-                        RequestService requestService, FileStorage storage, RefResolver refResolver) {
+                        RequestService requestService, FileStorage storage, RefResolver refResolver,
+                        ListService listService) {
         this.db = db;
         this.currentUserService = currentUserService;
         this.checkAdminService = checkAdminService;
         this.requestService = requestService;
         this.storage = storage;
         this.refResolver = refResolver;
+        this.listService = listService;
     }
 
     // --- чтение
@@ -160,14 +164,13 @@ public class CheckService {
      *
      * @param trip выбранный рейс; null - нет
      */
-    public List<TripRef> trips(Long trip) throws Exception {
+    public List<TripOption> trips(Long trip) throws Exception {
         currentUserService.get();
-        List<TripRef> res = new ArrayList<>();
+        List<Long> ids = new ArrayList<>();
         for (DbRec r : db.loadSql(CheckSql.trips(), Map.of("trip", trip == null ? 0L : trip))) {
-            res.add(new TripRef(r.getLong("id")));
+            ids.add(r.getLong("id"));
         }
-        refResolver.resolve(res);
-        return res;
+        return listService.tripOptions(ids);
     }
 
     /**
