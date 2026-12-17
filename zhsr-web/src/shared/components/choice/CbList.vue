@@ -861,7 +861,8 @@ onBeforeUnmount(() => {
   &--behind {
     position: absolute;
     inset: 0;
-    opacity: 0;
+    // !important: у [disabled] Quasar ставит свою прозрачность с !important, и текст поля проступал бы поверх слота
+    opacity: 0 !important;
     pointer-events: none;
   }
 }

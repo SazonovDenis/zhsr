@@ -43,6 +43,12 @@ const query = ref('')
   max-width: min(53.1rem, 100%);
 }
 
+// в недоступном поле ни шеврона, ни места под крестик: всё место — тексту рейса
+.trip-cb-list.cb-list--disabled :deep(.cb-list__arrow),
+.trip-cb-list.cb-list--disabled :deep(.cb-list__clear) {
+  display: none;
+}
+
 .trip-cb-value {
   display: flex;
   align-items: center;
