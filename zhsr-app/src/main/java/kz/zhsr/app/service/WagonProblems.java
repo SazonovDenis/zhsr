@@ -622,6 +622,7 @@ public class WagonProblems {
                 return;
             }
             DbRec fact = plan(wagon, change, change.station());
+            fact.put("dbeg", change.time());
             List<DbRec> facts = new ArrayList<>(data.facts().getOrDefault(wagon, List.of()));
             facts.add(fact);
             data.facts().put(wagon, facts);
@@ -721,6 +722,7 @@ public class WagonProblems {
             DbRec rec = new DbRec();
             rec.put("wagon", wagon);
             rec.put("train", train);
+            rec.put("dbeg", stay.beg);
             facts.add(rec);
         }
         // факт менял журналы вагона: расположение возвращается к прежнему - прицепка в рейсе берёт вагон со станции
