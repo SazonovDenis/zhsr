@@ -7,7 +7,7 @@ import { pageKey, tripDialogReopen } from './tripDialogReturn'
 import TripNewDialog from './TripNewDialog.vue'
 
 /**
- * Страница, на которой открывается окно рейса: окно закрывалось на время создания нового маршрута или поезда — оно
+ * Страница, на которой открывается окно рейса: окно закрывалось на время создания нового маршрута — оно
  * открывается снова с тем, что было введено (reopenTripDialog). saved — рейс сохранён в этом окне. Вызывается в setup.
  */
 export function useTripDialogReturn(saved: (trip: TripRow) => void) {

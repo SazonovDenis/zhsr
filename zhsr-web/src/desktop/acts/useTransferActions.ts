@@ -9,7 +9,7 @@ import {
   unacceptTransfer,
   fetchTransferActionProblems,
 } from '@/api/transfers'
-import type { PlanProblem } from '@/api/trains'
+import type { PlanProblem } from '@/api/composition'
 import { t } from '@/boot/i18n'
 import { bus } from '@/shared/bus'
 import { openDialog } from '@/shared/components/dialog/openDialog'

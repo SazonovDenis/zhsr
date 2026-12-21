@@ -15,9 +15,9 @@ import java.time.OffsetDateTime;
 import java.util.Map;
 
 /**
- * Уведомления пассажирам о начале рейса: раз в {@link #PERIOD_MS} мс - подписанным на рейс, который отправился за
- * последние {@link #LOOKBACK}, сообщение «поезд отправился» в очередь. Сообщение в чат об одном рейсе - одно (ключ
- * события trip-departed:&lt;рейс&gt;): отмена и повторная отметка отправления второго сообщения не дают. Подписка не
+ * Уведомления пассажирам об отправлении маршрута рейса: раз в {@link #PERIOD_MS} мс - подписанным на маршрут рейса,
+ * который отправился за последние {@link #LOOKBACK}, сообщение «поезд отправился» в очередь. Сообщение в чат об одном
+ * маршруте рейса - одно (ключ события trip-departed:&lt;маршрут рейса&gt;): отмена и повторная отметка отправления второго сообщения не дают. Подписка не
  * снимается, других сообщений по ней нет.
  */
 @Component
@@ -51,8 +51,8 @@ public class TripDepartedJob {
             OffsetDateTime since = OffsetDateTime.now().minus(LOOKBACK);
             for (DbRec r : db.loadSql(EventsSql.departedSubscriptions(),
                     Map.of("since", since, "keyPrefix", KEY_PREFIX))) {
-                queue.toChat(r.getLong("tg_chat"), TgKind.TRIP_DEPARTED, KEY_PREFIX + r.getLong("trip"),
-                        TgText.tripDeparted(r.getString("lang"), r.getString("train_number"), r.getString("name"),
+                queue.toChat(r.getLong("tg_chat"), TgKind.TRIP_DEPARTED, KEY_PREFIX + r.getLong("trip_route"),
+                        TgText.tripDeparted(r.getString("lang"), r.getString("route_number"), r.getString("name"),
                                 r.getDateTimeTZ("departed_dt"), r.getString("number")));
             }
         } catch (Exception e) {

@@ -14,8 +14,8 @@ public record WagonRoutes(long wagon, List<RouteTrain> routes) {
      * Маршрут вагона.
      *
      * @param id          id маршрута
-     * @param trainNumber номер поезда маршрута
+     * @param routeNumber номер маршрута
      */
-    public record RouteTrain(long id, String trainNumber) {
+    public record RouteTrain(long id, String routeNumber) {
     }
 }

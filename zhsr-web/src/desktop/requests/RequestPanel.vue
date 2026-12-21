@@ -27,8 +27,8 @@
             placeText(r.locationType, r.place, r.wagonTrip ? tripRefText(r.wagonTrip) : null)
           }}</span>
         </span>
-        <span>{{ t('Рейс') }}</span>
-        <span>{{ r.trip ? tripRefDatedText(r.trip) : '—' }}</span>
+        <span>{{ t('Маршрут рейса') }}</span>
+        <span>{{ r.tripRoute ? tripRouteRefDatedText(r.tripRoute) : '—' }}</span>
         <span>{{ t('Служба') }}</span>
         <span>{{ dictManager.getValue('Service', r.service) }}</span>
         <span>{{ t('Автор') }}</span>
@@ -156,7 +156,7 @@ import { useRequestCard } from '@/shared/requests/useRequestCard'
 import SidePanel from '../frame/SidePanel.vue'
 import SidePanelFields from '../frame/SidePanelFields.vue'
 import RequestDialog from './RequestDialog.vue'
-import { tripRefDatedText, tripRefText } from '@/shared/trips/tripRefText'
+import { tripRouteRefDatedText, tripRefText } from '@/shared/trips/tripRefText'
 import UserPickDialog from '@/shared/components/dialog/UserPickDialog.vue'
 import { executorRows } from '@/shared/requests/staffRow'
 import RequestTextDialog from './RequestTextDialog.vue'

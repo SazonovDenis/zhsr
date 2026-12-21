@@ -125,7 +125,7 @@ public class WagonEntryService {
             throw ApiException.badRequest("Место начального расположения не найдено");
         }
         if (db.loadRec("wagon", Map.of("number", number)) != null) {
-            throw ApiException.conflict("Вагон № " + number + " уже есть");
+            throw ApiException.conflict("Вагон № {number} уже есть", "number", number);
         }
 
         OffsetDateTime now = OffsetDateTime.now();
@@ -178,7 +178,7 @@ public class WagonEntryService {
         int initialRunKm = initialRunKm(body);
         DbRec same = db.loadRec("wagon", Map.of("number", number));
         if (same != null && same.getLong("id") != id) {
-            throw ApiException.conflict("Вагон № " + number + " уже есть");
+            throw ApiException.conflict("Вагон № {number} уже есть", "number", number);
         }
         try {
             Map<String, Object> wagon = values(body, number, initialRunKm);

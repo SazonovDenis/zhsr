@@ -12,7 +12,7 @@ export const routesColumns = defineColumns<RouteRow>([
     width: 'minmax(14rem, 2fr)',
     cell: CellRouteName,
     sortable: true,
-    sortField: 'trainNumber',
+    sortField: 'routeNumber',
   },
   // «Вид» — постоянной ширины, не тянется: вид маршрута и вид перевозки второй строкой
   { field: 'routeKind', title: 'Вид', width: '8rem', cell: CellRouteKind },

@@ -1,7 +1,7 @@
 import type { TableSort } from '@/shared/components/table/types'
 import type { CheckTemplateRef } from './checks'
 import { http } from './http'
-import type { TripRef } from './wagons'
+import type { TripRef, TripRouteRef } from './wagons'
 
 /**
  * API заявок на ремонт (Ф-ЗАЯ-01 … Ф-ЗАЯ-07): сервер zhsr-app, RequestController. Подача, исправление и примечание —
@@ -38,12 +38,14 @@ export interface RepairRequest {
   locationType: number | null
   /** где вагон сейчас: станция, депо или парк отстоя — id справочника по виду расположения; null — вагон в рейсе */
   place: number | null
-  /** рейс, в составе которого вагон едет сейчас; null — вагон не в рейсе */
+  /** маршрут рейса, в составе которого вагон едет сейчас; null — вагон не в рейсе */
+  wagonTripRoute: TripRouteRef | null
+  /** рейс маршрута рейса wagonTripRoute; null — вагон не в рейсе */
   wagonTrip: TripRef | null
   /** участок места вагона (станции, депо или парка отстоя) — id справочника Section; null — вагон в рейсе или участка нет */
   wagonSection: number | null
-  /** рейс заявки */
-  trip: TripRef | null
+  /** маршрут рейса заявки; null — без рейса */
+  tripRoute: TripRouteRef | null
   /**
    * служба-исполнитель — id справочника Service (константы ServiceType); null — только у заявки из очереди телефона,
    * если её неисправности нет в справочнике
@@ -195,8 +197,8 @@ export interface WagonRequestCount {
 export interface RequestDraft {
   /** вагон — id вагона */
   wagon: number
-  /** рейс — id рейса; null — без рейса */
-  trip: number | null
+  /** маршрут рейса — trip_route.id; null — без рейса */
+  tripRoute: number | null
   /** неисправность — id справочника FaultType */
   faultType: number
   /** критичность — id справочника Severity */

@@ -12,9 +12,9 @@ final class WagonTimelineSql {
     static String locations() {
         return """
                 select wagon_location.wagon, wagon_location.dbeg, wagon_location.dend, wagon_location.location_type,
-                       wagon_location.trip,
+                       wagon_location.trip_route,
                        coalesce(wagon_location.station, wagon_location.depot, wagon_location.yard,
-                                wagon_location.trip) as place
+                                wagon_location.trip_route) as place
                 from wagon_location
                 where wagon_location.wagon = any(:wagons)
                   and (wagon_location.dend is null or wagon_location.dend > :since)
@@ -23,8 +23,8 @@ final class WagonTimelineSql {
     }
 
     /**
-     * Стоянка вагонов на станции перед началом рейса: запись расположения «станция», которая началась не позже beg и
-     * не кончилась раньше него. Параметры wagons, station, beg.
+     * Стоянка вагонов на станции перед отправлением маршрута рейса: запись расположения «станция», которая началась не
+     * позже beg и не кончилась раньше него. Параметры wagons, station, beg.
      */
     static String stationBefore() {
         return """
@@ -39,9 +39,9 @@ final class WagonTimelineSql {
     static String currentLocations() {
         return """
                 select wagon_location.wagon, wagon_location.dbeg, wagon_location.dend, wagon_location.location_type,
-                       wagon_location.trip,
+                       wagon_location.trip_route,
                        coalesce(wagon_location.station, wagon_location.depot, wagon_location.yard,
-                                wagon_location.trip) as place
+                                wagon_location.trip_route) as place
                 from wagon_location
                 where wagon_location.wagon = any(:wagons) and wagon_location.dend is null
                 """;
@@ -51,9 +51,9 @@ final class WagonTimelineSql {
     static String previousLocations() {
         return """
                 select distinct on (wagon_location.wagon) wagon_location.wagon, wagon_location.dbeg,
-                       wagon_location.dend, wagon_location.location_type, wagon_location.trip,
+                       wagon_location.dend, wagon_location.location_type, wagon_location.trip_route,
                        coalesce(wagon_location.station, wagon_location.depot, wagon_location.yard,
-                                wagon_location.trip) as place
+                                wagon_location.trip_route) as place
                 from wagon_location
                 where wagon_location.wagon = any(:wagons) and wagon_location.dend is not null
                 order by wagon_location.wagon, wagon_location.dend desc
@@ -61,14 +61,25 @@ final class WagonTimelineSql {
     }
 
     /**
-     * Рейсы с поездом, началом и концом (фактическим или плановым), станциями отправления и прибытия - в любом статусе.
-     * Параметр trips.
+     * Маршруты рейса с началом и концом (фактическим или плановым), станциями отправления и прибытия - в любом
+     * статусе. Параметр tripRoutes.
      */
-    static String trips() {
+    /** План и факт отправления и прибытия маршрутов рейса. Параметр tripRoutes. */
+    static String tripTimes() {
         return """
-                select trip.id, trip.train, trip.route, trip.trip_status_type,
-                       coalesce(trip.departed_dt, trip.planned_dt) as beg,
-                       coalesce(trip.arrived_dt, trip.planned_dt + make_interval(mins => %s)) as fin,
+                select trip_route.id, trip_route.trip_status_type, trip_route.planned_dt, trip_route.departed_dt,
+                       trip_route.planned_dt + make_interval(mins => %s) as planned_arrival, trip_route.arrived_dt
+                from trip_route
+                join route on route.id = trip_route.route
+                where trip_route.id = any(:tripRoutes)
+                """.formatted(RouteSql.DURATION);
+    }
+
+    static String tripRoutes() {
+        return """
+                select trip_route.id, trip_route.trip, trip_route.route, trip_route.trip_status_type,
+                       coalesce(trip_route.departed_dt, trip_route.planned_dt) as beg,
+                       coalesce(trip_route.arrived_dt, trip_route.planned_dt + make_interval(mins => %s)) as fin,
                        (select route_station.station from route_station
                         where route_station.route = route.id and route_station.have_stop
                         order by route_station.seq
@@ -77,49 +88,35 @@ final class WagonTimelineSql {
                         where route_station.route = route.id and route_station.have_stop
                         order by route_station.seq desc
                         limit 1) as arrival_station
-                from trip
-                join route on route.id = trip.route
-                where trip.id = any(:trips)
-                """.formatted(RouteSql.DURATION);
-    }
-
-    /** Неотменённые рейсы поезда с началом и концом (фактическим или плановым). Параметры train, cancelled. */
-    static String trainTrips() {
-        return """
-                select trip.id,
-                       coalesce(trip.departed_dt, trip.planned_dt) as beg,
-                       coalesce(trip.arrived_dt, trip.planned_dt + make_interval(mins => %s)) as fin
-                from trip
-                join route on route.id = trip.route
-                where trip.train = :train and trip.trip_status_type <> :cancelled
+                from trip_route
+                join route on route.id = trip_route.route
+                where trip_route.id = any(:tripRoutes)
                 """.formatted(RouteSql.DURATION);
     }
 
     /**
-     * Вагоны поезда, которые были, есть или будут в нём между beg и fin (по обоим слоям), по номеру в поезде и номеру
-     * вагона. Параметры train, beg (у рейса - конец предыдущего рейса поезда: берутся и вагоны, ушедшие до отправления),
-     * fin.
+     * Вагоны, которые были, есть или будут в составе маршрута рейса (по обоим слоям), по позиции в составе и номеру
+     * вагона. Параметр tripRoute.
      */
-    static String trainWagons() {
+    static String tripRouteWagons() {
         return """
-                select train_wagon.wagon
-                from train_wagon
-                join wagon on wagon.id = train_wagon.wagon
-                where train_wagon.train = :train and train_wagon.dbeg < :fin
-                  and (train_wagon.dend is null or train_wagon.dend > :beg)
-                group by train_wagon.wagon, wagon.number
-                order by min(train_wagon.num), wagon.number
+                select trip_route_wagon.wagon
+                from trip_route_wagon
+                join wagon on wagon.id = trip_route_wagon.wagon
+                where trip_route_wagon.trip_route = :tripRoute
+                group by trip_route_wagon.wagon, wagon.number
+                order by min(trip_route_wagon.seq), wagon.number
                 """;
     }
 
-    /** Вагоны поезда сейчас (слой «факт»), по номеру в поезде. Параметры train, kind. */
+    /** Вагоны поезда сейчас (слой «факт»), по номеру вагона. Параметры train, kind. */
     static String currentTrainWagons() {
         return """
                 select train_wagon.wagon
                 from train_wagon
+                join wagon on wagon.id = train_wagon.wagon
                 where train_wagon.train = :train and train_wagon.kind = :kind and train_wagon.dend is null
-                order by train_wagon.num
+                order by wagon.number
                 """;
     }
-
 }

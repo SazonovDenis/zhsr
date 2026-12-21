@@ -1,6 +1,6 @@
 package kz.zhsr.app.dto.timeline;
 
-import kz.zhsr.app.dto.ref.TrainRef;
+import kz.zhsr.app.dto.ref.TripRouteRef;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -20,8 +20,10 @@ public class TimelineEvent {
     private boolean fact;
     /** операция, которую готовит окно, ещё не записанная: на таймлайне её черта пунктиром */
     private boolean candidate;
-    /** поезд прицепки или отцепки; у передачи null */
-    private TrainRef train;
+    /** записанный план, выполнение которого отметит окно: время и подпись - как у операции окна, черта - плана */
+    private boolean marked;
+    /** маршрут рейса прицепки или отцепки; у передачи null */
+    private TripRouteRef tripRoute;
     /** где: станция прицепки или отцепки; у передачи - расположение «куда» (вид и место) */
     private long locationType;
     private Long place;

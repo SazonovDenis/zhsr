@@ -1,7 +1,6 @@
 package kz.zhsr.app.dto.wagon;
 
-import kz.zhsr.app.dto.ref.TrainRef;
-import kz.zhsr.app.dto.ref.TripRef;
+import kz.zhsr.app.dto.ref.TripRouteRef;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -18,13 +17,11 @@ public class TransferChainStep {
     private int cause;
     /** время события; null - у текущего расположения */
     private OffsetDateTime dt;
-    /** поезд прицепки или отцепки; поезд прибывающего рейса */
-    private TrainRef train;
-    /** прибывающий рейс; у текущего расположения «в рейсе» - этот рейс */
-    private TripRef trip;
+    /** маршрут рейса прицепки, отцепки или прибытия; у текущего расположения «в рейсе» - этот маршрут рейса */
+    private TripRouteRef tripRoute;
     /** станция прицепки; у других шагов null */
     private Long station;
-    /** где вагон после шага: вид расположения (LocationType) и id по виду; null - в поезде вне рейса */
+    /** где вагон после шага: вид расположения (LocationType) и id по виду; null - неизвестно */
     private Long locationType;
     private Long place;
 }

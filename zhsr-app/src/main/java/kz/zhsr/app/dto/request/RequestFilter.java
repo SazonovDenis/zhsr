@@ -17,7 +17,7 @@ import java.util.List;
  * @param services   службы (service)
  * @param faultTypes неисправности (fault_type)
  * @param depot      текущее депо того, кто был исполнителем в момент первого выполнения (id); null - без ограничения
- * @param trip       рейс заявки
+ * @param trip       рейс заявки: заявки на любом его маршруте рейса
  * @param wagon      вагон заявки (id)
  * @param from       с этой даты включительно; null - без ограничения. Время подачи заявки; но если выбраны только
  *                   завершённые статусы ({@code RequestRights.ENDED_STATUSES}) или задан openAlways - время, когда

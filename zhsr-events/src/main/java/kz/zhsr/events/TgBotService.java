@@ -23,9 +23,10 @@ import java.util.Map;
  * <ul>
  *     <li>«/start &lt;токен&gt;» - ссылка подписки сотрудника (tg_link_token): чат привязывается к сотруднику и
  *     включается, прежний действующий чат сотрудника отключается;</li>
- *     <li>«/start w&lt;номер вагона&gt;» - QR-код вагона: чат подписывается на идущий или ближайший рейс вагона
- *     (tg_trip_subscription) и включается;</li>
- *     <li>«/start t&lt;id рейса&gt;» - кнопка на табло: чат подписывается на рейс, вагон неизвестен;</li>
+ *     <li>«/start w&lt;номер вагона&gt;» - QR-код вагона: чат подписывается на выполняющийся или ближайший маршрут
+ *     рейса вагона (tg_trip_route_subscription) и включается;</li>
+ *     <li>«/start t&lt;id маршрута рейса&gt;» - кнопка на табло: чат подписывается на маршрут рейса, вагон
+ *     неизвестен;</li>
  *     <li>другое - подсказка, что делать.</li>
  * </ul>
  * Бот отвечает в чате сотрудника на языке приложения сотрудника (usr.lang), в чате пассажира - на языке Telegram.
@@ -125,7 +126,7 @@ public class TgBotService {
         return TgText.linked(usrLang == null ? lang : TgLang.of(usrLang), u.getString("full_name"));
     }
 
-    /** QR-код вагона: подписать чат на идущий или ближайший рейс вагона. */
+    /** QR-код вагона: подписать чат на выполняющийся или ближайший маршрут рейса вагона. */
     private String subscribeWagon(long chat, String number, String lang) throws Exception {
         DbRec wagon = db.loadRec("wagon", Map.of("number", number));
         List<DbRec> found = wagon == null ? List.of()
@@ -137,29 +138,31 @@ public class TgBotService {
     }
 
     /**
-     * Подписать чат на рейс: только рейс, который ещё не отправился; отменённый или отправившийся - ответ без подписки.
+     * Подписать чат на маршрут рейса: только маршрут рейса, который ещё не отправился; отменённый или отправившийся -
+     * ответ без подписки.
      *
      * @param wagon       вагон пассажира; null - неизвестен (кнопка на табло)
      * @param wagonNumber номер вагона для ответа; null - вагон неизвестен
      */
-    private String subscribe(long chat, long trip, Long wagon, String wagonNumber, String lang) throws Exception {
-        DbRec t = db.loadSqlRec(EventsSql.trip(), Map.of("trip", trip));
+    private String subscribe(long chat, long tripRoute, Long wagon, String wagonNumber, String lang)
+            throws Exception {
+        DbRec t = db.loadSqlRec(EventsSql.tripRoute(), Map.of("tripRoute", tripRoute));
         if (t == null) {
             return TgText.passengerTripNotFound(lang);
         }
         if (t.getLong("trip_status_type") == TripStatus.CANCELLED) {
-            return TgText.passengerTripCancelled(lang, t.getString("train_number"), t.getString("name"));
+            return TgText.passengerTripCancelled(lang, t.getString("route_number"), t.getString("name"));
         }
         if (t.getDateTimeTZ("departed_dt") != null) {
-            return TgText.passengerAlreadyDeparted(lang, t.getString("train_number"), t.getString("name"),
+            return TgText.passengerAlreadyDeparted(lang, t.getString("route_number"), t.getString("name"),
                     t.getDateTimeTZ("departed_dt"));
         }
         Map<String, Object> params = new HashMap<>();
         params.put("tgChat", chat);
-        params.put("trip", trip);
+        params.put("tripRoute", tripRoute);
         params.put("wagon", wagon);
         db.execSql(EventsSql.subscribe(), params);
-        return TgText.passengerSubscribed(lang, t.getString("train_number"), t.getString("name"),
+        return TgText.passengerSubscribed(lang, t.getString("route_number"), t.getString("name"),
                 t.getDateTimeTZ("departure"), wagonNumber);
     }
 

@@ -4,7 +4,7 @@
   </button>
 
   <BottomSheet v-model:show="open" :title="t('Не принято')">
-    <div class="queued-refusal__error">{{ t(item.error) }}</div>
+    <div class="queued-refusal__error">{{ msgText(item.error, item.errorParams) }}</div>
     <div>{{ t('Сервер не примет эту запись, повторять отправку бесполезно') }}</div>
     <template #buttons>
       <q-btn
@@ -34,6 +34,7 @@ import { ref } from 'vue'
 
 import { t } from '@/boot/i18n'
 import StatusBadge from '@/shared/components/StatusBadge.vue'
+import { msgText } from '@/shared/errors'
 import type { OutboxKind } from '@/shared/db/db'
 import type { OutboxItem } from '@/shared/offline/outbox'
 import { removeQueued } from '@/shared/offline/outbox'

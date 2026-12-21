@@ -26,8 +26,8 @@ final class TransferSql {
             select wagon.id, wagon.number, wagon.wagon_type, wagon.model_type, wagon_relation.depot,
                    wagon_relation.section,
                    wagon_info.location_type,
-                   coalesce(wagon_info.station, wagon_info.depot, wagon_info.yard, wagon_info.trip) as place,
-                   wagon_info.trip, wagon_info.dbeg_location, wagon_info.wagon_status_type,
+                   coalesce(wagon_info.station, wagon_info.depot, wagon_info.yard, wagon_info.trip_route) as place,
+                   wagon_info.trip_route, wagon_info.dbeg_location, wagon_info.wagon_status_type,
                    wagon_info.dbeg_status, wagon_info.wagon_responsible,
                    wagon_info.run_km, wagon.initial_run_km,
                    (select transfer_act.number
@@ -86,10 +86,10 @@ final class TransferSql {
 
     /**
      * Вагоны, которые могут оказаться в расположении к плановому времени: стоят в нём сейчас или придут по ожидающему
-     * плану передачи, а на станцию - ещё по плану отцепки или в составе поезда (по ожидаемому составу), рейс которого прибывает на эту станцию.
-     * Успеет ли вагон ко времени плана, показывают предупреждения. Параметры: station, depot, yard (два из них null),
-     * pending; waitingKind, waiting - слой и состояние ожидающего плана передачи и плана поезда; states - состояния
-     * рейсов «план» и «выполняется»; detach - вид изменения «отцепка».
+     * плану передачи, а на станцию - ещё по плану отцепки или в ожидаемом составе маршрута рейса, который прибывает на
+     * эту станцию. Успеет ли вагон ко времени плана, показывают предупреждения. Параметры: station, depot, yard (два из
+     * них null), pending; waitingKind, waiting - слой и состояние ожидающего плана передачи и плана состава; states -
+     * состояния маршрутов рейса «план» и «выполняется»; detach - вид изменения «отцепка».
      */
     static String expectedWagons() {
         return WAGONS + """
@@ -98,19 +98,22 @@ final class TransferSql {
                                    where transfer_wagon.kind = :waitingKind and transfer_wagon.plan_status = :waiting
                                      and (transfer_wagon.to_station = :station or transfer_wagon.to_depot = :depot
                                           or transfer_wagon.to_yard = :yard))
-                   or wagon.id in (select train_wagon_change_item.wagon from train_wagon_change
-                                   join train_wagon_change_item
-                                       on train_wagon_change_item.train_wagon_change = train_wagon_change.id
-                                   where train_wagon_change.kind = :waitingKind
-                                     and train_wagon_change.plan_status = :waiting
-                                     and train_wagon_change_item.change_type = :detach
-                                     and train_wagon_change.station = :station)
-                   or wagon.id in (select train_wagon.wagon from train_wagon
-                                   join trip on trip.train = train_wagon.train
-                                   where train_wagon.kind = :waitingKind and train_wagon.dend is null
-                                     and trip.trip_status_type = any(:states)
+                   or wagon.id in (select trip_route_wagon_change_item.wagon from trip_route_wagon_change
+                                   join trip_route_wagon_change_item
+                                       on trip_route_wagon_change_item.trip_route_wagon_change
+                                          = trip_route_wagon_change.id
+                                   left join route_station
+                                       on route_station.id = trip_route_wagon_change.route_station
+                                   where trip_route_wagon_change.kind = :waitingKind
+                                     and trip_route_wagon_change.plan_status = :waiting
+                                     and trip_route_wagon_change_item.change_type = :detach
+                                     and coalesce(trip_route_wagon_change.station, route_station.station) = :station)
+                   or wagon.id in (select trip_route_wagon.wagon from trip_route_wagon
+                                   join trip_route on trip_route.id = trip_route_wagon.trip_route
+                                   where trip_route_wagon.kind = :waitingKind and trip_route_wagon.dend is null
+                                     and trip_route.trip_status_type = any(:states)
                                      and (select route_station.station from route_station
-                                          where route_station.route = trip.route and route_station.have_stop
+                                          where route_station.route = trip_route.route and route_station.have_stop
                                           order by route_station.seq desc
                                           limit 1) = :station)
                 order by wagon.number
@@ -174,11 +177,12 @@ final class TransferSql {
     }
 
     /**
-     * Текущее расположение сотрудников. Поля: usr, station, depot, yard, trip. Параметр: usrs.
+     * Текущее расположение сотрудников. Поля: usr, station, depot, yard, trip_route. Параметр: usrs.
      */
     static String usersLocation() {
         return """
-                select usr_location.usr, usr_location.station, usr_location.depot, usr_location.yard, usr_location.trip
+                select usr_location.usr, usr_location.station, usr_location.depot, usr_location.yard,
+                       usr_location.trip_route
                 from usr_location
                 where usr_location.dend is null and usr_location.usr = any(:usrs)
                 """;

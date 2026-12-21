@@ -1,14 +1,14 @@
 import { date } from 'quasar'
 import { computed, ref, shallowRef } from 'vue'
 
-import type { WagonProblemQuery } from '@/api/trains'
+import type { WagonProblemQuery } from '@/api/composition'
 import type { CouplingWagon, TripCrew } from '@/api/trips'
-import { coupleWagons, fetchCouplingWagons, fetchTripCrew } from '@/api/trips'
+import { coupleWagons, fetchCouplingWagons, fetchTripRouteCrew } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import type { Busy } from '@/shared/busy'
 import type { ChoiceItem } from '@/shared/components/choice/choice'
 import { LocationType } from '@/shared/constants/systemDicts'
-import { TrainWagonChangeType } from '@/shared/constants/TrainWagonChange'
+import { TripRouteWagonChangeType } from '@/shared/constants/TripRouteWagonChange'
 import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
@@ -17,7 +17,7 @@ import { useWagonProblems } from '@/shared/trains/useWagonProblems'
 import { attachNums, repeatedNum } from '@/shared/trains/wagonNums'
 import { phraseText } from '@/shared/trains/phrase'
 import { planProblemPhrase } from '@/shared/trains/wagonProblemText'
-import { tripRefDatedText } from '@/shared/trips/tripRefText'
+import { tripRouteRefDatedText } from '@/shared/trips/tripRefText'
 import { currentUser, loadCurrentUser } from '@/shared/user'
 import { stationSection } from '@/shared/section'
 import { placeText } from '@/shared/wagonPlace'
@@ -26,15 +26,15 @@ import { placeText } from '@/shared/wagonPlace'
 export const SEQ_END = Number.MAX_SAFE_INTEGER
 
 /**
- * Прицепка или отцепка в рейсе сразу, без плана (Ф-АКТ-01) — для экрана телефона: рейс,
+ * Прицепка или отцепка в маршруте рейса сразу, без плана (Ф-АКТ-01) — для экрана телефона: маршрут рейса,
  * промежуточные остановки, позиция прицепки, основания и примечания (приказ, причина), ответственные за вагоны,
  * список вагонов и оформление. Остановка по умолчанию — станция пользователя, если она среди промежуточных остановок.
  * Прицепка ставит вагоны подряд с выбранной позиции, вагоны с неё сдвигаются назад; отцепка сдвигает вагоны за
  * отцепленным вперёд. Ответственные — у каждого вагона свои (submitEach). Проверки — на сервере: вагоны
  * списка отмечаются любые. До сохранения — предупреждения, что будет мешать планам вагонов (problemRows, notesOf, warnText).
  */
-export function useCoupling(tripId: number, attach: boolean, busy: Busy) {
-  const type = attach ? TrainWagonChangeType.ATTACH : TrainWagonChangeType.DETACH
+export function useCoupling(tripRoute: number, attach: boolean, busy: Busy) {
+  const type = attach ? TripRouteWagonChangeType.ATTACH : TripRouteWagonChangeType.DETACH
   const crew = shallowRef<TripCrew | null>(null)
   const wagons = shallowRef<CouplingWagon[]>([])
   // остановка маршрута — route_station.id: станция может встречаться в маршруте дважды
@@ -50,7 +50,7 @@ export function useCoupling(tripId: number, attach: boolean, busy: Busy) {
 
   /** Промежуточные остановки маршрута: id — route_station.id, текст — станция. */
   const stops = computed(() => {
-    const trip = crew.value?.trip
+    const trip = crew.value?.tripRoute
     if (!trip) return []
     return trip.routeStations
       .map((id, i) => ({ id, station: trip.stops[i]!, text: dictManager.getValue('Station', trip.stops[i]) }))
@@ -60,10 +60,10 @@ export function useCoupling(tripId: number, attach: boolean, busy: Busy) {
   /** Станция выбранной остановки — id справочника Station; не выбрана — null. */
   const station = computed(() => stops.value.find((s) => s.id === stop.value)?.station ?? null)
 
-  /** Вагоны, которые едут в поезде рейса, по позиции: из них позиции прицепки. */
+  /** Вагоны, которые едут в составе маршрута рейса, по позиции: из них позиции прицепки. */
   const riding = computed(() => (crew.value?.wagons ?? []).filter((w) => w.riding).sort((a, b) => a.seq - b.seq))
 
-  /** Позиции прицепки: «перед №3 — 12345» … «в конец»; №3 — номер в поезде. */
+  /** Позиции прицепки: «перед №3 — 12345» … «в конец»; №3 — номер в составе. */
   const seqChoices = computed<ChoiceItem[]>(() => [
     ...riding.value.map((w, i) => ({
       id: i + 1,
@@ -93,32 +93,28 @@ export function useCoupling(tripId: number, attach: boolean, busy: Busy) {
     else next.set(wagon, num)
     chosenNums.value = next
   }
-  /** Номер, занятый в поезде или заданный двум вагонам; таких нет — null. */
+  /** Номер, занятый в составе или заданный двум вагонам; таких нет — null. */
   const busyNum = () => repeatedNum([...riding.value.map((w) => w.num), ...nums.value.values()])
 
   const whereText = (w: CouplingWagon) =>
     w.locationType === LocationType.TRIP
-      ? t('в поезде')
+      ? t('в составе')
       : w.busy
-        ? `${placeText(w.locationType, w.place)} • ${t('в поезде {train}', { train: w.busy.train.name })}${
-            w.busy.trip ? `, ${t('рейс {trip}', { trip: tripRefDatedText(w.busy.trip) })}` : ''
-          }`
+        ? `${placeText(w.locationType, w.place)} • ${t('в маршруте {trip}', { trip: tripRouteRefDatedText(w.busy.tripRoute) })}`
         : w.available
           ? placeText(w.locationType, w.place)
           : `${placeText(w.locationType, w.place)} • ${t('сначала передача на станцию')}`
 
   /** Запрос предупреждений о прицепке или отцепке вагонов (id); остановка не выбрана — запрашивать нечего. */
   function problemQuery(ids: number[]): WagonProblemQuery | null {
-    const train = crew.value?.trip.train
-    if (!train || !stop.value || !station.value) return null
+    if (!crew.value || !stop.value || !station.value) return null
     const at = new Date(time.value ?? '')
     return {
-      train: train.id,
+      tripRoute,
       wagons: ids,
       changeType: type,
       fact: true,
       time: Number.isNaN(at.getTime()) ? null : isoDateTime(at),
-      station: station.value,
       routeStation: stop.value,
       plan: null,
     }
@@ -145,16 +141,16 @@ export function useCoupling(tripId: number, attach: boolean, busy: Busy) {
 
   async function loadWagons() {
     selected.value = []
-    wagons.value = attach && !station.value ? [] : await fetchCouplingWagons(tripId, type, station.value)
+    wagons.value = attach && !station.value ? [] : await fetchCouplingWagons(tripRoute, type, station.value)
   }
 
-  /** Загрузить рейс и вагоны; ошибка — в error. */
+  /** Загрузить маршрут рейса и вагоны; ошибка — в error. */
   async function load() {
     error.value = null
     try {
       await busy.run(async () => {
         const [data, user] = await Promise.all([
-          fetchTripCrew(tripId),
+          fetchTripRouteCrew(tripRoute),
           loadCurrentUser(),
           dictManager.prepareDicts('Station', 'Depot', 'Yard', 'WagonType'),
         ])
@@ -218,7 +214,7 @@ export function useCoupling(tripId: number, attach: boolean, busy: Busy) {
     try {
       let at = attach && seq.value <= riding.value.length ? seq.value : null
       for (const g of groups.values()) {
-        await coupleWagons(tripId, {
+        await coupleWagons(tripRoute, {
           changeType: type,
           routeStation: stop.value,
           comment: comment.value,

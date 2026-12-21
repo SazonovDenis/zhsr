@@ -23,7 +23,7 @@ public final class PasswordPolicy {
             throw ApiException.badRequest("Задайте пароль");
         }
         if (password.length() < MIN_LENGTH) {
-            throw ApiException.badRequest("Пароль - не короче " + MIN_LENGTH + " символов");
+            throw ApiException.badRequest("Пароль - не короче {n} символов", "n", MIN_LENGTH);
         }
     }
 

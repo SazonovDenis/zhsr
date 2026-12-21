@@ -23,7 +23,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import type { TrainChange } from '@/api/trains'
+import type { CompositionChange } from '@/api/composition'
 import { t } from '@/boot/i18n'
 import { dictManager } from '@/shared/dict/DictManager'
 import { formatDateTime } from '@/shared/format'
@@ -48,11 +48,18 @@ import {
  * @prop facts      известные факты поезда или рейса: факт не удалить, пока после него есть факты того же вагона
  * @prop disable    идёт другое действие
  */
-const props = withDefaults(defineProps<{ change: TrainChange; facts?: TrainChange[]; disable?: boolean }>(), {
-  facts: () => [],
-  disable: false,
-})
-const emit = defineEmits<{ mark: [change: TrainChange]; cancel: [change: TrainChange]; undo: [change: TrainChange] }>()
+const props = withDefaults(
+  defineProps<{ change: CompositionChange; facts?: CompositionChange[]; disable?: boolean }>(),
+  {
+    facts: () => [],
+    disable: false,
+  },
+)
+const emit = defineEmits<{
+  mark: [change: CompositionChange]
+  cancel: [change: CompositionChange]
+  undo: [change: CompositionChange]
+}>()
 
 const waiting = computed(() => isWaiting(props.change))
 const deviation = computed(() => deviationText(props.change))

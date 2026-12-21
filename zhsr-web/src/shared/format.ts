@@ -1,16 +1,41 @@
 import { i18n, t } from '@/boot/i18n'
+import { MONTHS_SHORT } from '@/shared/locale'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
+function monthName(d: Date): string {
+  return MONTHS_SHORT[i18n.global.locale.value][d.getMonth()]!
+}
+
 /**
- * Дата и время для показа: «28.10 21:00»; год показывается, только если он не текущий. Пусто — прочерк. Между датой и
- * временем — неразрывный пробел: дата не отделяется от времени переносом строки.
+ * День для показа: «20 дек»; год — «20 дек 2025»: withYear — всегда, иначе только если год не текущий. Пробелы
+ * неразрывные: месяц не отрывается от числа переносом строки.
+ */
+export function formatDay(d: Date, withYear = false): string {
+  const year = withYear || d.getFullYear() !== new Date().getFullYear() ? `\u00a0${d.getFullYear()}` : ''
+  return `${d.getDate()}\u00a0${monthName(d)}${year}`
+}
+
+/** Дата ISO «2026-10-30» (или начало ISO-момента) для показа с годом: «30 окт 2026»; пусто — прочерк. */
+export function formatIsoDate(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number)
+  return formatDay(new Date(y!, m! - 1, d), true)
+}
+
+/** Время «21:00». */
+export function formatClock(d: Date): string {
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/**
+ * Дата и время для показа: «28 окт 21:00»; год показывается, только если он не текущий. Пусто — прочерк. Между датой
+ * и временем — неразрывный пробел: дата не отделяется от времени переносом строки.
  */
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return '—'
   const d = new Date(iso)
-  const year = d.getFullYear() !== new Date().getFullYear() ? `.${d.getFullYear()}` : ''
-  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}${year}\u00a0${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return `${formatDay(d)}\u00a0${formatClock(d)}`
 }
 
 /**

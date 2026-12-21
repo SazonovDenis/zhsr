@@ -1,9 +1,10 @@
 package kz.zhsr.app.controller;
 
-import kz.zhsr.app.dto.ref.UserRef;
+import kz.zhsr.app.dto.composition.CompositionChange;
 import kz.zhsr.app.dto.trip.ConductorCandidate;
-import kz.zhsr.app.dto.trip.StaffCandidate;
 import kz.zhsr.app.dto.trip.CouplingWagon;
+import kz.zhsr.app.dto.trip.StaffCandidate;
+import kz.zhsr.app.dto.trip.TripCard;
 import kz.zhsr.app.dto.trip.TripCrew;
 import kz.zhsr.app.dto.trip.TripCrewDuties;
 import kz.zhsr.app.dto.trip.TripResponsibles;
@@ -22,9 +23,9 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * Рейс: создание, правка, отмена, бригада, отправление, прибытие, прицепка и отцепка в рейсе; вагоны поезда - в
- * {@link TrainController}; список рейсов - в
- * {@link ListController}.
+ * Рейс (/trips): создание, правка, отмена, бригада рейса. Маршрут рейса (/trip-routes): отмена, готовность,
+ * отправление, прибытие, ответственные, прицепка и отцепка в пути. Состав маршрута рейса - в
+ * {@link CompositionController}; список рейсов - в {@link ListController}.
  */
 @RestController
 public class TripController {
@@ -37,6 +38,8 @@ public class TripController {
         this.couplingService = couplingService;
     }
 
+    // --- рейс
+
     @PostMapping("/trips")
     public TripRow create(@RequestBody TripService.TripBody body) throws Exception {
         return tripService.create(body);
@@ -47,25 +50,27 @@ public class TripController {
         return tripService.update(id, body);
     }
 
+    /** Что отменит правка рейса: планы операций с составом маршрутов рейса. */
+    @PostMapping("/trips/{id}/update-preview")
+    public List<CompositionChange> updatePreview(@PathVariable long id, @RequestBody TripService.TripBody body)
+            throws Exception {
+        return tripService.updatePreview(id, body);
+    }
+
     @PostMapping("/trips/{id}/cancel")
     public TripRow cancel(@PathVariable long id) throws Exception {
         return tripService.cancel(id);
     }
 
-    @GetMapping("/trips/{id}/coupling-wagons")
-    public List<CouplingWagon> couplingWagons(@PathVariable long id, @RequestParam int type,
-                                              @RequestParam(required = false) Long station) throws Exception {
-        return couplingService.wagons(id, type, station);
-    }
-
-    @PostMapping("/trips/{id}/coupling")
-    public TripCrew couple(@PathVariable long id, @RequestBody CouplingService.CouplingBody body) throws Exception {
-        return couplingService.couple(id, body);
+    /** Удалить, если у маршрутов рейса нет данных: иначе 409 с причиной. */
+    @DeleteMapping("/trips/{id}")
+    public void delete(@PathVariable long id) throws Exception {
+        tripService.delete(id);
     }
 
     @GetMapping("/trips/{id}/crew")
-    public TripCrew crew(@PathVariable long id) throws Exception {
-        return tripService.crew(id);
+    public TripCard card(@PathVariable long id) throws Exception {
+        return tripService.card(id);
     }
 
     @GetMapping("/trips/{id}/conductor-candidates")
@@ -78,37 +83,9 @@ public class TripController {
         return tripService.staffCandidates(id, duty);
     }
 
-
     @PutMapping("/trips/{id}/crew")
-    public TripCrew setCrew(@PathVariable long id, @RequestBody TripService.CrewBody body) throws Exception {
+    public TripCard setCrew(@PathVariable long id, @RequestBody TripService.CrewBody body) throws Exception {
         return tripService.setCrew(id, body);
-    }
-
-    @PostMapping("/trips/{id}/ready")
-    public TripCrew markReady(@PathVariable long id, @RequestBody TripService.ReadyBody body) throws Exception {
-        return tripService.markReady(id, body);
-    }
-
-    @PostMapping("/trips/{id}/depart")
-    public TripCrew depart(@PathVariable long id, @RequestBody TripService.MarkBody body) throws Exception {
-        return tripService.depart(id, body);
-    }
-
-    @PostMapping("/trips/{id}/arrive")
-    public TripCrew arrive(@PathVariable long id, @RequestBody TripService.MarkBody body) throws Exception {
-        return tripService.arrive(id, body);
-    }
-
-    @GetMapping("/trips/{id}/responsibles")
-    public TripResponsibles responsibles(@PathVariable long id, @RequestParam(required = false) Integer layer)
-            throws Exception {
-        return tripService.responsibles(id, layer);
-    }
-
-    @PostMapping("/trips/{id}/responsibles")
-    public TripResponsibles saveResponsibles(@PathVariable long id, @RequestBody TripService.ResponsiblesBody body)
-            throws Exception {
-        return tripService.saveResponsibles(id, body);
     }
 
     @GetMapping("/trips/{id}/crew-duties")
@@ -127,30 +104,73 @@ public class TripController {
         return tripService.cancelCrewDutiesChange(id);
     }
 
-    @PutMapping("/trips/{id}/depart")
+    // --- маршрут рейса
+
+    @PostMapping("/trip-routes/{id}/cancel")
+    public TripRow cancelRoute(@PathVariable long id) throws Exception {
+        return tripService.cancelRoute(id);
+    }
+
+    @GetMapping("/trip-routes/{id}/crew")
+    public TripCrew routeCrew(@PathVariable long id) throws Exception {
+        return tripService.routeCrew(id);
+    }
+
+    @GetMapping("/trip-routes/{id}/coupling-wagons")
+    public List<CouplingWagon> couplingWagons(@PathVariable long id, @RequestParam int type,
+                                              @RequestParam(required = false) Long station) throws Exception {
+        return couplingService.wagons(id, type, station);
+    }
+
+    @PostMapping("/trip-routes/{id}/coupling")
+    public TripCrew couple(@PathVariable long id, @RequestBody CouplingService.CouplingBody body) throws Exception {
+        return couplingService.couple(id, body);
+    }
+
+    @PostMapping("/trip-routes/{id}/ready")
+    public TripCrew markReady(@PathVariable long id, @RequestBody TripService.ReadyBody body) throws Exception {
+        return tripService.markReady(id, body);
+    }
+
+    @PostMapping("/trip-routes/{id}/depart")
+    public TripCrew depart(@PathVariable long id, @RequestBody TripService.MarkBody body) throws Exception {
+        return tripService.depart(id, body);
+    }
+
+    @PutMapping("/trip-routes/{id}/depart")
     public TripCrew retimeDeparture(@PathVariable long id, @RequestBody TripService.MarkBody body) throws Exception {
         return tripService.retimeDeparture(id, body);
     }
 
-    @DeleteMapping("/trips/{id}/depart")
+    @DeleteMapping("/trip-routes/{id}/depart")
     public TripCrew cancelDeparture(@PathVariable long id) throws Exception {
         return tripService.cancelDeparture(id);
     }
 
-    @PutMapping("/trips/{id}/arrive")
+    @PostMapping("/trip-routes/{id}/arrive")
+    public TripCrew arrive(@PathVariable long id, @RequestBody TripService.MarkBody body) throws Exception {
+        return tripService.arrive(id, body);
+    }
+
+    @PutMapping("/trip-routes/{id}/arrive")
     public TripCrew retimeArrival(@PathVariable long id, @RequestBody TripService.MarkBody body) throws Exception {
         return tripService.retimeArrival(id, body);
     }
 
-    @DeleteMapping("/trips/{id}/arrive")
+    @DeleteMapping("/trip-routes/{id}/arrive")
     public TripCrew cancelArrival(@PathVariable long id) throws Exception {
         return tripService.cancelArrival(id);
     }
 
+    @GetMapping("/trip-routes/{id}/responsibles")
+    public TripResponsibles responsibles(@PathVariable long id, @RequestParam(required = false) Integer layer)
+            throws Exception {
+        return tripService.responsibles(id, layer);
+    }
 
-    /** Удалить, если на запись никто не ссылается: иначе 409 с причиной. */
-    @DeleteMapping("/trips/{id}")
-    public void delete(@PathVariable long id) throws Exception {
-        tripService.delete(id);
+    @PostMapping("/trip-routes/{id}/responsibles")
+    public TripResponsibles saveResponsibles(@PathVariable long id, @RequestBody TripService.ResponsiblesBody body)
+            throws Exception {
+        return tripService.saveResponsibles(id, body);
     }
 }

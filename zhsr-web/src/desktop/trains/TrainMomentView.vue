@@ -35,8 +35,14 @@ import type { CheckListShortage } from '@/api/checks'
 import { CheckTemplateCode, fetchCheckShortages } from '@/api/checks'
 import type { WagonRequestCount } from '@/api/requests'
 import { fetchOpenRequestCounts } from '@/api/requests'
-import type { TrainCard, TrainChange, TrainMoment, TrainMomentWagon, TrainWagon } from '@/api/trains'
-import { fetchTrainMoment } from '@/api/trains'
+import type {
+  TripComposition,
+  CompositionChange,
+  CompositionMoment,
+  CompositionMomentWagon,
+  CompositionWagon,
+} from '@/api/composition'
+import { fetchCompositionMoment } from '@/api/composition'
 import { t } from '@/boot/i18n'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import StatusBadge from '@/shared/components/StatusBadge.vue'
@@ -73,7 +79,7 @@ import {
   movedBySeq,
   planMoment,
 } from '@/shared/trains/trainJournal'
-import { TrainWagonKind } from '@/shared/constants/TrainWagonChange'
+import { TripRouteWagonKind } from '@/shared/constants/TripRouteWagonChange'
 import { currentUser, hasRole, isMe } from '@/shared/user'
 import TripResponsiblesDialog from '../trips/TripResponsiblesDialog.vue'
 import { departureIssues } from '@/shared/trains/departurePlans'
@@ -96,7 +102,7 @@ import type { ReadinessSource, ReadinessWagon } from './wagonReadiness'
 import { wagonReadiness } from './wagonReadiness'
 
 /** Строка состава на момент: вагон поезда; расположение, состояние и ответственные — на момент состава. */
-interface MomentRow extends Omit<TrainWagon, 'wagonStatusType' | 'dbegStatus'> {
+interface MomentRow extends Omit<CompositionWagon, 'wagonStatusType' | 'dbegStatus'> {
   key: number
   /** номер вагона в поезде; null — вагона в составе нет */
   num: number | null
@@ -109,7 +115,7 @@ interface MomentRow extends Omit<TrainWagon, 'wagonStatusType' | 'dbegStatus'> {
   /** пометки о прицепках и отцепках рейса — в режиме «С прошлым и будущим» */
   marks: WagonMark[]
   /** ожидающие планы вагона после момента */
-  plans: TrainChange[]
+  plans: CompositionChange[]
   /** выбранная запись журнала (changeKey): её план в ячейке выделен */
   selectedPlan: string | null
   /** выбранный на экране рейс */
@@ -148,7 +154,7 @@ interface MomentRow extends Omit<TrainWagon, 'wagonStatusType' | 'dbegStatus'> {
  */
 const props = withDefaults(
   defineProps<{
-    card: TrainCard
+    card: TripComposition
     selected: string | null
     future: boolean
     coupleReason: string
@@ -161,7 +167,7 @@ const props = withDefaults(
   { trip: null, mark: null, now: false },
 )
 const emit = defineEmits<{
-  detach: [wagon: TrainWagon, factAllowed: boolean, plan: boolean, at: string | null]
+  detach: [wagon: CompositionWagon, factAllowed: boolean, plan: boolean, at: string | null]
   select: [key: string]
   'pick-trip': [id: number]
   /** ответственные за вагон рейса изменены */
@@ -169,13 +175,13 @@ const emit = defineEmits<{
   /** выделенный вагон для панели поезда; null — вагон не выделен или показывать нечего */
   details: [value: MomentWagonDetails | null]
   /** действия с ожидающим планом из меню вагона — как в журнале */
-  mark: [change: TrainChange]
-  cancel: [change: TrainChange]
-  edit: [change: TrainChange]
+  mark: [change: CompositionChange]
+  cancel: [change: CompositionChange]
+  edit: [change: CompositionChange]
 }>()
 provide(MOMENT_PLANS, { select: (key) => emit('select', key), pickTrip: (id) => emit('pick-trip', id) })
 
-const change = computed<TrainChange | null>(
+const change = computed<CompositionChange | null>(
   () => props.card.changes.find((c) => changeKey(c) === props.selected) ?? null,
 )
 /** Показан состав на момент отметки рейса: отметка выбрана, запись журнала — нет. */
@@ -197,10 +203,16 @@ const moment = computed(() => {
 const after = computed<MomentWagon[]>(() => {
   if (change.value) return compositionAfter(props.card, change.value)
   const mark = props.mark
-  if (mark) return mark.fact ? compositionAt(props.card, TrainWagonKind.FACT, mark.dt) : expectedAt(props.card, mark.dt)
-  const trip = atTrip.value ? props.trip : null
-  if (!trip) return currentComposition(props.card)
-  return trip.fact ? compositionAt(props.card, TrainWagonKind.FACT, trip.at) : expectedAt(props.card, trip.at)
+  if (mark)
+    return mark.fact
+      ? compositionAt(props.card, mark.tripRoute.id, TripRouteWagonKind.FACT, mark.dt)
+      : expectedAt(props.card, mark.tripRoute.id, mark.dt)
+  const trip = props.trip
+  if (!trip) return []
+  if (!atTrip.value) return currentComposition(props.card, trip.id)
+  return trip.fact
+    ? compositionAt(props.card, trip.id, TripRouteWagonKind.FACT, trip.at)
+    : expectedAt(props.card, trip.id, trip.at)
 })
 
 const title = computed(() => {
@@ -208,18 +220,18 @@ const title = computed(() => {
   if (!c && props.mark)
     return t(
       props.mark.kind === 'departure'
-        ? 'Состав на момент отправления рейса {trip}'
-        : 'Состав на момент прибытия рейса {trip}',
-      { trip: props.mark.trip.trainNumber },
+        ? 'Состав на момент отправления маршрута {trip}'
+        : 'Состав на момент прибытия маршрута {trip}',
+      { trip: props.mark.tripRoute.routeNumber },
     )
-  if (atTrip.value) return t('Состав на момент отправления рейса {trip}', { trip: props.trip!.number })
-  if (!c) return t('Состав сейчас')
+  if (atTrip.value) return t('Состав на момент отправления маршрута {trip}', { trip: props.trip!.number })
+  if (!c) return t('Состав маршрута {trip} сейчас', { trip: props.trip?.number ?? '' })
   if (isSeq(c)) return t('Состав после записи: {what}', { what: changeKindText(c).toLowerCase() })
   return t('Состав после записи: {what} {number}', { what: changeKindText(c).toLowerCase(), number: c.wagon!.number })
 })
 
 /** Рейс не выбран — ожидающие планы после момента: после выбранного плана в порядке журнала; у текущего состава — все. */
-const plansAfter = computed<TrainChange[]>(() => {
+const plansAfter = computed<CompositionChange[]>(() => {
   const plans = journalOf(props.card).plans
   if (atMark.value) {
     const at = new Date(moment.value!).getTime()
@@ -233,7 +245,7 @@ const plansAfter = computed<TrainChange[]>(() => {
 const atDeparture = computed(() => {
   if (!props.trip) return false
   if (atTrip.value) return true
-  return atMark.value && props.mark!.kind === 'departure' && props.mark!.trip.id === props.trip.id
+  return atMark.value && props.mark!.kind === 'departure' && props.mark!.tripRoute.id === props.trip.id
 })
 /** Состав на отправление неотправленного рейса: только на нём — прогноз неготовностей по планам. */
 const forecast = computed(() => atDeparture.value && props.trip!.tripStatusType === TripStatus.PLANNED)
@@ -244,6 +256,7 @@ const issues = computed(() => {
   if (!atDeparture.value || !trip?.fact) return []
   return departureIssues(props.card, {
     id: trip.id,
+    routeNumber: trip.number,
     departedDt: trip.at,
     plannedDt: trip.plannedDt,
     departureRouteStation: trip.departureRouteStation,
@@ -289,13 +302,13 @@ const lines = computed(() => placeGhosts(presentIds.value, ghosts.value))
 const ids = computed(() => lines.value.map((x) => x.wagon))
 
 // данные вагонов на момент состава; key — для какого момента и вагонов они получены
-const state = shallowRef<(TrainMoment & { key: string }) | null>(null)
+const state = shallowRef<(CompositionMoment & { key: string }) | null>(null)
 const stateError = shallowRef<ShownError | null>(null)
 const stateLoading = ref(false)
 /** Что нужно загрузить; пусто — состав «сейчас» (данные вагонов уже в поезде) или вагонов нет. */
 const stateKey = computed(() =>
   moment.value && ids.value.length
-    ? `${moment.value} ${plan.value} ${props.trip?.id ?? ''} ${ids.value.join(',')}`
+    ? `${moment.value} ${plan.value} ${change.value?.tripRoute?.id ?? props.mark?.tripRoute.id ?? props.trip?.id ?? ''} ${ids.value.join(',')}`
     : '',
 )
 
@@ -311,7 +324,8 @@ async function loadState() {
   stateLoading.value = true
   try {
     // время — строкой сервера, без пересборки: с долями секунды запись, начатая этим моментом, уже действует
-    const data = await fetchTrainMoment(props.card.id, moment.value!, plan.value, ids.value, props.trip?.id ?? null)
+    const tripRoute = change.value?.tripRoute?.id ?? props.mark?.tripRoute.id ?? props.trip!.id
+    const data = await fetchCompositionMoment(tripRoute, moment.value!, plan.value, ids.value)
     if (stateKey.value === key) state.value = { ...data, key }
   } catch (e) {
     if (stateKey.value === key) stateError.value = shownError(e)
@@ -324,24 +338,24 @@ watch([stateKey, () => props.card, () => props.trip], loadState, { immediate: tr
 
 /** Планы после момента для колонки с вагонами, которых они касаются: у порядка и нумерации — кто меняет позицию или номер. */
 const plansWagons = computed(() => {
-  const wagonsOf = (c: TrainChange) => (c.wagon ? new Set([c.wagon.id]) : movedBySeq(props.card, c))
+  const wagonsOf = (c: CompositionChange) => (c.wagon ? new Set([c.wagon.id]) : movedBySeq(props.card, c))
   const trip = props.trip
   if (!trip) return plansAfter.value.map((c) => ({ c, wagons: wagonsOf(c) }))
   // выбран рейс — планы этого рейса, не выполненные к моменту; на отправлении отправленного рейса — все ожидающие
   const at = moment.value ? Date.parse(moment.value) : Date.now()
   const all = atDeparture.value && trip.fact
   const waiting = journalOf(props.card)
-    .plans.filter((c) => c.trip?.id === trip.id && (all || Date.parse(planMoment(props.card, c)) > at))
+    .plans.filter((c) => c.tripRoute?.id === trip.id && (all || Date.parse(planMoment(props.card, c)) > at))
     .map((c) => ({ c, wagons: wagonsOf(c) }))
   // выполненные позже момента — по факту, со временем плана
   const done = journalOf(props.card)
-    .facts.filter((c) => c.trip?.id === trip.id && c.plan !== null && Date.parse(c.dt) > at)
+    .facts.filter((c) => c.tripRoute?.id === trip.id && c.tripRouteWagonChangePlan !== null && Date.parse(c.dt) > at)
     .map((c) => ({ c: { ...c, dt: c.planDt ?? c.dt }, wagons: wagonsOf(c) }))
   return [...done, ...waiting].sort((a, b) => Date.parse(a.c.dt) - Date.parse(b.c.dt))
 })
 
 /** Планы вагона после момента. */
-function plansOf(wagon: number): TrainChange[] {
+function plansOf(wagon: number): CompositionChange[] {
   return plansWagons.value.filter((x) => x.wagons.has(wagon)).map((x) => x.c)
 }
 
@@ -349,8 +363,8 @@ const withPlans = computed(() => !!props.trip || props.future)
 
 const rows = computed<MomentRow[]>(() => {
   if (stateKey.value && state.value?.key !== stateKey.value) return []
-  const states = new Map<number, TrainMomentWagon>(state.value?.wagons.map((w) => [w.wagon, w]) ?? [])
-  const wagons = new Map(props.card.trainWagons.map((w) => [w.wagon, w]))
+  const states = new Map<number, CompositionMomentWagon>(state.value?.wagons.map((w) => [w.wagon, w]) ?? [])
+  const wagons = new Map(props.card.compositionWagons.map((w) => [w.wagon, w]))
   const inside = new Map(after.value.map((m) => [m.wagon.wagon, m]))
   return lines.value.flatMap(({ wagon: id, ghost }) => {
     const member = inside.get(id)
@@ -484,7 +498,7 @@ const columns = computed(() => [
     ? defineColumns<MomentRow>([
         {
           field: 'plans',
-          title: props.trip ? 'Запланировано на рейс' : 'Запланировано',
+          title: props.trip ? 'Запланировано на маршрут' : 'Запланировано',
           width: 'minmax(12rem, 1.4fr)',
           cell: CellMomentPlans,
         },
@@ -494,7 +508,8 @@ const columns = computed(() => [
 
 // передачу на станцию оформляют мастер депо, приёмщик и администратор
 const router = useRouter()
-const currentOf = (w: ReadinessWagon): ReadinessWagon => props.card.trainWagons.find((x) => x.wagon === w.wagon) ?? w
+const currentOf = (w: ReadinessWagon): ReadinessWagon =>
+  props.card.compositionWagons.find((x) => x.wagon === w.wagon) ?? w
 const transfer: ReadinessSource['transfer'] = {
   // расположение проверяется только на отправлении неотправленного рейса; без остановок у маршрута проверки нет
   inPlace: (w) =>
@@ -661,7 +676,7 @@ const conductors: ReadinessSource['conductors'] = {
   norm: (w) => norm.value.find((n) => n.number === w.number),
   reason: () => {
     const u = currentUser.value
-    const chief = u?.trip?.id === props.trip?.id && u?.trip?.crewDutyType === CrewDuty.LNP
+    const chief = u?.trip?.id === props.card.trip.id && u?.trip?.crewDutyType === CrewDuty.LNP
     if (!chief && ![RoleType.ADMIN, RoleType.WAGON_PLANNER, RoleType.CREW_PLANNER].some((r) => hasRole(u, r)))
       return t('Ответственных за вагоны меняют начальник поезда рейса и планировщики')
     // что и с какого времени меняется, выбирают в диалоге ответственных
@@ -671,26 +686,25 @@ const conductors: ReadinessSource['conductors'] = {
   view: (w) => void viewConductors(w),
 }
 
-// вагон занят в другом поезде: прицепка к этому поезду с введённым номером вагона
+// вагон занят в другом маршруте рейса: прицепка к этому маршруту рейса с введённым номером вагона
 const busy: ReadinessSource['busy'] = {
   reason: () => props.coupleReason,
   attach: (w) =>
     void router.push({
-      name: 'train-coupling',
-      params: { id: String(props.card.id), kind: 'attach' },
+      name: 'trip-coupling',
+      params: { id: String(props.trip!.id), kind: 'attach' },
       query: {
-        // как у кнопки «Прицепить вагоны»: рейс до отправления — план к отправлению рейса
+        // как у кнопки «Прицепить вагоны»: маршрут рейса до отправления — план к отправлению
         at: props.trip && !props.trip.fact ? props.trip.at : isoDateTime(new Date()),
-        trip: String(props.trip!.id),
         number: w.number,
       },
     }),
-  // другой поезд: с рейсом — его состав на отправление рейса, без — текущий состав; вагон выделен
-  openTrip: (train, trip, wagon) =>
+  // другой маршрут рейса: состав его рейса с этим маршрутом, вагон выделен
+  openTrip: (tripRoute, wagon) =>
     void router.push({
-      name: 'train-form',
-      params: { id: String(train) },
-      query: { ...(trip === null ? {} : { trip: String(trip) }), wagon: String(wagon) },
+      name: 'trip-composition',
+      params: { id: String(tripRoute.trip) },
+      query: { tripRoute: String(tripRoute.id), wagon: String(wagon) },
     }),
 }
 
@@ -711,7 +725,7 @@ watch(
     return {
       readiness: own ? { title, ...own } : null,
       plans: row.plans,
-      plansTitle: props.trip ? 'Запланировано на рейс' : 'Запланировано',
+      plansTitle: props.trip ? 'Запланировано на маршрут' : 'Запланировано',
       selectedPlan: props.selected,
       selectedTrip: props.trip?.id ?? null,
     }
@@ -723,7 +737,9 @@ watch(
 /** Меню вагона: в будущем — всегда, в прошлом — только у текущего состава. */
 const withMenu = computed(() => props.future || (!change.value && !atTrip.value && !props.mark))
 /** Вагоны в поезде сейчас по факту: их можно отцепить фактом. */
-const factWagons = computed(() => new Set(currentComposition(props.card).map((m) => m.wagon.wagon)))
+const factWagons = computed(
+  () => new Set(props.trip ? currentComposition(props.card, props.trip.id).map((m) => m.wagon.wagon) : []),
+)
 
 const DETACH = 'Отцепить вагон'
 const EDIT_PLAN = 'Редактировать план'
@@ -762,7 +778,7 @@ function detachActionOf(r: MomentRow): RowAction {
   if (r.ghost) return { label: DETACH, reason: t('Вагона нет в составе на этот момент'), run: () => {} }
   const fact = factWagons.value.has(r.wagon)
   const at = plan.value ? moment.value : null
-  const wagon = props.card.trainWagons.find((x) => x.wagon === r.wagon)!
+  const wagon = props.card.compositionWagons.find((x) => x.wagon === r.wagon)!
   return { label: DETACH, reason: props.coupleReason, run: () => emit('detach', wagon, fact, plan.value || !fact, at) }
 }
 const rowMenu = actionsMenu<MomentRow>([DETACH, ...PLAN_ACTIONS], actionsOf, [EDIT_PLAN])

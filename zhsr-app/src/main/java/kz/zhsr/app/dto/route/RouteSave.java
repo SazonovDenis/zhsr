@@ -6,7 +6,7 @@ import java.util.List;
 /**
  * Сохранение маршрута из редактора (Ф-МАР-01, Ф-МАР-02): атрибуты и точки маршрута.
  *
- * @param trainNumber    номер поезда
+ * @param routeNumber    номер маршрута
  * @param name           сообщение; пусто - из названий остановок через тире
  * @param routeKind      вид маршрута (константы RouteKind)
  * @param dbeg           дата начала действия
@@ -20,7 +20,7 @@ import java.util.List;
  *                       отправления
  */
 public record RouteSave(
-        String trainNumber,
+        String routeNumber,
         String name,
         Integer routeKind,
         LocalDate dbeg,

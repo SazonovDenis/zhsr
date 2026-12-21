@@ -57,8 +57,8 @@
             <span class="zs-mono">{{ r.wagon.number }}</span>
             <template v-if="r.wagon.wagonType"> • {{ dictManager.getValue('WagonType', r.wagon.wagonType) }}</template>
           </span>
-          <span>{{ t('Рейс') }}</span>
-          <span>{{ r.trip ? tripRefDatedText(r.trip) : '—' }}</span>
+          <span>{{ t('Маршрут рейса') }}</span>
+          <span>{{ r.tripRoute ? tripRouteRefDatedText(r.tripRoute) : '—' }}</span>
           <span>{{ t('Служба') }}</span>
           <span>{{ dictManager.getValue('Service', r.service) }}</span>
           <span>{{ t('Автор') }}</span>
@@ -309,7 +309,7 @@ import { useRequestCard } from '@/shared/requests/useRequestCard'
 import { currentUser, isMe } from '@/shared/user'
 import BottomSheet from '../components/BottomSheet.vue'
 import PwaPage from '../components/PwaPage.vue'
-import { tripRefDatedText } from '@/shared/trips/tripRefText'
+import { tripRouteRefDatedText } from '@/shared/trips/tripRefText'
 
 /**
  * Карточка заявки на телефоне: неисправность, статус, атрибуты, фото и история; внизу —

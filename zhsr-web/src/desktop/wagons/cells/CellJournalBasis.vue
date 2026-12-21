@@ -3,7 +3,7 @@
     <button v-if="row.checkList" type="button" class="cell-journal-basis__link q-pa-none" @click="openDocument">
       {{ basisText(row) }}
     </button>
-    <button v-else-if="row.basisTrip" type="button" class="cell-journal-basis__link q-pa-none" @click="openTrip">
+    <button v-else-if="row.basisTripRoute" type="button" class="cell-journal-basis__link q-pa-none" @click="openTrip">
       {{ basisText(row) }}
     </button>
     <span v-else>{{ basisText(row) }}</span>
@@ -16,12 +16,12 @@ import { useRouter } from 'vue-router'
 
 import type { CellProps } from '@/shared/components/table/types'
 import type { JournalRow } from '../journalColumns'
-import { openTripTrain } from '../../trips/openTripTrain'
+import { openTripComposition } from '../../trips/openTripComposition'
 import { basisText } from '../journalText'
 
 /**
  * Основание записи журнала: документ и причина из него. Отправление, прибытие, отцепка и прицепка — ссылка на
- * экран поезда с этим рейсом (журнал рейса); проверка и опись — ссылка на карточку в своём списке.
+ * экран состава рейса с этим маршрутом рейса; проверка и опись — ссылка на карточку в своём списке.
  */
 const props = defineProps<CellProps<JournalRow>>()
 
@@ -34,7 +34,8 @@ function openDocument() {
 }
 
 function openTrip() {
-  if (props.row.basisTrip) void openTripTrain(router, props.row.basisTrip.id)
+  const tr = props.row.basisTripRoute
+  if (tr) void openTripComposition(router, tr.trip, tr.id)
 }
 </script>
 

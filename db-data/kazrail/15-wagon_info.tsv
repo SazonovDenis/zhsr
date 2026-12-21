@@ -1,4 +1,4 @@
-wagon	dbeg_location	location_type	station	depot	yard	trip	dbeg_status	wagon_status_type	wagon_responsible	run_km	wagon_relation
+wagon	dbeg_location	location_type	station	depot	yard	trip_route	dbeg_status	wagon_status_type	wagon_responsible	run_km	wagon_relation
 1							2026-03-18 00:00:00+05:00	1		0	1
 2							2026-03-18 00:00:00+05:00	1		0	2
 3							2026-03-18 00:00:00+05:00	1		0	3

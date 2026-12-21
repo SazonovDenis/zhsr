@@ -80,13 +80,6 @@ final class StaffSql {
             where.add("exists (select 1 from trip_crew where trip_crew.usr = usr.id and trip_crew.trip = :trip)",
                     "trip", filter.trip());
         }
-        if (filter.train() != null) {
-            where.add("""
-                    exists (select 1 from trip_crew join trip on trip.id = trip_crew.trip
-                            where trip_crew.usr = usr.id and trip.train = :train and trip.trip_status_type = any(:active))""",
-                    "train", filter.train());
-            where.param("active", List.of(TripStatus.PLANNED, TripStatus.IN_PROGRESS));
-        }
         return where.query("""
                 select usr.id, usr.full_name, usr.login, usr.disabled, usr.created_dt,
                        usr.organization, branch.id as branch,
@@ -133,16 +126,17 @@ final class StaffSql {
     }
 
     /**
-     * Вагоны сотрудников по ожидающему плану ответственных на рейс (стадия - отправление) рейсов trips. Поля: usr,
-     * trip, wagon - по номеру вагона. Параметры: usrs, trips, plan, waiting, departure.
+     * Вагоны сотрудников по ожидающему плану ответственных на маршруты рейса (стадия - отправление) рейсов trips. Поля:
+     * usr, trip, wagon - по номеру вагона, без повторов. Параметры: usrs, trips, plan, waiting, departure.
      */
     static String planWagons() {
         return """
-                select wagon_responsible_usr.usr, wagon_responsible.trip, wagon_responsible.wagon
+                select distinct wagon_responsible_usr.usr, trip_route.trip, wagon_responsible.wagon, wagon.number
                 from wagon_responsible
                 join wagon_responsible_usr on wagon_responsible_usr.wagon_responsible = wagon_responsible.id
+                join trip_route on trip_route.id = wagon_responsible.trip_route
                 join wagon on wagon.id = wagon_responsible.wagon
-                where wagon_responsible_usr.usr = any(:usrs) and wagon_responsible.trip = any(:trips)
+                where wagon_responsible_usr.usr = any(:usrs) and trip_route.trip = any(:trips)
                   and wagon_responsible.kind = :plan and wagon_responsible.plan_status = :waiting
                   and wagon_responsible.trip_point = :departure
                 order by wagon.number

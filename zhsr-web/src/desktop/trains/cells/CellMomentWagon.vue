@@ -19,7 +19,7 @@
 </template>
 
 <script setup lang="ts">
-import type { TrainWagon } from '@/api/trains'
+import type { CompositionWagon } from '@/api/composition'
 import type { CellProps } from '@/shared/components/table/types'
 import { dictManager } from '@/shared/dict/DictManager'
 import type { WagonMark } from '@/shared/trains/tripWagonMarks'
@@ -28,7 +28,7 @@ import type { WagonMark } from '@/shared/trains/tripWagonMarks'
  * Вагон в составе поезда: номер в поезде (num; у строки без num его нет), рядом номер вагона жирным, под ним пометки о выполненных прицепках и отцепках рейса, тип и модель. Пометок
  * «по плану» нет: планы — в колонке «Запланировано на рейс».
  */
-defineProps<CellProps<TrainWagon & { marks?: WagonMark[]; num?: number | null }>>()
+defineProps<CellProps<CompositionWagon & { marks?: WagonMark[]; num?: number | null }>>()
 </script>
 
 <style scoped lang="scss">

@@ -26,12 +26,12 @@
               :values="nodes"
               @update:model-value="setNode($event as number | null)"
             />
-            <InfoBox v-if="foreignNode && !act" kind="warning" class="q-mt-xs">
+            <InfoPanel v-if="foreignNode && !act" kind="warning" class="q-mt-xs">
               <span>{{ t('Это не ваш участок') }}</span
               ><template v-if="ownNodeName"
                 >{{ ', ' + t('ваше депо в') + ' ' }}<span class="text-weight-bold">{{ ownNodeName }}</span></template
               >.
-            </InfoBox>
+            </InfoPanel>
           </FormField>
           <FormField label="Откуда">
             <CbList
@@ -85,6 +85,7 @@
               date-text="Плановое время передачи"
               :disabled="!node || kind === 'view'"
             />
+            <PastTimeNote v-if="kind !== 'view'" :time="planTime" />
           </FormField>
           <FormField v-else label="Время акта">
             <DatePicker v-model="factTime" with-time date-text="Время акта" :disabled="!node || kind === 'view'" />
@@ -117,7 +118,7 @@
               :role="toRole"
             />
             <!-- кто кому сдаёт и в один или два шага -->
-            <InfoBox
+            <InfoPanel
               v-if="toCode && modeParts.length"
               :kind="modeWarning ? 'warning' : 'info'"
               :class="{ 'q-mt-xs': receiverShown }"
@@ -128,7 +129,7 @@
                 :class="part.bold ? 'text-weight-bold' : 'text-weight-regular'"
                 >{{ part.text }}</span
               >
-            </InfoBox>
+            </InfoPanel>
           </FormField>
           <FormField v-if="kind !== 'view'" label="Основания, примечания">
             <NoteInput v-model="comment" :rows="2" />
@@ -181,12 +182,7 @@
             />
           </template>
           <!-- расписание: таймлайн отмеченных вагонов с будущей передачей, а пока никто не отмечен - всех вагонов списка -->
-          <WagonTimelinePanel
-            v-else-if="scheduleQuery"
-            :query="scheduleQuery"
-            period
-            class="transfer__schedule"
-          >
+          <WagonTimelinePanel v-else-if="scheduleQuery" :query="scheduleQuery" period class="transfer__schedule">
             <!-- «с имуществом / без имущества» - тот же выбор, что в колонке «Передача» таблицы -->
             <template #wagon="{ wagon }">
               <CellTransferProperty
@@ -199,9 +195,18 @@
         </div>
 
         <!-- цепочка событий выбранного вагона: плану нужен вагон, который окажется в «откуда» позже -->
-        <TransferChain v-if="kind === 'new' && plan && viewMode === 'wagons'" :wagon="focused" :number="focusedNumber" :from="from" />
+        <TransferChain
+          v-if="kind === 'new' && plan && viewMode === 'wagons'"
+          :wagon="focused"
+          :number="focusedNumber"
+          :from="from"
+        />
       </div>
 
+      <!-- то, что отклонит сохранение, — проверка сервера по вагонам -->
+      <InfoPanel v-if="blockerLines.length > 0" kind="error" subtitle="Невозможно выполнить" class="q-mt-sm">
+        <div v-for="(line, i) in blockerLines" :key="i">{{ line }}</div>
+      </InfoPanel>
       <WagonProblemList v-if="focused === null && problemRows.length > 0" :rows="problemRows" class="q-mt-sm" />
       <ErrorBox v-if="problemsError" :error="problemsError" class="q-mt-sm" />
       <ErrorBox v-if="error" :error="error" class="q-mt-sm" />
@@ -248,6 +253,7 @@ import type { Transfer, TransferDraft, TransferPlace, TransferRecord, TransferWa
 import {
   acceptTransfer,
   createTransfer,
+  fetchTransferChecks,
   editTransfer,
   fetchTransfer,
   fetchTransferActWagons,
@@ -271,6 +277,7 @@ import FormField from '@/shared/components/form/FormField.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
 import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import DatePicker from '@/shared/components/period/DatePicker.vue'
+import PastTimeNote from '@/shared/components/form/PastTimeNote.vue'
 import { TransferKind } from '@/shared/constants/TransferPlan'
 import { LocationType, TransferStatus, RoleType } from '@/shared/constants/systemDicts'
 import DataTable from '@/shared/components/table/DataTable.vue'
@@ -280,6 +287,9 @@ import { compareText, formatDateTime, isoDateTime } from '@/shared/format'
 import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
+import type { WagonCheck } from '@/api/composition'
+import { msgPhrase } from '@/shared/trains/msgPhrase'
+import { phraseText, upperFirst } from '@/shared/trains/phrase'
 import { useLoad } from '@/shared/loadable'
 import {
   placeCode,
@@ -299,7 +309,7 @@ import CellTransferPick from './cells/CellTransferPick.vue'
 import CellTransferProperty from './cells/CellTransferProperty.vue'
 import CellTransferRecord from './cells/CellTransferRecord.vue'
 import TransferPerson from './TransferPerson.vue'
-import InfoBox from '@/shared/components/InfoBox.vue'
+import InfoPanel from '@/shared/components/InfoPanel.vue'
 import TransferChain from './TransferChain.vue'
 import WagonTimelinePanel from '../trains/WagonTimelinePanel.vue'
 import ResponsiblePicker from '@/shared/wagons/ResponsiblePicker.vue'
@@ -632,9 +642,7 @@ const wagonById = (id: number) => wagons.value.find((w) => w.id === id)
 const scheduleQuery = computed<TimelineQuery | null>(() => {
   const picked = wagons.value.filter((w) => chosen.value[w.number] !== undefined).map((w) => w.id)
   const ids = wagons.value.map((w) => w.id)
-  return ids.length
-    ? { wagons: ids, candidate: picked.length ? candidate.value : null, candidateWagons: picked }
-    : null
+  return ids.length ? { wagons: ids, candidate: picked.length ? candidate.value : null, candidateWagons: picked } : null
 })
 const focusedNumber = computed(() => wagons.value.find((w) => w.id === focused.value)?.number ?? '')
 
@@ -730,7 +738,9 @@ const emptyText = computed(() => {
 })
 
 // почему главная кнопка недоступна — подсказка на кнопке; пусто — можно
-const okHint = computed(() => {
+const okHint = computed(() => formHint.value || blockerLines.value[0] || '')
+// поля не заполнены — почему; пусто — заполнены
+const formHint = computed(() => {
   if (kind === 'view') {
     if (!act.value) return ''
     const reason = pickedReason(plan.value ? 'mark' : 'accept')
@@ -942,6 +952,40 @@ function draft(): TransferDraft {
     responsibleUsrs: responsible.value,
   }
 }
+
+// проверка сервера по отмеченным вагонам новой передачи: отказ пробной передачи вагона — блокер
+const checks = shallowRef<WagonCheck[]>([])
+let checkSeq = 0
+watch(
+  () => ((kind === 'new' || kind === 'mark') && !formHint.value ? draft() : null),
+  async (body) => {
+    const seq = ++checkSeq
+    if (!body) {
+      checks.value = []
+      return
+    }
+    try {
+      const list = await fetchTransferChecks(body)
+      if (seq === checkSeq) checks.value = list
+    } catch (e) {
+      if (seq !== checkSeq) return
+      checks.value = []
+      error.value = shownError(e)
+    }
+  },
+  { deep: true, immediate: true },
+)
+/** Блокеры вагонов строками: «Вагон N: причина». */
+const blockerLines = computed(() =>
+  checks.value.flatMap((c) =>
+    c.blockers.map((b) =>
+      t('Вагон {number}: {reason}', {
+        number: wagonById(c.wagon)?.number ?? String(c.wagon),
+        reason: upperFirst(phraseText(msgPhrase(b))),
+      }),
+    ),
+  ),
+)
 
 // что будет мешать планам вагонов, если сохранить
 const { rows: problemRows, error: problemsError } = useTransferProblems(() => {

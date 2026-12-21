@@ -2,7 +2,7 @@
   <PwaPage
     :back="goBack"
     :title="attach ? t('Прицепка вагонов') : t('Отцепка вагонов')"
-    :subtitle="card.crew.value ? `${card.crew.value.trip.trainNumber} • ${card.crew.value.trip.name}` : ''"
+    :subtitle="card.crew.value ? `${card.crew.value.tripRoute.routeNumber} • ${card.crew.value.tripRoute.name}` : ''"
     fill
   >
     <!-- прогресс шагов — у нижнего края шапки, как у мастера ответственных -->
@@ -86,7 +86,7 @@
         v-model="responsibles"
         :wagons="boardWagons"
         :station="card.station.value"
-        :trip="Number(id)"
+        :trip="card.crew.value?.tripRoute.trip ?? null"
       />
 
       <!-- на всех шагах: что будет мешать планам отмеченных вагонов, если сохранить -->
@@ -125,7 +125,7 @@ import { useCoupling } from '@/shared/trips/useCoupling'
 import TextInput from '@/shared/components/form/TextInput.vue'
 import { LocationType } from '@/shared/constants/systemDicts'
 import { wagonBadge } from '@/shared/requests/requestView'
-import { tripRefText } from '@/shared/trips/tripRefText'
+import { tripRouteRefText } from '@/shared/trips/tripRefText'
 import { currentUser } from '@/shared/user'
 import { placeText } from '@/shared/wagonPlace'
 import ResponsibleBoard from '../components/ResponsibleBoard.vue'
@@ -172,23 +172,23 @@ const wagonItems = computed<WagonListItem[]>(() =>
     .map((w) => ({
       key: w.number,
       number: w.number,
-      // у отцепки — с номером вагона в поезде
+      // у отцепки — с номером вагона в составе
       type: `${w.num === null ? '' : `${w.num}. `}${dictManager.getValue('WagonType', w.wagonType)}`,
       place: [
         !w.available
           ? card.whereText(w)
           : w.locationType === LocationType.TRIP
-            ? placeText(w.locationType, null, card.crew.value ? tripRefText(card.crew.value.trip) : null)
+            ? placeText(w.locationType, null, card.crew.value ? tripRouteRefText(card.crew.value.tripRoute) : null)
             : placeText(w.locationType, w.place),
         card.warnText(w),
       ]
         .filter(Boolean)
         .join('. '),
-      badge: wagonBadge(currentUser.value, { number: w.number, trip: null } as RequestWagon, false),
+      badge: wagonBadge(currentUser.value, { number: w.number, tripRoute: null } as unknown as RequestWagon, false),
     })),
 )
 
-/** Отмеченные вагоны с номерами в поезде: у прицепки — заданными, у отцепки — нынешними. */
+/** Отмеченные вагоны с номерами в составе: у прицепки — заданными, у отцепки — нынешними. */
 const boardWagons = computed(() =>
   chosen.value.map((w) => ({ ...w, num: attach.value ? card.nums.value.get(w.wagon)! : w.num })),
 )

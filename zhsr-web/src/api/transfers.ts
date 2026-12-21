@@ -1,7 +1,7 @@
 import { isoDateTime } from '@/shared/format'
 import type { UserRef } from './requests'
-import type { PlanProblem, TrainRef } from './trains'
-import type { TripRef, WagonRow } from './wagons'
+import type { PlanProblem, WagonCheck } from './composition'
+import type { TripRouteRef, WagonRow } from './wagons'
 import { http } from './http'
 import type { TableSort } from '@/shared/components/table/types'
 
@@ -194,8 +194,8 @@ export interface TransferUser extends UserRef {
   locationDepot: number | null
   /** парк отстоя текущего расположения — id справочника Yard; null — расположение не парк или его нет */
   locationYard: number | null
-  /** рейс текущего расположения; null — не в рейсе */
-  trip: TripRef | null
+  /** маршрут рейса текущего расположения; null — не в рейсе */
+  tripRoute: TripRouteRef | null
   /** станция узла акта, на которую рейс сотрудника придёт по расписанию — id справочника Station; null — не в рейсе или рейс не заходит */
   arrivalStation: number | null
   /** когда рейс сотрудника придёт на станцию arrivalStation, ISO с часовым поясом */
@@ -246,6 +246,12 @@ export async function createTransfer(draft: TransferDraft): Promise<Transfer> {
 /** Исправить ожидающие планы. */
 export async function editTransfer(id: number, draft: TransferDraft): Promise<Transfer> {
   return (await http.put<Transfer>(`/transfers/${id}`, draftBody(draft))).data
+}
+
+/** Проверка передачи по вагонам перед сохранением: отказ пробной передачи вагона — его блокер (сервер). */
+export async function fetchTransferChecks(draft: TransferDraft): Promise<WagonCheck[]> {
+  if (draft.wagons.length === 0) return []
+  return (await http.post<WagonCheck[]>('/transfers/check', draftBody(draft))).data
 }
 
 /** Что будет мешать планам вагонов, если сохранить передачу. */
@@ -321,13 +327,11 @@ export interface TransferChainStep {
   cause: number
   /** время события; null — текущее расположение */
   dt: string | null
-  /** поезд прицепки, отцепки или прибывающего рейса */
-  train: TrainRef | null
-  /** прибывающий рейс; у текущего расположения «в рейсе» — этот рейс */
-  trip: TripRef | null
+  /** маршрут рейса прицепки, отцепки или прибытия; у текущего расположения «в рейсе» — этот маршрут рейса */
+  tripRoute: TripRouteRef | null
   /** станция прицепки; у других шагов null */
   station: number | null
-  /** где вагон после шага: вид расположения (LocationType) и id по виду; null — в поезде вне рейса */
+  /** где вагон после шага: вид расположения (LocationType) и id по виду; null — неизвестно */
   locationType: number | null
   place: number | null
 }

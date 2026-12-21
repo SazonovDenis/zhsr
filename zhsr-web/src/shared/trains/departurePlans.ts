@@ -1,11 +1,14 @@
-import type { TrainCard, TrainChange } from '@/api/trains'
+import type { CompositionChange, TripComposition } from '@/api/composition'
+import { changeStation } from '@/api/composition'
 import { t } from '@/boot/i18n'
 import { dictManager } from '@/shared/dict/DictManager'
 import { formatDateTime } from '@/shared/format'
-import { tripRefDatedText } from '@/shared/trips/tripRefText'
 import { isAttach, isFact, isWaiting } from './trainJournal'
 
-/** Прицепка или отцепка, которая по плану должна была быть выполнена до отправления рейса, а к отправке не была. */
+/**
+ * Прицепка или отцепка, которая по плану должна была быть выполнена до отправления маршрута рейса, а к отправке не
+ * была.
+ */
 export interface DepartureIssue {
   /** вагон — wagon.id */
   wagon: number
@@ -20,8 +23,12 @@ export interface DepartureIssue {
   details: string[]
 }
 
+/** Отправленный маршрут рейса. */
 export interface DepartedTrip {
+  /** маршрут рейса — trip_route.id */
   id: number
+  /** номер маршрута */
+  routeNumber: string
   /** фактическое отправление, ISO */
   departedDt: string
   /** плановое отправление, ISO */
@@ -31,32 +38,32 @@ export interface DepartedTrip {
 }
 
 /**
- * Невыполненные к отправлению планы отправленного рейса (Ф-ПОЕ-02). До отправления должны быть выполнены планы рейса на
- * станции отправления и планы вне рейса со временем не позже планового отправления. Ожидающий такой план — «не
- * выполнен», выполненный фактом позже отправления — «с опозданием». Отменённый план ничего не требует. Смена порядка
- * вагонов не учитывается.
+ * Невыполненные к отправлению планы отправленного маршрута рейса (Ф-ПОЕ-02). До отправления должны быть выполнены планы
+ * маршрута рейса на станции отправления. Ожидающий такой план — «не выполнен», выполненный фактом позже отправления —
+ * «с опозданием». Отменённый план ничего не требует. Смена порядка вагонов не учитывается.
  */
-export function departureIssues(card: TrainCard, trip: DepartedTrip): DepartureIssue[] {
-  const required = (planDt: string, c: TrainChange) =>
-    c.trip
-      ? c.trip.id === trip.id && c.routeStation === trip.departureRouteStation
-      : Date.parse(planDt) <= Date.parse(trip.plannedDt)
+export function departureIssues(card: TripComposition, trip: DepartedTrip): DepartureIssue[] {
+  const required = (c: CompositionChange) =>
+    c.tripRoute?.id === trip.id && c.routeStation === trip.departureRouteStation
   // что требовал план и к чему он относится
-  const planLines = (c: TrainChange) => {
-    const station = dictManager.getValue('Station', c.station)
+  const planLines = (c: CompositionChange) => {
+    const station = dictManager.getValue('Station', changeStation(c))
     const action = !isAttach(c)
       ? t('План: отцепить на станции {station}', { station })
       : c.num === null
         ? t('План: прицепить на станции {station}', { station })
-        : t('План: прицепить на станции {station}, номер в поезде {num}', { station, num: c.num })
-    return [action, c.trip ? t('План рейса {trip}', { trip: tripRefDatedText(c.trip) }) : t('План вне рейса')]
+        : t('План: прицепить на станции {station}, номер в составе {num}', { station, num: c.num })
+    return [action, t('План маршрута {number}', { number: trip.routeNumber })]
   }
-  const departed = t('Рейс отправлен {time}', { time: formatDateTime(trip.departedDt) })
+  const departed = t('Маршрут {number} отправлен {time}', {
+    number: trip.routeNumber,
+    time: formatDateTime(trip.departedDt),
+  })
   return card.changes.flatMap((c) => {
     if (!c.wagon) return []
     const attach = isAttach(c)
     if (isWaiting(c)) {
-      if (!required(c.dt, c)) return []
+      if (!required(c)) return []
       const text = attach ? 'Не прицеплен по плану на {time}' : 'Не отцеплен по плану на {time}'
       return [
         {
@@ -69,8 +76,12 @@ export function departureIssues(card: TrainCard, trip: DepartedTrip): DepartureI
         },
       ]
     }
-    const late = isFact(c) && c.plan !== null && c.planDt !== null && Date.parse(c.dt) > Date.parse(trip.departedDt)
-    if (!late || !required(c.planDt!, c)) return []
+    const late =
+      isFact(c) &&
+      c.tripRouteWagonChangePlan !== null &&
+      c.planDt !== null &&
+      Date.parse(c.dt) > Date.parse(trip.departedDt)
+    if (!late || !required(c)) return []
     const text = attach ? 'Прицеплен позже: {time}' : 'Отцеплен позже: {time}'
     return [
       {

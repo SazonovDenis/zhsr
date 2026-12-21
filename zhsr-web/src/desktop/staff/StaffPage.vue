@@ -35,20 +35,7 @@
         style="width: 14rem"
         @update:model-value="onPlace($event as string | null)"
       />
-      <TripCbList
-        v-model="filter.trip"
-        placeholder="Рейс"
-        :values="tripChoices"
-        :source="tripLoad"
-      />
-      <CbList
-        v-model="filter.train"
-        single
-        placeholder="Поезд"
-        :values="trainChoices"
-        :source="trainLoad"
-        style="width: 11.9rem"
-      />
+      <TripCbList v-model="filter.trip" placeholder="Рейс" :values="tripChoices" :source="tripLoad" />
       <!-- только администратору: включённые пользователи, добавленные за период; период — рядом, когда включено -->
       <CbButton v-if="!adminReason" v-model="recentModel" :values="recentChoices" />
       <PeriodPicker
@@ -88,13 +75,10 @@ import type { AdminUser } from '@/api/admin'
 import { fetchAdminUser } from '@/api/admin'
 import type { StaffFilter, StaffRow } from '@/api/staff'
 import { fetchStaff } from '@/api/staff'
-import type { TrainRow } from '@/api/trains'
-import { fetchTrains } from '@/api/trains'
 import type { TripOption } from '@/api/trips'
 import { fetchTripOptions } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import AdminUserDialog from '@/admin/users/AdminUserDialog.vue'
-import { ActiveState } from '@/shared/constants/ActiveState'
 import { provideBusy } from '@/shared/busy'
 import CbButton from '@/shared/components/choice/CbButton.vue'
 import CbList from '@/shared/components/choice/CbList.vue'
@@ -180,7 +164,6 @@ const filter = reactive<StaffFilter>({
   branch: null,
   section: null,
   trip: null,
-  train: null,
   recent: false,
   createdFrom: null,
   createdTo: null,
@@ -283,13 +266,6 @@ const tripLoad = useLoad(async () => {
   trips.value = list
 })
 
-// фильтр «Поезд»: действующие поезда
-const trains = shallowRef<TrainRow[]>([])
-const trainChoices = computed(() => trains.value.map((tr) => ({ id: tr.id, text: tr.name })))
-const trainLoad = useLoad(async () => {
-  trains.value = await fetchTrains({ states: [ActiveState.ACTIVE], search: '' })
-})
-
 // цепочка загрузок — сразу в setup: спиннер виден с первой отрисовки; она же — повтор по клику на ошибку в таблице
 async function init() {
   await Promise.all([loadDicts(), load()])
@@ -297,7 +273,12 @@ async function init() {
 
 async function loadDicts() {
   try {
-    await busy.run(Promise.all([dictManager.prepareDicts('Station', 'Section', 'Depot', 'Organization', 'Branch', 'Category'), loadCurrentUser()]))
+    await busy.run(
+      Promise.all([
+        dictManager.prepareDicts('Station', 'Section', 'Depot', 'Organization', 'Branch', 'Category'),
+        loadCurrentUser(),
+      ]),
+    )
   } catch (e) {
     loadError.value = shownError(e)
   }
@@ -305,5 +286,4 @@ async function loadDicts() {
 void init()
 // варианты фильтров — свои загрузки, список их не ждёт; ошибка — в выпадающем списке
 void tripLoad.run()
-void trainLoad.run()
 </script>

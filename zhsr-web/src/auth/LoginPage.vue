@@ -14,7 +14,7 @@
       </div>
 
       <!-- вход потребовался по пути на страницу (?redirect): после входа — переход на неё -->
-      <InfoBox v-if="returnNotice" class="q-mb-sm">{{ returnNotice }}</InfoBox>
+      <InfoPanel v-if="returnNotice" class="q-mb-sm">{{ returnNotice }}</InfoPanel>
 
       <FormField label="Логин">
         <TextInput v-model="username" />
@@ -72,7 +72,7 @@ import { DEMO_LOGINS, fetchDemo, login } from '@/api/session'
 import { t } from '@/boot/i18n'
 import BuildInfo from '@/shared/components/BuildInfo.vue'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
-import InfoBox from '@/shared/components/InfoBox.vue'
+import InfoPanel from '@/shared/components/InfoPanel.vue'
 import { openDialog } from '@/shared/components/dialog/openDialog'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'

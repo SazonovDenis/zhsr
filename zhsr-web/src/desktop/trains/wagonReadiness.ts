@@ -1,5 +1,6 @@
 import type { CheckListShortage } from '@/api/checks'
-import type { TrainWagon, WagonProblem } from '@/api/trains'
+import type { CompositionWagon, WagonProblem } from '@/api/composition'
+import type { TripRouteRef } from '@/api/wagons'
 import { t } from '@/boot/i18n'
 import { textOf } from '@/shared/checks/texts'
 import { ReadinessLevel } from '@/shared/constants/ReadinessLevel'
@@ -21,7 +22,7 @@ const PROBLEM_TITLES: Record<number, string> = {
 }
 
 /** Вагон состава для расчёта готовности: состояние на момент состава не нужно. */
-export type ReadinessWagon = Omit<TrainWagon, 'wagonStatusType' | 'dbegStatus'>
+export type ReadinessWagon = Omit<CompositionWagon, 'wagonStatusType' | 'dbegStatus'>
 
 /** Откуда берутся пункты готовности вагона состава — даёт TrainMomentView. */
 export interface ReadinessSource {
@@ -47,12 +48,12 @@ export interface ReadinessSource {
     view: (w: ReadinessWagon) => void
   }
   busy: {
-    /** почему прицепить вагон к этому поезду нельзя; пусто — можно */
+    /** почему прицепить вагон к этому маршруту рейса нельзя; пусто — можно */
     reason: () => string
-    /** открыть прицепку вагонов этого поезда с введённым номером вагона */
+    /** открыть прицепку вагонов к этому маршруту рейса с введённым номером вагона */
     attach: (w: ReadinessWagon) => void
-    /** открыть поезд, в котором занят вагон (с его рейсом, если есть), с выделенным вагоном */
-    openTrip: (train: number, trip: number | null, wagon: number) => void
+    /** открыть состав рейса, в маршруте которого занят вагон, с этим маршрутом и выделенным вагоном */
+    openTrip: (tripRoute: TripRouteRef, wagon: number) => void
   }
   equip: {
     /** последние описи вагона по шаблонам; пустой список — опись не проводилась; null — ещё не загружены */
@@ -101,23 +102,16 @@ export function wagonReadiness(row: ReadinessWagon & { ghost: boolean }, source:
           ? [{ text: 'Оформить передачу', disabled: !!reason, title: reason, run: () => transfer.open(row) }]
           : p.wagonProblemType === WagonProblemType.BUSY
             ? [
-                // рейс другого поезда: ссылка — только номер рейса, за ней остальное название и срок занятости; рейса
-                // нет — ссылка на поезд с выделенным вагоном: из него вагон можно отцепить
-                ...(p.trip
+                // другой маршрут рейса: ссылка — только номер маршрута, за ней остальное название и срок занятости
+                ...(p.tripRoute
                   ? [
                       {
-                        text: p.trip.trainNumber,
-                        suffix: `${wagonBusyParts(p).tripText!.slice(p.trip.trainNumber.length)} ${wagonBusyParts(p).tail}`,
-                        run: () => busy.openTrip(p.train!.id, p.trip!.id, row.wagon),
+                        text: p.tripRoute.routeNumber,
+                        suffix: `${wagonBusyParts(p).tripText!.slice(p.tripRoute.routeNumber.length)} ${wagonBusyParts(p).tail}`,
+                        run: () => busy.openTrip(p.tripRoute!, row.wagon),
                       },
                     ]
-                  : [
-                      {
-                        text: p.train!.name,
-                        suffix: wagonBusyParts(p).tail,
-                        run: () => busy.openTrip(p.train!.id, null, row.wagon),
-                      },
-                    ]),
+                  : []),
                 { text: 'Прицепить', disabled: !!busy.reason(), title: busy.reason(), run: () => busy.attach(row) },
               ]
             : [],

@@ -164,7 +164,7 @@ public class CurrentUserService {
             return new CurrentUser.Trip[]{trip(usrId, active), null};
         }
         DbRec next = loadTripRec(usrId, TripStatus.PLANNED, "trip.planned_dt");
-        DbRec last = loadTripRec(usrId, TripStatus.DONE, "trip.arrived_dt desc nulls last");
+        DbRec last = loadTripRec(usrId, TripStatus.DONE, CurrentUserSql.TRIP_ARRIVED + " desc nulls last");
         if (next == null || last == null) {
             DbRec only = next != null ? next : last;
             return new CurrentUser.Trip[]{only == null ? null : trip(usrId, only), null};
@@ -185,7 +185,7 @@ public class CurrentUserService {
     public List<CurrentUser.Trip> lnpTrips(long usrId) throws Exception {
         List<DbRec> recs = new ArrayList<>(loadLnpTripRecs(usrId, TripStatus.IN_PROGRESS, "trip.planned_dt"));
         if (recs.isEmpty()) {
-            loadLnpTripRecs(usrId, TripStatus.DONE, "trip.arrived_dt desc nulls last").stream()
+            loadLnpTripRecs(usrId, TripStatus.DONE, CurrentUserSql.TRIP_ARRIVED + " desc nulls last").stream()
                     .findFirst().ifPresent(recs::add);
         }
         recs.addAll(loadLnpTripRecs(usrId, TripStatus.PLANNED, "trip.planned_dt"));
@@ -220,11 +220,24 @@ public class CurrentUserService {
                 numbers.add(r.getString("number"));
             }
         }
-        return new CurrentUser.Trip(trip.getLong("id"), trip.getString("train_number"), trip.getString("name"),
-                trip.getLong("trip_status_type"), trip.getDateTimeTZ("departure"), trip.getDateTimeTZ("arrival"),
-                trip.getLong("crew_duty_type"), wagons, numbers, trip.getDateTimeTZ("planned_dt"),
-                trip.getDateTimeTZ("departed_dt"), trip.getDateTimeTZ("arrived_dt"),
-                trip.getDateTimeTZ("departure_marked_dt"), trip.getDateTimeTZ("arrival_marked_dt"));
+        List<DbRec> active = db.loadSql(CurrentUserSql.tripRoutes(),
+                Map.of("trip", trip.getLong("id"), "cancelled", TripStatus.CANCELLED));
+        // у отменённого рейса все маршруты отменены: показываются они
+        List<DbRec> routes = !active.isEmpty() ? active
+                : db.loadSql(CurrentUserSql.tripRoutes(), Map.of("trip", trip.getLong("id"), "cancelled", -1L));
+        // текущий маршрут рейса: выполняется, иначе первый в плане, иначе последний
+        DbRec cur = routes.stream().filter(r -> r.getLong("trip_status_type") == TripStatus.IN_PROGRESS).findFirst()
+                .or(() -> routes.stream().filter(r -> r.getLong("trip_status_type") == TripStatus.PLANNED).findFirst())
+                .orElse(routes.get(routes.size() - 1));
+        OffsetDateTime departed = cur.get("departed_dt") == null ? null : cur.getDateTimeTZ("departed_dt");
+        return new CurrentUser.Trip(trip.getLong("id"), cur.getLong("id"),
+                String.join(" → ", routes.stream().map(r -> r.getString("route_number")).toList()),
+                cur.getString("name"), trip.getLong("trip_status_type"),
+                departed != null ? departed : cur.getDateTimeTZ("planned_dt"), cur.getDateTimeTZ("arrival"),
+                trip.getLong("crew_duty_type"), wagons, numbers, cur.getDateTimeTZ("planned_dt"), departed,
+                cur.get("arrived_dt") == null ? null : cur.getDateTimeTZ("arrived_dt"),
+                cur.get("departure_marked_dt") == null ? null : cur.getDateTimeTZ("departure_marked_dt"),
+                cur.get("arrival_marked_dt") == null ? null : cur.getDateTimeTZ("arrival_marked_dt"));
     }
 
 }

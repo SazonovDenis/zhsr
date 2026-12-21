@@ -1,7 +1,5 @@
-import type { TrainCard, TrainChangeBody } from '@/api/trains'
-import type { TripOption } from '@/api/trips'
-import { fetchTripCrew, fetchTripOptions } from '@/api/trips'
-import type { TripRef } from '@/api/wagons'
+import type { AttachBody, AttachStep, TripComposition, CompositionChangeBody } from '@/api/composition'
+import type { TripRouteRef } from '@/api/wagons'
 import { TripStatus } from '@/shared/constants/systemDicts'
 
 /** Остановка рейса для прицепки и отцепки: route_station.id, станция и время стоянки по расписанию (ISO). */
@@ -11,28 +9,25 @@ export interface AttachStop {
   time: string
 }
 
-/** Рейс поезда в статусе «план» или «выполняется» и его остановки (без станции прибытия). */
+/** Маршрут рейса в статусе «план» или «выполняется» и его остановки (без станции прибытия). */
 export interface StopGroup {
-  trip: TripRef
-  /** рейс в статусе «выполняется»: факт — только на его остановке в пути */
+  tripRoute: TripRouteRef
+  /** маршрут рейса в статусе «выполняется»: факт — только на его остановке в пути */
   inProgress: boolean
   stops: AttachStop[]
-  /** период рейса по расписанию, ISO: отправление и прибытие */
+  /** период маршрута рейса по расписанию, ISO: отправление и прибытие */
   from: string
   to: string
-  /** рейс для богатого выбора (TripCbList); null — сервер его не отдал */
-  option: TripOption | null
 }
 
 /**
- * Выбор на экранах прицепки и отцепки: fact — факт или план; time — время (план на остановке — время стоянки); station —
- * вне рейса: станция; routeStation — остановка рейса; seq — прицепка: позиция первого вагона, null — в конец;
- * comment — основания, примечания. Рейс сервер находит сам по поезду и остановке.
+ * Выбор на экранах прицепки и отцепки: fact — факт или план; time — время (план на остановке — время стоянки);
+ * routeStation — остановка маршрута рейса; seq — прицепка: позиция первого вагона, null — в конец; comment —
+ * основания, примечания.
  */
 export interface ChangeChoice {
   fact: boolean
   time: string | null
-  station: number | null
   routeStation: number | null
   seq: number | null
   comment: string
@@ -45,19 +40,37 @@ export interface AttachChoice extends ChangeChoice {
   nums?: number[]
   /** ответственные, общие для всех вагонов: пусто — не назначены; у плана null — не выбраны */
   responsibleUsrs?: number[] | null
+  /** формирующие операции перед прицепкой — по списку на вагон из wagons; нет — вагоны готовы к прицепке */
+  steps?: AttachStep[][]
+}
+
+/** Тело пакетной прицепки из выбора окна «Прицепить вагоны». */
+export function attachBody(choice: AttachChoice): AttachBody {
+  return {
+    fact: choice.fact,
+    time: choice.time,
+    routeStation: choice.routeStation,
+    seq: choice.seq,
+    comment: choice.comment,
+    responsibleUsrs: choice.responsibleUsrs === undefined ? [] : choice.responsibleUsrs,
+    wagons: choice.wagons.map((wagon, i) => ({
+      wagon,
+      num: choice.nums?.[i] ?? null,
+      steps: choice.steps?.[i] ?? [],
+    })),
+  }
 }
 
 /** Тело запроса прицепки или отцепки из выбора окна. */
 export function changeBody(
   wagons: number[],
   choice: ChangeChoice & { nums?: number[]; responsibleUsrs?: number[] | null },
-): TrainChangeBody {
+): CompositionChangeBody {
   return {
     wagons,
     ...(choice.nums ? { nums: choice.nums } : {}),
     fact: choice.fact,
     time: choice.time,
-    station: choice.station,
     routeStation: choice.routeStation,
     seq: choice.seq,
     comment: choice.comment,
@@ -72,30 +85,20 @@ export function tripStops(trip: { routeStations: number[]; stops: number[]; stop
     .slice(0, -1)
 }
 
-/**
- * Рейсы поезда в статусе «план» и «выполняется» с остановками — для выбора места на экранах прицепки и отцепки; у рейсов
- * в статусе «план» — ещё вид для богатого выбора (варианты рейсов, как у фильтра «Рейс» списка вагонов).
- */
-export async function loadStopGroups(train: TrainCard): Promise<StopGroup[]> {
-  if (train.trips.length === 0) return []
-  const [crews, options] = await Promise.all([
-    Promise.all(train.trips.map((tr) => fetchTripCrew(tr.id))),
-    fetchTripOptions({
-      train: train.id,
-      route: null,
-      station: null,
-      from: null,
-      to: null,
-      states: [TripStatus.PLANNED],
-    }),
-  ])
-  const byId = new Map(options.map((o) => [o.id, o]))
-  return crews.map((c) => ({
-    trip: train.trips.find((tr) => tr.id === c.trip.id)!,
-    inProgress: c.trip.tripStatusType === TripStatus.IN_PROGRESS,
-    stops: tripStops(c.trip),
-    from: c.trip.stopTimes[0]!,
-    to: c.trip.stopTimes[c.trip.stopTimes.length - 1]!,
-    option: byId.get(c.trip.id) ?? null,
-  }))
+/** Маршруты рейса в статусе «план» и «выполняется» с остановками — для выбора места на экранах прицепки и отцепки. */
+export function stopGroups(card: TripComposition): StopGroup[] {
+  return card.tripRoutes
+    .filter((r) => r.tripStatusType === TripStatus.PLANNED || r.tripStatusType === TripStatus.IN_PROGRESS)
+    .map((r) => ({
+      tripRoute: r.tripRoute,
+      inProgress: r.tripStatusType === TripStatus.IN_PROGRESS,
+      stops: tripStops(r),
+      from: r.stopTimes[0] ?? r.plannedDt,
+      to: r.stopTimes[r.stopTimes.length - 1] ?? r.arrival,
+    }))
+}
+
+/** То же, что stopGroups, — для вызовов, которые ждут промис. */
+export async function loadStopGroups(card: TripComposition): Promise<StopGroup[]> {
+  return Promise.resolve(stopGroups(card))
 }

@@ -110,7 +110,7 @@ import DesktopFrame from '../frame/DesktopFrame.vue'
 import { useSidePanel } from '../frame/useSidePanel'
 import TripPanel from './TripPanel.vue'
 import TripNewDialog from './TripNewDialog.vue'
-import { openTripTrain } from './openTripTrain'
+import { openTripComposition } from './openTripComposition'
 import { useTripDialogReturn } from './useTripDialogReturn'
 import { FUTURE_STATES, sidePeriod, sidePresets, statesForPeriod, statesSide } from './tripPeriod'
 import { createTripReason, TRIP_ACTION_LABELS, useTripActions } from './tripActions'
@@ -158,6 +158,22 @@ function applyRouteQuery() {
     void router.replace({ name: 'trips' })
     return
   }
+  // переход с расписания вагонов (?trip=id&day=дата): рейсы в любом состоянии за день планового отправления маршрута
+  // рейса — рейс в этот день идёт или отправляется; остальные фильтры сброшены, рейс выбирается после загрузки списка
+  const { day } = route.query
+  if (trip && typeof day === 'string') {
+    Object.assign(filter, {
+      route: null,
+      station: null,
+      from: day,
+      to: day,
+      states: [TripStatus.PLANNED, TripStatus.IN_PROGRESS, TripStatus.DONE, TripStatus.CANCELLED],
+      wagon: '',
+    })
+    tripToSelect = trip
+    void router.replace({ name: 'trips' })
+    return
+  }
   const wagon = route.query.wagon
   if (typeof wagon !== 'string' || !wagon) return
   Object.assign(filter, { route: null, station: null, from: null, to: null, states: [...FUTURE_STATES], wagon })
@@ -186,10 +202,10 @@ watch(
   },
 )
 
-// двойной клик — состав поезда рейса на его отправление
+// двойной клик — экран состава рейса
 function openForm(row: unknown) {
   const trip = row as TripRow
-  void openTripTrain(router, trip.id, trip.train?.id ?? null)
+  void openTripComposition(router, trip.id)
 }
 
 // рейс создаёт планировщик вагонов (Ф-РЕЙ-01)
@@ -263,7 +279,7 @@ async function load() {
     const [list] = await busy.run(
       Promise.all([
         fetchTrips(filter, sort.value),
-        dictManager.prepareDicts('Station', 'Depot', 'Yard', 'LocationKind'),
+        dictManager.prepareDicts('Station', 'Depot', 'Yard', 'LocationKind', 'WagonType', 'TripState'),
       ]),
     )
     rows.value = list

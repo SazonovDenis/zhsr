@@ -1,6 +1,6 @@
 package kz.zhsr.app.dto.trip;
 
-import kz.zhsr.app.dto.train.WagonBusy;
+import kz.zhsr.app.dto.composition.WagonBusy;
 import lombok.Getter;
 import lombok.Setter;
 

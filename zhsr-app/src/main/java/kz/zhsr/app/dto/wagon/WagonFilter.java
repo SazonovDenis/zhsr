@@ -24,9 +24,14 @@ import java.util.List;
  * @param plan          true и задан at: станция, виды расположения и состояния отбираются, а расположение и
  *                      состояние на момент считаются по факту и по ожидающему плану (прицепки и отцепки поездов
  *                      до момента); иначе - только по текущим данным (отбор) и по факту (на момент)
+ * @param tripRoute     id маршрута рейса, к которому подбирают вагоны, вместе со station или section: к вагонам на
+ *                      станции (участке) добавляются вагоны других маршрутов рейса в статусе «план» и «выполняется»,
+ *                      маршрут которых проходит станцию (участок) - любой станцией, и остановкой, и следования, - а
+ *                      период (отправление - прибытие) пересекается с периодом маршрута рейса tripRoute
  */
 public record WagonFilter(Long depot, String number, List<Long> ids, Long station, Long section, Long trip,
                           Long route,
                           List<Long> locationKinds, List<Long> states, List<Integer> classes,
-                          @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime at, Boolean plan) {
+                          @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime at, Boolean plan,
+                          Long tripRoute) {
 }

@@ -34,7 +34,6 @@ import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 
 import type { WagonRef } from '@/api/requests'
 import type { RequestWagon } from '@/api/wagons'
-import type { TripRef } from '@/api/wagons'
 import { fetchTripWagons, findWagons, WAGON_SEARCH_LIMIT } from '@/api/wagons'
 import WagonOption from '@/shared/components/WagonOption.vue'
 import CbList from '@/shared/components/choice/CbList.vue'
@@ -47,7 +46,7 @@ import { shownError } from '@/shared/errors'
 import type { Loadable } from '@/shared/loadable'
 import type { RequestTripKind } from '@/shared/requests/requestTrip'
 import { requestTrip, wagonModeTexts } from '@/shared/requests/requestTrip'
-import { tripRefText } from '@/shared/trips/tripRefText'
+import { tripRefDatedText, tripRouteRefDatedText, tripRouteRefText } from '@/shared/trips/tripRefText'
 import { t } from '@/boot/i18n'
 import { wagonBadge } from '@/shared/requests/requestView'
 import { currentUser } from '@/shared/user'
@@ -78,7 +77,16 @@ export interface RequestTripInfo {
   kind: RequestTripKind | 'other' | 'none'
   /** kind other: вагон из моего планового или прошедшего рейса, но сейчас едет в другом — вид моего рейса; none — своего рейса у пользователя нет */
   from?: 'plan' | 'past' | 'none'
-  trip: TripRef | null
+  trip: RequestTripShown | null
+}
+
+/** Маршрут рейса заявки для показа: id маршрута рейса, id рейса и подпись. */
+export interface RequestTripShown {
+  /** маршрут рейса — trip_route.id */
+  tripRoute: number
+  /** рейс — trip.id */
+  trip: number
+  text: string
 }
 
 const requestTripInfo = computed(() => requestTrip(currentUser.value))
@@ -141,7 +149,7 @@ const wagons = computed<RequestWagon[]>(() => {
 
 function choiceOf(w: RequestWagon): ChoiceItem {
   const type = dictManager.getValue('WagonType', w.wagonType)
-  const place = placeText(w.locationType, w.place, w.trip ? tripRefText(w.trip) : null)
+  const place = placeText(w.locationType, w.place, w.tripRoute ? tripRouteRefText(w.tripRoute) : null)
   const badge = wagonBadge(currentUser.value, w, mode.value === 'other')
   return { id: w.id, text: `${w.number} • ${type}`, data: { number: w.number, type, place, badge } }
 }
@@ -184,7 +192,7 @@ function choose(value: ChoiceModel) {
   emit('pick', w)
   // вагон из нашего рейса, найденный в «Другом вагоне», — это «Мой рейс»: переключатель переходит туда, выбор остаётся
   const own = trip.value
-  if (mode.value === 'other' && own && (w.trip?.id === own.id || tripWagons.value.some((x) => x.id === w.id))) {
+  if (mode.value === 'other' && own && (w.tripRoute?.trip === own.id || tripWagons.value.some((x) => x.id === w.id))) {
     modeTouched = true
     clearTimeout(timer)
     query = ''
@@ -200,22 +208,33 @@ function choose(value: ChoiceModel) {
  */
 const shownTrip = computed<RequestTripInfo>(() => {
   const t = trip.value
-  const own: TripRef | null = t ? { id: t.id, trainNumber: t.trainNumber, name: t.name, plannedDt: t.plannedDt } : null
+  // свой рейс — текущим маршрутом рейса пользователя; подпись — номера маршрутов рейса и его отправление
+  const own: RequestTripShown | null = t
+    ? {
+        tripRoute: t.tripRoute,
+        trip: t.id,
+        text: tripRefDatedText({ routeNumbers: t.routeNumbers, plannedDt: t.plannedDt }),
+      }
+    : null
   const w = model.value === null ? null : picked.value
   if (!w) {
     if (!own || mode.value === 'other') return { kind: 'none', trip: null }
     return { kind: kind.value, trip: own }
   }
+  const wr = w.tripRoute
+  const wagonTrip: RequestTripShown | null = wr
+    ? { tripRoute: wr.id, trip: wr.trip, text: tripRouteRefDatedText(wr) }
+    : null
   // вагон стоит в рейсе, но рейс не выполняется (плановый или прошедший): вагон не в рейсе, как и у рейса по плану
-  const stale = !!own && w.trip?.id === own.id && kind.value !== 'active'
-  if (w.trip && !stale) {
-    if (own && w.trip.id === own.id) return { kind: 'active', trip: w.trip }
+  const stale = !!own && wr?.trip === own.trip && kind.value !== 'active'
+  if (wagonTrip && !stale) {
+    if (own && wagonTrip.trip === own.trip) return { kind: 'active', trip: wagonTrip }
     const ownKind = kind.value
-    if (!own) return { kind: 'other', trip: w.trip, from: 'none' }
+    if (!own) return { kind: 'other', trip: wagonTrip, from: 'none' }
     const fromOwn = tripWagons.value.some((x) => x.id === w.id)
     return fromOwn && ownKind !== 'active'
-      ? { kind: 'other', trip: w.trip, from: ownKind }
-      : { kind: 'other', trip: w.trip }
+      ? { kind: 'other', trip: wagonTrip, from: ownKind }
+      : { kind: 'other', trip: wagonTrip }
   }
   if (outside.value && own && tripWagons.value.some((x) => x.id === w.id)) return { kind: kind.value, trip: own }
   return { kind: 'none', trip: null }

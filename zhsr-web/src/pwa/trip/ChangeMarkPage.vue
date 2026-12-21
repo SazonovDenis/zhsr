@@ -15,11 +15,11 @@
       <!-- из плана — текстом, без полей: остановка, вагон, номер в поезде, время по плану -->
       <div class="mark__attrs">
         <span>{{ t(stopLabel) }}</span>
-        <span>{{ dictManager.getValue('Station', change.station) }}</span>
+        <span>{{ dictManager.getValue('Station', changeStation(change)) }}</span>
         <span>{{ seq ? t('Порядок и номера') : t('Вагон') }}</span>
         <span class="zs-mono mark__number">{{ seq ? seqNumText(change) : changeNumbers(change) }}</span>
         <template v-if="attach">
-          <span>{{ t('Номер в поезде') }}</span>
+          <span>{{ t('Номер в составе') }}</span>
           <span>{{ change.num }}</span>
         </template>
         <span>{{ t('Время по плану') }}</span>
@@ -44,7 +44,12 @@
     <!-- шаг 2 (в пути: прицепка и отцепка меняют журналы вагона): ответственные — видом первого шага экрана
          «Ответственные за вагоны»: бригада рейса и сотрудники станции -->
     <template v-if="change?.wagon && step === 1">
-      <ResponsibleBoard v-model="responsibles" :wagons="boardWagons" :station="change.station" :trip="Number(id)" />
+      <ResponsibleBoard
+        v-model="responsibles"
+        :wagons="boardWagons"
+        :station="changeStation(change)"
+        :trip="crew?.tripRoute.trip ?? null"
+      />
       <ErrorBox v-if="error" :error="error" />
     </template>
 
@@ -59,10 +64,10 @@ import { date } from 'quasar'
 import { computed, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 
-import type { TrainChange } from '@/api/trains'
-import { markChange } from '@/api/trains'
+import type { CompositionChange } from '@/api/composition'
+import { changeStation, markChange } from '@/api/composition'
 import type { TripCrew } from '@/api/trips'
-import { fetchTripCrew } from '@/api/trips'
+import { fetchTripRouteCrew } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
@@ -85,12 +90,12 @@ import type { BottomBarAction } from '../components/BottomBar.vue'
 import BottomBar from '../components/BottomBar.vue'
 
 /**
- * Подтверждение плановой прицепки или отцепки рейса на телефоне (Ф-АКТ-01): как экран прицепки и отцепки, но без
- * выбора вида — остановка, вагон, номер в поезде и время по плану показаны текстом, без полей; пользователь указывает
+ * Подтверждение плановой прицепки или отцепки маршрута рейса на телефоне (Ф-АКТ-01): как экран прицепки и отцепки, но без
+ * выбора вида — остановка, вагон, номер в составе и время по плану показаны текстом, без полей; пользователь указывает
  * фактическое время, основания (по умолчанию — основания плана); в пути — вторым шагом ответственных за вагон (видом
  * первого шага экрана «Ответственные за вагоны»). Нужна связь.
  *
- * @prop id     рейс
+ * @prop id     маршрут рейса
  * @prop change план прицепки, отцепки или порядка и нумерации вагонов (id записи); у порядка и нумерации вместо
  *              вагона и позиции — порядок и номера, шага ответственных нет
  */
@@ -100,15 +105,14 @@ const router = useRouter()
 const busy = provideBusy()
 
 const crew = shallowRef<TripCrew | null>(null)
-const change = computed<TrainChange | null>(
+const change = computed<CompositionChange | null>(
   () =>
-    [...(crew.value?.changes ?? []), ...(crew.value?.pending ?? [])].find((c) => c.id === Number(props.change)) ??
-    null,
+    [...(crew.value?.changes ?? []), ...(crew.value?.pending ?? [])].find((c) => c.id === Number(props.change)) ?? null,
 )
 const seq = computed(() => !!change.value && isSeq(change.value))
 const attach = computed(() => !!change.value && isAttach(change.value))
 /** Два шага: прицепка и отцепка в рейсе в пути — ещё ответственные; порядок и нумерация журналы вагона не меняют. */
-const twoSteps = computed(() => !seq.value && crew.value?.trip.tripStatusType === TripStatus.IN_PROGRESS)
+const twoSteps = computed(() => !seq.value && crew.value?.tripRoute.tripStatusType === TripStatus.IN_PROGRESS)
 
 const title = computed(() => t(confirmText.value))
 const confirmText = computed(() =>
@@ -118,7 +122,9 @@ const stopLabel = computed(() =>
   seq.value ? 'Остановка изменения' : attach.value ? 'Остановка прицепки' : 'Остановка отцепки',
 )
 const timeLabel = computed(() => (seq.value ? 'Время изменения' : attach.value ? 'Время прицепки' : 'Время отцепки'))
-const subtitle = computed(() => (crew.value ? `${crew.value.trip.trainNumber} • ${crew.value.trip.name}` : ''))
+const subtitle = computed(() =>
+  crew.value ? `${crew.value.tripRoute.routeNumber} • ${crew.value.tripRoute.name}` : '',
+)
 
 const time = ref<string | null>(date.formatDate(new Date(), 'YYYY-MM-DDTHH:mm'))
 const comment = ref('')
@@ -127,23 +133,22 @@ const { rows: problemRows, error: problemsError } = useWagonProblems(() => {
   const c = change.value
   if (!c?.wagon || !isOnline.value) return null
   return {
-    train: c.train.id,
+    tripRoute: Number(props.id),
     wagons: [c.wagon.id],
     changeType: c.changeType,
     fact: true,
     time: time.value ? isoDateTime(new Date(time.value)) : null,
-    station: c.station,
     routeStation: c.routeStation,
     plan: c.id,
   }
 })
 // ответственные за вагон — по номеру вагона; пусто — не назначен
 const responsibles = ref<Record<string, number[]>>({})
-/** Тип вагона плана — из вагонов поезда рейса. */
+/** Тип вагона плана — из вагонов состава маршрута рейса. */
 const wagonType = computed(
   () => crew.value?.wagons.find((w) => w.number === change.value?.wagon?.number)?.wagonType ?? 0,
 )
-/** Вагон плана для выбора ответственных: у прицепки — с номером плана, у отцепки — с номером в поезде рейса. */
+/** Вагон плана для выбора ответственных: у прицепки — с номером плана, у отцепки — с номером в составе маршрута рейса. */
 const boardWagons = computed(() => {
   const c = change.value
   if (!c?.wagon) return []
@@ -160,7 +165,7 @@ async function load() {
   loadError.value = null
   try {
     await busy.run(async () => {
-      const [data] = await Promise.all([fetchTripCrew(Number(props.id)), dictManager.prepareDicts('Station')])
+      const [data] = await Promise.all([fetchTripRouteCrew(Number(props.id)), dictManager.prepareDicts('Station')])
       crew.value = data
       if (!change.value) loadError.value = formError(t('План не найден или уже отмечен'))
       comment.value = change.value?.comment ?? ''
@@ -226,7 +231,6 @@ async function save() {
   try {
     await markChange(c, {
       time: isoDateTime(new Date(time.value)),
-      station: null,
       seq: null,
       comment: comment.value.trim(),
       // без шага ответственных — null: действуют выбранные в плане

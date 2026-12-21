@@ -1,8 +1,7 @@
 import { http } from './http'
-import type { TripRef } from './wagons'
+import type { TripRouteRef } from './wagons'
 import type { StationPoint } from './stages'
 import type { UserRef, WagonRef } from './requests'
-import type { TrainRef } from './trains'
 
 /** API раздела «Аналитика»: данные диаграмм. */
 
@@ -141,7 +140,7 @@ export interface GeoStop {
 /** Маршрут на карте. */
 export interface GeoRoute {
   id: number
-  trainNumber: string
+  routeNumber: string
   name: string
   /** точки линии по порядку: долгота, широта, километр от начала линии */
   points: [number, number, number][]
@@ -154,9 +153,9 @@ export interface GeoChange {
   /** train_wagon_change.id */
   id: number
   wagon: WagonRef
-  /** слой — константы TrainWagonKind */
+  /** слой — константы TripRouteWagonKind */
   kind: number
-  /** вид — константы TrainWagonChangeType */
+  /** вид — константы TripRouteWagonChangeType */
   changeType: number
   /** время записи, ISO */
   dt: string
@@ -168,42 +167,40 @@ export interface GeoChange {
   station: number
 }
 
-/**
- * Рейс на карте. Цикл рейса — рейс с подготовкой: записи прицепок и отцепок рейса и записи вне рейса после прибытия
- * предыдущего рейса поезда; записи после прибытия последнего рейса поезда — его же.
- */
+/** Маршрут рейса на карте: его прицепки и отцепки. */
 export interface GeoTrip {
+  /** маршрут рейса — trip_route.id */
   id: number
+  /** рейс — trip.id */
+  trip: number
   /** маршрут — id из GeoChart.routes */
   route: number
-  train: TrainRef
-  /** состояние — константы TripStatus */
+  /** состояние маршрута рейса — константы TripStatus */
   tripStatusType: number
   plannedDt: string
-  /** null — рейс не отправлен */
+  /** null — маршрут рейса не отправлен */
   departedDt: string | null
-  /** null — рейс не прибыл */
+  /** null — маршрут рейса не прибыл */
   arrivedDt: string | null
   /** плановое прибытие */
   arrival: string
-  /** начало цикла — прибытие предыдущего рейса поезда; null — предыдущего рейса нет */
-  cycleStart: string | null
-  /** записи цикла: факты и ожидающие планы, по времени */
+  /** записи маршрута рейса: факты и ожидающие планы прицепок и отцепок, по времени */
   changes: GeoChange[]
-  /** проводники рейса */
+  /** проводники бригады рейса */
   conductors: UserRef[]
   /**
-   * ход поезда по порядку: минуты от начала периода, километр линии маршрута, отклонение от расписания в минутах
+   * ход состава по порядку: минуты от начала периода, километр линии маршрута, отклонение от расписания в минутах
    * (больше нуля — отставание); пусто — координат нет
    */
   track: [number, number, number][]
 }
 
-/** Участие вагона в поезде. */
+/** Участие вагона в составе маршрута рейса. */
 export interface GeoState {
-  train: number
+  /** маршрут рейса — trip_route.id */
+  tripRoute: number
   wagon: number
-  /** слой — константы TrainWagonKind */
+  /** слой — константы TripRouteWagonKind */
   kind: number
   dbeg: string
   dend: string | null
@@ -223,8 +220,8 @@ export interface GeoLocation {
   /** точка депо или парка отстоя (долгота, широта): своя, а нет — участка; null — нет точки или вагон не в них */
   x: number | null
   y: number | null
-  /** рейс, в котором вагон; null — вне рейса */
-  trip: TripRef | null
+  /** маршрут рейса, в котором вагон; null — вне рейса */
+  tripRoute: TripRouteRef | null
 }
 
 /** Период ответственных за вагон: факт или ожидающий план. */
@@ -240,7 +237,7 @@ export interface GeoResponsible {
   usrs: number[]
 }
 
-/** Данные карт «Текущие рейсы» и поезда. Время точек хода — минуты от from. */
+/** Данные карт «Текущие рейсы» и рейса. Время точек хода — минуты от from. */
 export interface GeoChart {
   from: string
   routes: GeoRoute[]
@@ -253,9 +250,9 @@ export interface GeoChart {
   stations: StationPoint[]
 }
 
-/** Карта поезда: его рейсы с формирования по текущее время и неотправленные. */
-export async function fetchTrainGeoChart(train: number): Promise<GeoChart> {
-  return (await http.get<GeoChart>(`/trains/${train}/geo`)).data
+/** Карта рейса: неотменённые маршруты рейса, в который входит маршрут рейса tripRoute. */
+export async function fetchTripRouteGeoChart(tripRoute: number): Promise<GeoChart> {
+  return (await http.get<GeoChart>(`/trip-routes/${tripRoute}/geo`)).data
 }
 
 /** «Текущие рейсы» за период [from, to); details — с данными циклов рейсов. */

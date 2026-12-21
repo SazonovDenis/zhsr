@@ -1,0 +1,303 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- Передачи вагонов: уникальность, внешние ключи, проверки, индексы -->
+
+    <!-- transfer_act -->
+    <!-- transfer_act: строки удаляются вместе с актом -->
+    <changeSet id="06-transfer-indexes-uq_transfer_act_number" author="zhsr">
+        <addUniqueConstraint tableName="transfer_act" columnNames="number" constraintName="uq_transfer_act_number"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_act_created_by_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_act" baseColumnNames="created_by_usr"
+                                 constraintName="fk_transfer_act_created_by_usr" referencedTableName="usr"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <!-- transfer_wagon -->
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_transfer_act" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="transfer_act"
+                                 constraintName="fk_transfer_wagon_transfer_act" referencedTableName="transfer_act"
+                                 referencedColumnNames="id" onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_wagon" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="wagon"
+                                 constraintName="fk_transfer_wagon_wagon" referencedTableName="wagon"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_wagon_location" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="wagon_location"
+                                 constraintName="fk_transfer_wagon_wagon_location" referencedTableName="wagon_location"
+                                 referencedColumnNames="id" onDelete="SET NULL"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_wagon_responsible" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="wagon_responsible"
+                                 constraintName="fk_transfer_wagon_wagon_responsible"
+                                 referencedTableName="wagon_responsible" referencedColumnNames="id" onDelete="SET NULL"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_closed_wagon_responsible" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="closed_wagon_responsible"
+                                 constraintName="fk_transfer_wagon_closed_wagon_responsible"
+                                 referencedTableName="wagon_responsible" referencedColumnNames="id" onDelete="SET NULL"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-uq_transfer_wagon_transfer_act_wagon" author="zhsr">
+        <addUniqueConstraint tableName="transfer_wagon" columnNames="transfer_act, wagon"
+                             constraintName="uq_transfer_wagon_transfer_act_wagon"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-uq_transfer_wagon_wagon_location" author="zhsr">
+        <addUniqueConstraint tableName="transfer_wagon" columnNames="wagon_location"
+                             constraintName="uq_transfer_wagon_wagon_location"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-uq_transfer_wagon_wagon_responsible" author="zhsr">
+        <addUniqueConstraint tableName="transfer_wagon" columnNames="wagon_responsible"
+                             constraintName="uq_transfer_wagon_wagon_responsible"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-ix_transfer_wagon_wagon" author="zhsr">
+        <createIndex tableName="transfer_wagon" indexName="ix_transfer_wagon_wagon">
+            <column name="wagon"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_transfer_wagon_plan" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="transfer_wagon_plan"
+                                 constraintName="fk_transfer_wagon_transfer_wagon_plan"
+                                 referencedTableName="transfer_wagon" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_from_station" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="from_station"
+                                 constraintName="fk_transfer_wagon_from_station" referencedTableName="station"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_from_depot" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="from_depot"
+                                 constraintName="fk_transfer_wagon_from_depot" referencedTableName="depot"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_from_yard" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="from_yard"
+                                 constraintName="fk_transfer_wagon_from_yard" referencedTableName="yard"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_to_station" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="to_station"
+                                 constraintName="fk_transfer_wagon_to_station" referencedTableName="station"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_to_depot" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="to_depot"
+                                 constraintName="fk_transfer_wagon_to_depot" referencedTableName="depot"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_to_yard" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="to_yard"
+                                 constraintName="fk_transfer_wagon_to_yard" referencedTableName="yard"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_transfer_status_type" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="transfer_status_type"
+                                 constraintName="fk_transfer_wagon_transfer_status_type"
+                                 referencedTableName="transfer_status_type" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_created_by_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="created_by_usr"
+                                 constraintName="fk_transfer_wagon_created_by_usr" referencedTableName="usr"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_transferred_by_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="transferred_by_usr"
+                                 constraintName="fk_transfer_wagon_transferred_by_usr" referencedTableName="usr"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_received_by_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="received_by_usr"
+                                 constraintName="fk_transfer_wagon_received_by_usr" referencedTableName="usr"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_transfer_receive_act" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="transfer_receive_act"
+                                 constraintName="fk_transfer_wagon_transfer_receive_act"
+                                 referencedTableName="transfer_receive_act" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_cancelled_by_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="cancelled_by_usr"
+                                 constraintName="fk_transfer_wagon_cancelled_by_usr" referencedTableName="usr"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_transfer_cancel_act" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="transfer_cancel_act"
+                                 constraintName="fk_transfer_wagon_transfer_cancel_act"
+                                 referencedTableName="transfer_cancel_act" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-ck_transfer_wagon_kind" author="zhsr">
+        <sql>
+            alter table transfer_wagon add constraint ck_transfer_wagon_kind check (kind in (1, 2) and (kind = 1) = (plan_status is not null) and (plan_status is null or plan_status in (1, 2, 3)) and (kind = 2 or transfer_wagon_plan is null))
+        </sql>
+    </changeSet>
+
+    <!-- откуда и куда - ровно по одному расположению, разные; участок проверяет сервер -->
+    <changeSet id="06-transfer-indexes-ck_transfer_wagon_from" author="zhsr">
+        <sql>
+            alter table transfer_wagon add constraint ck_transfer_wagon_from check (num_nonnulls(from_station, from_depot, from_yard) = 1)
+        </sql>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-ck_transfer_wagon_to" author="zhsr">
+        <sql>
+            alter table transfer_wagon add constraint ck_transfer_wagon_to check (num_nonnulls(to_station, to_depot, to_yard) = 1)
+        </sql>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-ck_transfer_wagon_places" author="zhsr">
+        <sql>
+            alter table transfer_wagon add constraint ck_transfer_wagon_places check ((from_station = to_station) is not true and (from_depot = to_depot) is not true and (from_yard = to_yard) is not true)
+        </sql>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-ck_transfer_wagon_plan" author="zhsr">
+        <sql>
+            alter table transfer_wagon add constraint ck_transfer_wagon_plan check (kind = 2 or num_nonnulls(transfer_status_type, received_dt, transfer_receive_act, cancelled_by_usr, cancelled_dt, transfer_cancel_act, wagon_location, wagon_responsible, closed_wagon_responsible) = 0)
+        </sql>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-ck_transfer_wagon_fact" author="zhsr">
+        <sql>
+            alter table transfer_wagon add constraint ck_transfer_wagon_fact check (kind = 1 or num_nulls(transfer_status_type, transferred_by_usr) = 0)
+        </sql>
+    </changeSet>
+
+    <!-- с имуществом или без: у факта обязательно, план может не указывать -->
+    <changeSet id="06-transfer-indexes-ck_transfer_wagon_with_property" author="zhsr">
+        <sql>
+            alter table transfer_wagon add constraint ck_transfer_wagon_with_property check (kind = 1 or with_property is not null)
+        </sql>
+    </changeSet>
+
+    <!-- id из transfer_status_type.tsv: 1 - ожидает приёма, 2 - принят, 3 - отказ, 4 - отменён; у плана состояния нет, принимающий в нём - кто должен принять -->
+    <changeSet id="06-transfer-indexes-ck_transfer_wagon_received" author="zhsr">
+        <sql>
+            alter table transfer_wagon add constraint ck_transfer_wagon_received check (kind = 1 or (transfer_status_type = 1 and num_nonnulls(received_by_usr, received_dt) = 0) or (transfer_status_type in (2, 3) and num_nulls(received_by_usr, received_dt) = 0) or (transfer_status_type = 4 and num_nulls(received_by_usr, received_dt) in (0, 2)))
+        </sql>
+    </changeSet>
+
+    <!-- у ожидающего приёма акта приёма нет, отказ - только с актом -->
+    <changeSet id="06-transfer-indexes-ck_transfer_wagon_receive_act" author="zhsr">
+        <sql>
+            alter table transfer_wagon add constraint ck_transfer_wagon_receive_act check ((transfer_status_type = 1 and transfer_receive_act is null) or (transfer_status_type = 3 and transfer_receive_act is not null) or transfer_status_type in (2, 4))
+        </sql>
+    </changeSet>
+
+    <!-- отменён - только с актом отмены, кто и когда отменил -->
+    <changeSet id="06-transfer-indexes-ck_transfer_wagon_cancelled" author="zhsr">
+        <sql>
+            alter table transfer_wagon add constraint ck_transfer_wagon_cancelled check ((transfer_status_type = 4 and num_nulls(cancelled_by_usr, cancelled_dt, transfer_cancel_act) = 0) or (transfer_status_type &lt;&gt; 4 and num_nonnulls(cancelled_by_usr, cancelled_dt, transfer_cancel_act) = 0))
+        </sql>
+    </changeSet>
+
+    <!-- план отрабатывает не больше одного факта: отклонённые и отменённые факты не считаются -->
+    <changeSet id="06-transfer-indexes-ux_transfer_wagon_transfer_wagon_plan" author="zhsr">
+        <sql>
+            create unique index ux_transfer_wagon_transfer_wagon_plan on transfer_wagon (transfer_wagon_plan) where transfer_wagon_plan is not null and transfer_status_type in (1, 2)
+        </sql>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-ix_transfer_wagon_pending" author="zhsr">
+        <sql>
+            create index ix_transfer_wagon_pending on transfer_wagon (transfer_status_type) where transfer_status_type = 1
+        </sql>
+    </changeSet>
+
+    <!-- transfer_check_list -->
+    <changeSet id="06-transfer-indexes-fk_transfer_check_list_transfer_wagon" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_check_list" baseColumnNames="transfer_wagon"
+                                 constraintName="fk_transfer_check_list_transfer_wagon"
+                                 referencedTableName="transfer_wagon" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_check_list_check_list" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_check_list" baseColumnNames="check_list"
+                                 constraintName="fk_transfer_check_list_check_list" referencedTableName="check_list"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-uq_transfer_check_list_check_list" author="zhsr">
+        <addUniqueConstraint tableName="transfer_check_list" columnNames="check_list"
+                             constraintName="uq_transfer_check_list_check_list"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-ix_transfer_check_list_transfer_wagon" author="zhsr">
+        <createIndex tableName="transfer_check_list" indexName="ix_transfer_check_list_transfer_wagon">
+            <column name="transfer_wagon"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- transfer_cancel_act -->
+    <changeSet id="06-transfer-indexes-fk_transfer_cancel_act_created_by_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_cancel_act" baseColumnNames="created_by_usr"
+                                 constraintName="fk_transfer_cancel_act_created_by_usr" referencedTableName="usr"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-uq_transfer_cancel_act_number" author="zhsr">
+        <addUniqueConstraint tableName="transfer_cancel_act" columnNames="number"
+                             constraintName="uq_transfer_cancel_act_number"/>
+    </changeSet>
+
+    <!-- transfer_receive_act -->
+    <changeSet id="06-transfer-indexes-uq_transfer_receive_act_number" author="zhsr">
+        <addUniqueConstraint tableName="transfer_receive_act" columnNames="number"
+                             constraintName="uq_transfer_receive_act_number"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_receive_act_created_by_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_receive_act" baseColumnNames="created_by_usr"
+                                 constraintName="fk_transfer_receive_act_created_by_usr" referencedTableName="usr"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <!-- transfer_wagon_usr -->
+    <changeSet id="06-transfer-indexes-uq_transfer_wagon_usr_transfer_wagon_usr" author="zhsr">
+        <addUniqueConstraint tableName="transfer_wagon_usr" columnNames="transfer_wagon, usr"
+                             constraintName="uq_transfer_wagon_usr_transfer_wagon_usr"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_usr_transfer_wagon" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon_usr" baseColumnNames="transfer_wagon"
+                                 constraintName="fk_transfer_wagon_usr_transfer_wagon"
+                                 referencedTableName="transfer_wagon" referencedColumnNames="id" onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="06-transfer-indexes-fk_transfer_wagon_usr_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="transfer_wagon_usr" baseColumnNames="usr"
+                                 constraintName="fk_transfer_wagon_usr_usr" referencedTableName="usr"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+</databaseChangeLog>

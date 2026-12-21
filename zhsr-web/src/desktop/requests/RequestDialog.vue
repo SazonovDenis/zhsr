@@ -19,15 +19,15 @@
     <FormSection v-if="!request" :title="tripTitle" divided>
       <div>{{ tripText }}</div>
       <!-- панели — только после выбора вагона. Вагон моего планового или прошедшего рейса сейчас едет в другом рейсе: заявка уйдёт в тот рейс -->
-      <InfoBox v-if="draft.wagon && tripInfo.kind === 'other'">
+      <InfoPanel v-if="draft.wagon && tripInfo.kind === 'other'">
         <i18n-t :keypath="otherTripKeypath" tag="span" scope="global">
           <template #number
             ><b>{{ wagonNumber }}</b></template
           >
         </i18n-t>
-      </InfoBox>
+      </InfoPanel>
       <!-- рейс по плану ещё не начат, прошедший уже закончен: заявка вне рейса -->
-      <InfoBox v-if="draft.wagon && (tripInfo.kind === 'plan' || tripInfo.kind === 'past')">
+      <InfoPanel v-if="draft.wagon && (tripInfo.kind === 'plan' || tripInfo.kind === 'past')">
         {{
           t(
             tripInfo.kind === 'plan'
@@ -35,7 +35,7 @@
               : 'Ваш рейс уже закончен. Заявка будет оформлена вне рейса.',
           )
         }}
-      </InfoBox>
+      </InfoPanel>
     </FormSection>
 
     <FormSection title="Неисправность" divided>
@@ -87,7 +87,6 @@ import type { RepairRequest, RequestDraft, StaffCandidate } from '@/api/requests
 import { createRequest, fetchServiceStaff, updateRequest } from '@/api/requests'
 import type { RequestWagon } from '@/api/wagons'
 import { t } from '@/boot/i18n'
-import { tripRefDatedText } from '@/shared/trips/tripRefText'
 import type { ShownError } from '@/shared/errors'
 import { formError, shownError } from '@/shared/errors'
 import CbList from '@/shared/components/choice/CbList.vue'
@@ -109,7 +108,7 @@ import { currentUser, isMe, hasRole, loadCurrentUser, userName } from '@/shared/
 import { staffRow } from '@/shared/requests/staffRow'
 import UserOption from '@/shared/components/UserOption.vue'
 import { sortStaff } from '@/shared/requests/staff'
-import InfoBox from '@/shared/components/InfoBox.vue'
+import InfoPanel from '@/shared/components/InfoPanel.vue'
 import RequestWagonField from './RequestWagonField.vue'
 import type { RequestTripInfo } from './RequestWagonField.vue'
 
@@ -135,7 +134,7 @@ const draft = reactive<
   }
 >({
   wagon: r?.wagon.id ?? null,
-  trip: r?.trip?.id ?? null,
+  tripRoute: r?.tripRoute?.id ?? null,
   faultType: r?.faultType ?? null,
   severityType: r?.severityType ?? Severity.MEDIUM,
   description: r?.description ?? '',
@@ -214,14 +213,14 @@ const otherTripKeypath = computed(() => {
     : 'Выбранный вагон {number} из вашего планируемого рейса сейчас находится в другом рейсе. Заявка будет отнесена на него.'
 })
 const tripTitle = computed(() => TRIP_TITLES[tripInfo.value.kind])
-const tripText = computed(() => (tripInfo.value.trip ? tripRefDatedText(tripInfo.value.trip) : t('вне рейса')))
+const tripText = computed(() => tripInfo.value.trip?.text ?? t('вне рейса'))
 
 function onWagon(w: RequestWagon) {
   wagonNumber.value = w.number
   // исправляемая заявка: рейс остаётся рейсом вагона; новая — рейс по блоку «Рейс» (см. ниже)
   if (r) {
-    wagonTrip.value = w.trip?.id ?? null
-    draft.trip = w.trip?.id ?? null
+    wagonTrip.value = w.tripRoute?.trip ?? null
+    draft.tripRoute = w.tripRoute?.id ?? null
   }
 }
 
@@ -229,9 +228,9 @@ function onWagon(w: RequestWagon) {
 watch([tripInfo, () => draft.wagon], () => {
   if (r) return
   const info = tripInfo.value
-  const id = draft.wagon && (info.kind === 'active' || info.kind === 'other') ? (info.trip?.id ?? null) : null
-  wagonTrip.value = id
-  draft.trip = id
+  const shown = draft.wagon && (info.kind === 'active' || info.kind === 'other') ? info.trip : null
+  wagonTrip.value = shown?.trip ?? null
+  draft.tripRoute = shown?.tripRoute ?? null
 })
 
 // неисправность выбрана — критичность по умолчанию из неё

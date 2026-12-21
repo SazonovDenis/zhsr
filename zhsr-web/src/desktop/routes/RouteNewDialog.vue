@@ -9,8 +9,8 @@
     @ok="save"
   >
     <FormSection columns="7rem minmax(0, 1fr)">
-      <FormField label="Номер поезда">
-        <TextInput v-model="draft.trainNumber" mono />
+      <FormField label="Номер маршрута">
+        <TextInput v-model="draft.routeNumber" mono />
       </FormField>
       <FormField label="Сообщение">
         <TextInput v-model="draft.name" placeholder="Например, Астана — Караганда" />
@@ -63,7 +63,7 @@ provideBusy()
 const emit = defineEmits<{ done: [route: Route] }>()
 
 const draft = reactive<RouteDraft>({
-  trainNumber: '',
+  routeNumber: '',
   name: '',
   routeKind: null,
   dbeg: null,
@@ -74,7 +74,7 @@ const running = ref(false)
 const error = ref<ShownError | null>(null)
 
 async function save() {
-  if (!draft.trainNumber || !draft.name || !draft.routeKind || !draft.dbeg) {
+  if (!draft.routeNumber || !draft.name || !draft.routeKind || !draft.dbeg) {
     error.value = formError(t('Заполните все поля'))
     return
   }

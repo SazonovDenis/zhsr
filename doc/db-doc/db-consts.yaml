@@ -3,31 +3,37 @@ source: [zhsr-app/src/main/java, zhsr-core/src/main/java, zhsr-database/src/main
 
 classes:
 
+  kz.zhsr.app.constants.WagonClass:
+    file: zhsr-app/src/main/java/kz/zhsr/app/constants/WagonClass.java
+    constants:
+      - {name: ORDINARY, value: '1', description: Обычный вагон - по умолчанию.}
+      - {name: PREMIUM, value: '2', description: Фирменный вагон.}
+
   kz.zhsr.app.constants.RouteKind:
     file: zhsr-app/src/main/java/kz/zhsr/app/constants/RouteKind.java
     constants:
       - {name: REGULAR, value: '1', description: 'Регулярный маршрут: поезд по расписанию.'}
       - {name: ONE_TIME, value: '2', description: 'Разовый маршрут: поезд без расписания.'}
 
-  kz.zhsr.core.constants.TrainWagonKind:
-    file: zhsr-core/src/main/java/kz/zhsr/core/constants/TrainWagonKind.java
+  kz.zhsr.core.constants.TripRouteWagonKind:
+    file: zhsr-core/src/main/java/kz/zhsr/core/constants/TripRouteWagonKind.java
     constants:
-      - {name: PLAN, value: '1', description: 'План: у журнала - запланированная прицепка или отцепка; у участия - ожидаемый состав поезда.'}
-      - {name: FACT, value: '2', description: 'Факт: у журнала - прицепка или отцепка, которая состоялась; у участия - история состава поезда.'}
+      - {name: PLAN, value: '1', description: 'План: у журнала - запланированная операция; у состояния - ожидаемый состав маршрута рейса и ожидаемый поезд.'}
+      - {name: FACT, value: '2', description: 'Факт: у журнала - операция, которая состоялась; у состояния - история состава и поезда.'}
 
-  kz.zhsr.app.constants.TrainWagonPlanStatus:
-    file: zhsr-app/src/main/java/kz/zhsr/app/constants/TrainWagonPlanStatus.java
+  kz.zhsr.app.constants.TripRouteWagonPlanStatus:
+    file: zhsr-app/src/main/java/kz/zhsr/app/constants/TripRouteWagonPlanStatus.java
     constants:
-      - {name: WAITING, value: '1', description: 'Ожидает: факт по плану ещё не отмечен; план входит в ожидаемый состав поезда.'}
+      - {name: WAITING, value: '1', description: 'Ожидает: факт по плану ещё не отмечен; план входит в ожидаемый состав маршрута рейса и ожидаемый поезд.'}
       - {name: DONE, value: '2', description: 'Отработан: отмечен факт по плану, совпали время и место с планом или нет.'}
       - {name: CANCELLED, value: '3', description: 'Отменён: план не состоялся.'}
 
-  kz.zhsr.app.constants.TrainWagonChangeType:
-    file: zhsr-app/src/main/java/kz/zhsr/app/constants/TrainWagonChangeType.java
+  kz.zhsr.app.constants.TripRouteWagonChangeType:
+    file: zhsr-app/src/main/java/kz/zhsr/app/constants/TripRouteWagonChangeType.java
     constants:
-      - {name: ATTACH, value: '1', description: 'Прицепка: вагон входит в поезд - на станции или в пути.'}
-      - {name: DETACH, value: '2', description: 'Отцепка: вагон выходит из поезда - на станции или в пути.'}
-      - {name: SEQ_NUM, value: '3', description: 'Порядок и нумерация: вагону задаются позиция и номер в поезде.'}
+      - {name: ATTACH, value: '1', description: 'Прицепка: вагон входит в состав маршрута рейса и в поезд маршрута рейса.'}
+      - {name: DETACH, value: '2', description: 'Отцепка: вагон выходит из состава маршрута рейса и из поезда; вне рейса - только из поезда.'}
+      - {name: SEQ_NUM, value: '3', description: 'Порядок и нумерация: вагону задаются позиция и номер в составе маршрута рейса.'}
 
   kz.zhsr.core.telegram.TgKind:
     file: zhsr-core/src/main/java/kz/zhsr/core/telegram/TgKind.java
@@ -77,7 +83,7 @@ classes:
     constants:
       - {name: WAGON, value: '1', description: 'Вагон: check_list.wagon.'}
       - {name: USR, value: '2', description: 'Сотрудник: check_list.usr.'}
-      - {name: TRIP, value: '3', description: 'Рейс: check_list.trip.'}
+      - {name: TRIP, value: '3', description: 'Рейс: check_list.trip_route.'}
 
   kz.zhsr.app.constants.CheckValueKind:
     file: zhsr-app/src/main/java/kz/zhsr/app/constants/CheckValueKind.java

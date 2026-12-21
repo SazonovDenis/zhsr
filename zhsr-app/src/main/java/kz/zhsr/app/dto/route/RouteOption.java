@@ -3,6 +3,7 @@ package kz.zhsr.app.dto.route;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -13,8 +14,8 @@ import java.util.List;
 @Setter
 public class RouteOption {
     private long id;
-    /** номер поезда */
-    private String trainNumber;
+    /** номер маршрута */
+    private String routeNumber;
     private String name;
     /** вид маршрута (константы RouteKind) */
     private int routeKind;
@@ -24,4 +25,8 @@ public class RouteOption {
     private int km;
     /** остановки маршрута по порядку - id станций (station); станции следования не входят */
     private List<Long> stops = List.of();
+    /** дата начала действия */
+    private LocalDate dbeg;
+    /** дата окончания действия; null - маршрут действует */
+    private LocalDate dend;
 }

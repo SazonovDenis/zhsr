@@ -2,7 +2,7 @@
   <DesktopFrame :back="back">
     <template #header>
       <h1 class="desktop-frame__title">
-        {{ t('Вагоны для маршрута') }}<template v-if="route"> – № {{ route.trainNumber }} {{ route.name }}</template>
+        {{ t('Вагоны для маршрута') }}<template v-if="route"> – № {{ route.routeNumber }} {{ route.name }}</template>
       </h1>
     </template>
 

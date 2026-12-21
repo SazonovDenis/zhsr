@@ -6,14 +6,37 @@ import axios from 'axios'
 export const http = axios.create({ baseURL: '/api', paramsSerializer: { indexes: null } })
 
 /**
- * Ошибка запроса к серверу: статус (0 — ответа нет), текст для пользователя из {"message": "..."} и запрос, который
- * упал, — «GET /api/wagons?number=12»: его показывают второй строкой под текстом ошибки.
+ * Подстановка сообщения сервера: строка или число — как есть; dateTime — момент ISO, date — дата ISO: фронт показывает
+ * их в своём формате; message — вложенное сообщение, его фронт тоже переводит.
+ */
+export type MsgParam =
+  | string
+  | number
+  | { dateTime: string }
+  | { date: string }
+  | { message: string; params?: MsgParams }
+  | { tripRoute: { routeNumber: string; name: string; plannedDt: string } }
+
+/** Сообщение сервера: ключ (русский текст с подстановками {имя}) и подстановки. */
+export interface Msg {
+  message: string
+  params?: MsgParams
+}
+
+/** Подстановки сообщения сервера по имени. */
+export type MsgParams = Record<string, MsgParam>
+
+/**
+ * Ошибка запроса к серверу: статус (0 — ответа нет), сообщение из {"message": "...", "params": {...}} — ключ (русский
+ * текст с подстановками {имя}) и значения подстановок (показывает errorText), и запрос, который упал, —
+ * «GET /api/wagons?number=12»: его показывают второй строкой под текстом ошибки.
  */
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
     readonly request: string,
+    readonly params: MsgParams = {},
   ) {
     super(message)
   }
@@ -58,10 +81,19 @@ const LOGIN_URL = '/session/login'
 http.interceptors.response.use(undefined, (e: unknown) => {
   if (!axios.isAxiosError(e)) return Promise.reject(e instanceof Error ? e : new Error(String(e)))
   if (!e.response) return Promise.reject(new ApiError(0, 'Нет связи', requestOf(e)))
-  const data = e.response.data as { message?: unknown } | undefined
-  const message =
-    typeof data?.message === 'string' ? data.message : `Ошибка сервера: ${e.response.status} ${e.response.statusText}`
-  const error = new ApiError(e.response.status, message, requestOf(e))
+  const data = e.response.data as { message?: unknown; params?: unknown } | undefined
+  const error =
+    typeof data?.message === 'string'
+      ? new ApiError(
+          e.response.status,
+          data.message,
+          requestOf(e),
+          typeof data.params === 'object' && data.params !== null ? (data.params as MsgParams) : {},
+        )
+      : new ApiError(e.response.status, 'Ошибка сервера: {status} {text}', requestOf(e), {
+          status: e.response.status,
+          text: e.response.statusText,
+        })
   if (isPasswordChangeRequired(error)) passwordChangeHandler?.()
   if (isLoginRequired(error) && e.config?.url !== LOGIN_URL) loginHandler?.()
   return Promise.reject(error)

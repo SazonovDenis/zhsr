@@ -4,19 +4,19 @@ import { JournalBasis } from '@/api/wagons'
 import { t } from '@/boot/i18n'
 import { textOf } from '@/shared/checks/texts'
 import { LocationType } from '@/shared/constants/systemDicts'
-import { tripRefDatedText } from '@/shared/trips/tripRefText'
+import { tripRouteRefDatedText } from '@/shared/trips/tripRefText'
 import { placeText } from '@/shared/wagonPlace'
 
-/** Расположение из журнала для показа: «Астана-1 • станция», вагон в рейсе — «Рейс 002 … от дд.мм». */
+/** Расположение из журнала для показа: «Астана-1 • станция», вагон в рейсе — «Рейс 655 • … • дд.мм чч:мм». */
 export function journalPlace(p: WagonPlace): string {
   if (p.locationType === LocationType.TRIP)
-    return placeText(p.locationType, null, p.trip ? tripRefDatedText(p.trip) : null)
+    return placeText(p.locationType, null, p.tripRoute ? tripRouteRefDatedText(p.tripRoute) : null)
   return placeText(p.locationType, p.place)
 }
 
 /** Основание записи журнала словами: «Отцепка в рейсе …», «Отправление рейса …», «Ввод вагона». */
 export function basisText(row: WagonJournalRow): string {
-  const trip = row.basisTrip ? tripRefDatedText(row.basisTrip) : ''
+  const trip = row.basisTripRoute ? tripRouteRefDatedText(row.basisTripRoute) : ''
   switch (row.basisType) {
     case JournalBasis.ENTRY:
       return t('Ввод вагона')

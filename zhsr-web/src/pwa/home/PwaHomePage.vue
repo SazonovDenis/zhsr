@@ -43,7 +43,7 @@
             <!-- заголовок, статус -->
             <div class="today__trip-head">
               <div class="today__trip-name">
-                {{ trip.trainNumber }} • {{ trip.name }}
+                {{ trip.routeNumbers }} • {{ trip.name }}
                 <!-- по высоте названия кружки листания стоят между ним и плашкой состояния -->
                 <q-resize-observer @resize="(size: { height: number }) => (nameHeight = size.height)" />
               </div>
@@ -159,7 +159,7 @@
                       color="primary"
                       class="zs-pwa-btn"
                       :label="t('Подтвердить')"
-                      @click="router.push({ name: 'pwa-trip-mark', params: { id: trip.id, change: c.id } })"
+                      @click="router.push({ name: 'pwa-trip-mark', params: { id: trip.tripRoute, change: c.id } })"
                     />
                     <q-btn
                       unelevated
@@ -176,10 +176,10 @@
               </div>
             </div>
             <div v-if="canArrive" class="today__coupling q-pt-md">
-              <router-link :to="couplingLink(trip.id, 'detach')" class="today__coupling-link q-px-md">{{
+              <router-link :to="couplingLink(trip.tripRoute, 'detach')" class="today__coupling-link q-px-md">{{
                 t('Отцепка')
               }}</router-link>
-              <router-link :to="couplingLink(trip.id, 'attach')" class="today__coupling-link q-px-md">{{
+              <router-link :to="couplingLink(trip.tripRoute, 'attach')" class="today__coupling-link q-px-md">{{
                 t('Прицепка')
               }}</router-link>
             </div>
@@ -219,8 +219,8 @@
                     @click="
                       router.push(
                         isChief && trip.tripStatusType !== TripStatus.CANCELLED
-                          ? { name: 'pwa-trip-responsibles', params: { id: trip.id } }
-                          : { name: 'pwa-trip-wagons', params: { id: trip.id } },
+                          ? { name: 'pwa-trip-responsibles', params: { id: trip.tripRoute } }
+                          : { name: 'pwa-trip-wagons', params: { id: trip.tripRoute } },
                       )
                     "
                   /><ReadinessChip
@@ -283,7 +283,11 @@
                     text="Ответственные"
                     class="q-ml-sm"
                     @click="
-                      router.push({ name: 'pwa-trip-responsibles', params: { id: trip.id }, query: { mode: 'crew' } })
+                      router.push({
+                        name: 'pwa-trip-responsibles',
+                        params: { id: trip.tripRoute },
+                        query: { mode: 'crew' },
+                      })
                     "
                   /><ReadinessChip
                     v-if="norm.badConductors.length > 0"
@@ -307,7 +311,7 @@
                 class="today__coupling q-pt-md"
               >
                 <router-link
-                  :to="{ name: 'pwa-trip-responsibles', params: { id: trip.id }, query: { after: '1' } }"
+                  :to="{ name: 'pwa-trip-responsibles', params: { id: trip.tripRoute }, query: { after: '1' } }"
                   class="today__coupling-link q-px-md"
                   >{{ t('Ответственные после рейса') }}</router-link
                 >
@@ -319,8 +323,8 @@
     </div>
 
     <!-- мастер депо: рейсы в пути через станцию депо -->
-    <div v-for="tr in depotTrips" :key="tr.id" class="today__trip q-pa-md">
-      <div class="today__trip-name">{{ tr.trainNumber }} • {{ tr.name }}</div>
+    <div v-for="tr in depotRoutes" :key="tr.id" class="today__trip q-pa-md">
+      <div class="today__trip-name">{{ tr.routeNumber }} • {{ tr.name }}</div>
       <div class="today__coupling q-pt-md">
         <router-link :to="couplingLink(tr.id, 'detach')" class="today__coupling-link q-px-md">{{
           t('Отцепка')
@@ -517,13 +521,13 @@ import { useRouter } from 'vue-router'
 import { fetchLnpTrips } from '@/api/session'
 import type { UserTrip } from '@/api/session'
 import UserName from '@/shared/components/UserName.vue'
-import type { PlanProblem, TrainChange } from '@/api/trains'
-import { cancelChangePlan, fetchJournalProblems, restoreChangePlan, undoChange } from '@/api/trains'
+import type { PlanProblem, CompositionChange } from '@/api/composition'
+import { cancelChangePlan, changeStation, fetchJournalProblems, restoreChangePlan, undoChange } from '@/api/composition'
 import type { TripRow, TripCrew } from '@/api/trips'
 import {
   cancelArrival,
   cancelDeparture,
-  fetchTripCrew,
+  fetchTripRouteCrew,
   fetchTrips,
   markArrival,
   markDeparture,
@@ -543,11 +547,11 @@ import ErrorBox from '@/shared/components/ErrorBox.vue'
 import type { ShownError } from '@/shared/errors'
 import { formError, notifyError, shownError } from '@/shared/errors'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
-import { formatDateTime, isoDateTime } from '@/shared/format'
+import { formatClock, formatDateTime, formatDay, isoDateTime } from '@/shared/format'
 import { isOnline } from '@/shared/network'
 import { loadCached } from '@/shared/offline/cache'
 import { CrewDuty, LocationType, RoleType, TripStatus } from '@/shared/constants/systemDicts'
-import { TrainWagonKind, TrainWagonPlanStatus } from '@/shared/constants/TrainWagonChange'
+import { TripRouteWagonKind, TripRouteWagonPlanStatus } from '@/shared/constants/TripRouteWagonChange'
 import { byJournal, changeKey, isSeq, isWaiting, laterFactsOfWagon } from '@/shared/trains/trainJournal'
 import { currentUser, hasRole, loadCurrentUser } from '@/shared/user'
 import { crewNorm } from '@/shared/trips/crewNorm'
@@ -645,6 +649,17 @@ const noResponsible = computed(() => {
 // сотрудник бригады на должности; нет — undefined («не назначен»)
 const member = (duty: number) => crew.value?.crew.find((x) => x.crewDutyType === duty)
 
+/**
+ * Состояние текущего маршрута рейса открытого листа — по его отметкам: не отправлен — план, отправлен — в пути, прибыл —
+ * выполнен; отменённый рейс — отменён. Отметки относятся к маршруту рейса, а не ко всему рейсу.
+ */
+const routeState = computed(() => {
+  const tr = trip.value
+  if (!tr) return null
+  if (tr.tripStatusType === TripStatus.CANCELLED) return TripStatus.CANCELLED
+  if (tr.arrivedDt) return TripStatus.DONE
+  return tr.departedDt ? TripStatus.IN_PROGRESS : TripStatus.PLANNED
+})
 // отправление и прибытие отмечают начальник поезда и администратор; нужна связь
 const isChief = computed(
   () => (trip.value?.crewDutyType === CrewDuty.LNP || hasRole(user.value, RoleType.ADMIN)) && isOnline.value,
@@ -657,30 +672,29 @@ const lnpReady = computed(() =>
 const readyShown = computed(
   () =>
     trip.value?.crewDutyType === CrewDuty.LNP &&
-    trip.value.tripStatusType === TripStatus.PLANNED &&
+    routeState.value === TripStatus.PLANNED &&
     !!crew.value &&
     isOnline.value,
 )
 // отправление — после отметки готовности ЛНП
-const canDepart = computed(
-  () => isChief.value && trip.value?.tripStatusType === TripStatus.PLANNED && lnpReady.value !== false,
-)
-const canArrive = computed(() => isChief.value && trip.value?.tripStatusType === TripStatus.IN_PROGRESS)
+const canDepart = computed(() => isChief.value && routeState.value === TripStatus.PLANNED && lnpReady.value !== false)
+const canArrive = computed(() => isChief.value && routeState.value === TripStatus.IN_PROGRESS)
 
 // отметку можно исправить или отменить 10 минут после неё; выполненный рейс остаётся текущим, пока нет нового
 const now = useNow()
 const fixDeparture = computed(() => canArrive.value && markEditable(trip.value?.departureMarkedDt, now.value))
 const fixArrival = computed(
-  () =>
-    isChief.value &&
-    trip.value?.tripStatusType === TripStatus.DONE &&
-    markEditable(trip.value.arrivalMarkedDt, now.value),
+  () => isChief.value && routeState.value === TripStatus.DONE && markEditable(trip.value?.arrivalMarkedDt, now.value),
 )
 
 const couplingLink = (id: number, kind: string) => ({ name: 'pwa-trip-coupling', params: { id, kind } })
 
 // рейсы в пути для отцепки и прицепки: у мастера сервер ограничивает их станцией депо, администратору видны все
 const depotTrips = shallowRef<TripRow[]>([])
+// у рейса в пути — маршрут рейса в пути: к нему прицепляют и от него отцепляют
+const depotRoutes = computed(() =>
+  depotTrips.value.flatMap((tr) => tr.tripRoutes.filter((r) => r.tripStatusType === TripStatus.IN_PROGRESS)),
+)
 
 // отметка: true — отправление, false — прибытие, null — лист закрыт
 const marking = ref<boolean | null>(null)
@@ -704,16 +718,15 @@ function markBlock(depart: boolean): string {
       ? t('Отметьте или отмените плановые изменения состава рейса: {list}', { list: waiting.join(', ') })
       : ''
   }
-  if (!c.trip.train) return t('Поезд рейса не назначен')
   if (c.pending.length > 0) {
     return t('Отметьте или отмените плановые изменения состава до отправления: {list}', {
       list: numbersOf(c.pending).join(', '),
     })
   }
   const riding = c.wagons.filter((w) => w.riding)
-  if (riding.length === 0) return t('В поезде рейса нет вагонов')
+  if (riding.length === 0) return t('В составе маршрута рейса нет вагонов')
   const away = riding
-    .filter((w) => w.locationType !== LocationType.STATION || w.place !== c.trip.departureStation)
+    .filter((w) => w.locationType !== LocationType.STATION || w.place !== c.tripRoute.departureStation)
     .map((w) => w.number)
   if (away.length > 0) return t('Вагоны не на станции отправления: {list}', { list: away.join(', ') })
   if (!member(CrewDuty.LNP) || !member(CrewDuty.PEM)) return t('Не назначены начальник поезда и ПЭМ')
@@ -722,8 +735,8 @@ function markBlock(depart: boolean): string {
 }
 
 /** Номера вагонов записей без повторов. */
-const numbersOf = (list: TrainChange[]) => [
-  ...new Set(list.flatMap((c) => (c.wagon ? [c.wagon.number] : c.trainWagonChangeItem.map((x) => x.wagon.number)))),
+const numbersOf = (list: CompositionChange[]) => [
+  ...new Set(list.flatMap((c) => (c.wagon ? [c.wagon.number] : c.tripRouteWagonChangeItem.map((x) => x.wagon.number)))),
 ]
 
 /** Отметить отправление или прибытие: сначала проверки — не прошли, ошибка в карточке рейса, окно даты не открывается. */
@@ -758,31 +771,31 @@ const pendingChanges = computed(() => {
 })
 
 // отменённые планы рейса — строками с кнопкой «Вернуть план»
-const isCancelled = (c: TrainChange) => c.planStatus === TrainWagonPlanStatus.CANCELLED
-const isDone = (c: TrainChange) => c.planStatus === TrainWagonPlanStatus.DONE
+const isCancelled = (c: CompositionChange) => c.planStatus === TripRouteWagonPlanStatus.CANCELLED
+const isDone = (c: CompositionChange) => c.planStatus === TripRouteWagonPlanStatus.DONE
 /** Строка — выполненная без плана прицепка или отцепка рейса (факт). */
-const isFactRow = (c: TrainChange) => c.kind === TrainWagonKind.FACT
+const isFactRow = (c: CompositionChange) => c.kind === TripRouteWagonKind.FACT
 /** Факт, который отменяет «Отменить»: у факта — он сам, у подтверждённого плана — отработавший его факт. */
-const undoFact = (c: TrainChange) => (isFactRow(c) ? c.id : c.fact)
+const undoFact = (c: CompositionChange) => (isFactRow(c) ? c.id : c.fact)
 
 /** Факт строки — последний у поезда: «Отменить» доступна. */
 /** Более поздние факты того же вагона в рейсе — от последнего; факта строки нет в данных — пусто. */
-function blockersOf(c: TrainChange): TrainChange[] {
+function blockersOf(c: CompositionChange): CompositionChange[] {
   const facts = (crew.value?.changes ?? []).filter(isFactRow)
   const fact = facts.find((x) => x.id === undoFact(c))
   return fact ? laterFactsOfWagon(facts, fact) : []
 }
 
 /** «Отменить» доступна: после факта строки у этого вагона нет других прицепок и отцепок. */
-const undoLast = (c: TrainChange) => blockersOf(c).length === 0
+const undoLast = (c: CompositionChange) => blockersOf(c).length === 0
 
 // план, отмену которого подтверждают; null — лист закрыт
-const cancelling = ref<TrainChange | null>(null)
+const cancelling = ref<CompositionChange | null>(null)
 // подтверждённый план, отмену подтверждения которого подтверждают; null — лист закрыт
-const undoing = ref<TrainChange | null>(null)
+const undoing = ref<CompositionChange | null>(null)
 
 /** Что мешает отменить: более поздние факты того же вагона, от последнего; ничего — null, отменить можно. */
-const undoBlockers = computed<TrainChange[] | null>(() => {
+const undoBlockers = computed<CompositionChange[] | null>(() => {
   const c = undoing.value
   if (!c) return null
   const list = blockersOf(c)
@@ -805,10 +818,10 @@ const undoTitle = computed(() => {
   return isFactRow(c) ? t('Отменить выполнение?') : t('Отменить подтверждение?')
 })
 // отменённый план, возврат которого подтверждают, с предупреждениями; null — лист закрыт
-const restoring = shallowRef<{ change: TrainChange; rows: PlanProblem[]; error: ShownError | null } | null>(null)
+const restoring = shallowRef<{ change: CompositionChange; rows: PlanProblem[]; error: ShownError | null } | null>(null)
 
 /** Есть ли у строки кнопки: подтверждённый — отменить подтверждение, отменённый — вернуть, ожидающий — отменить. */
-function planButtons(c: TrainChange): boolean {
+function planButtons(c: CompositionChange): boolean {
   // «Отменить» — всегда при правах; не последний факт поезда — при нажатии объяснение, что сначала отменить
   if (isFactRow(c)) return c.canUndo
   if (isDone(c)) return c.canUndo && c.fact !== null
@@ -829,16 +842,18 @@ const planRows = computed(() =>
     ...(crew.value?.done ?? []),
     ...(crew.value?.cancelled ?? []),
     ...(crew.value?.changes ?? []).filter(
-      (c) => isFactRow(c) && (c.plan === null || !shownDone.value.has(changeKey({ id: c.plan }))),
+      (c) =>
+        isFactRow(c) &&
+        (c.tripRouteWagonChangePlan === null || !shownDone.value.has(changeKey({ id: c.tripRouteWagonChangePlan }))),
     ),
   ].sort((a, b) => byJournal({ ...a, dt: rowTime(a) }, { ...b, dt: rowTime(b) })),
 )
 
-/** «Караганда, 23.12, в 21:32». */
-function planWhere(c: TrainChange): string {
-  const where = dictManager.getValue('Station', c.station)
+/** «Караганда, 23 дек, в 21:32». */
+function planWhere(c: CompositionChange): string {
+  const where = dictManager.getValue('Station', changeStation(c))
   const d = new Date(c.dt)
-  const at = { where, date: date.formatDate(d, 'DD.MM'), time: date.formatDate(d, 'HH:mm') }
+  const at = { where, date: formatDay(d), time: formatClock(d) }
   // ручная (без плана) — станция и время факта; у плана — его время с пометкой «(по плану)»
   return isFactRow(c) ? t('{where}, {date}, в {time}', at) : t('{where}, {date}, в {time} (по плану)', at)
 }
@@ -847,14 +862,14 @@ function planWhere(c: TrainChange): string {
  * Состояние строки плана: «выполнено 21.12 23:00» (время факта), «отменено», «просрочен», «не подтверждён»; у ручной
  * (без плана) — пусто: время уже во второй строке.
  */
-function statusText(c: TrainChange): string {
+function statusText(c: CompositionChange): string {
   if (isFactRow(c)) return ''
   if (isDone(c)) return t('выполнено {time}', { time: formatDateTime(rowTime(c)) })
   if (isCancelled(c)) return t('отменено')
   return c.overdue ? t('просрочен') : t('не подтверждён')
 }
 
-function statusClass(c: TrainChange): string {
+function statusClass(c: CompositionChange): string {
   if (isFactRow(c) || isDone(c)) return 'today__plan-done'
   if (isCancelled(c)) return 'today__plan-cancelled'
   return c.overdue ? 'today__plan-overdue' : 'today__plan-waiting'
@@ -864,13 +879,13 @@ function statusClass(c: TrainChange): string {
  * Время строки: у подтверждённого плана — фактическое время отработавшего его факта (по нему и порядок отмены), у
  * остальных — своё. Факта нет в данных рейса — плановое.
  */
-function rowTime(c: TrainChange): string {
+function rowTime(c: CompositionChange): string {
   if (!isDone(c) || c.fact === null) return c.dt
   return (crew.value?.changes ?? []).find((x) => x.id === c.fact)?.dt ?? c.dt
 }
 
 // отменить план — кнопкой в строке, без окна: строка остаётся отменённым планом с кнопкой «Вернуть план»
-async function cancelPlan(c: TrainChange) {
+async function cancelPlan(c: CompositionChange) {
   markRunning.value = true
   try {
     await cancelChangePlan(c)
@@ -908,7 +923,7 @@ async function confirmUndo() {
 }
 
 // вернуть отменённый план: есть предупреждения — сначала лист с ними
-async function restorePlan(c: TrainChange) {
+async function restorePlan(c: CompositionChange) {
   markRunning.value = true
   let rows: PlanProblem[] = []
   let problemsError: ShownError | null = null
@@ -931,7 +946,7 @@ async function confirmRestore() {
 }
 
 // ошибка возврата — всплывашкой
-async function doRestore(c: TrainChange) {
+async function doRestore(c: CompositionChange) {
   markRunning.value = true
   try {
     await restoreChangePlan(c)
@@ -957,9 +972,9 @@ async function confirmMark() {
   markError.value = null
   try {
     const value = isoDateTime(new Date(markTime.value!))
-    if (fixing.value) await (marking.value ? retimeDeparture : retimeArrival)(current.id, value)
-    else if (marking.value) await markDeparture(current.id, value)
-    else await markArrival(current.id, value)
+    if (fixing.value) await (marking.value ? retimeDeparture : retimeArrival)(current.tripRoute, value)
+    else if (marking.value) await markDeparture(current.tripRoute, value)
+    else await markArrival(current.tripRoute, value)
     marking.value = null
     await loadCurrentUser(true)
     await load()
@@ -989,7 +1004,7 @@ async function confirmReady() {
   if (!current || ready === null) return
   markRunning.value = true
   try {
-    await markTripReady(current.id, RoleType.LNP, ready)
+    await markTripReady(current.tripRoute, RoleType.LNP, ready)
     readyAsk.value = null
     bus.emit('state-refresh')
     await load()
@@ -1006,7 +1021,7 @@ async function cancelMark(depart: boolean) {
   if (!current) return
   markRunning.value = true
   try {
-    await (depart ? cancelDeparture : cancelArrival)(current.id)
+    await (depart ? cancelDeparture : cancelArrival)(current.tripRoute)
     Notify.create({ message: depart ? t('Отправление отменено') : t('Прибытие отменено'), position: 'bottom' })
     await loadCurrentUser(true)
     await load()
@@ -1045,7 +1060,7 @@ async function loadCrew() {
   const shown = trip.value
   crew.value = null
   if (shown?.crewDutyType !== CrewDuty.LNP) return
-  const cached = await loadCached(`crew:${shown.id}`, () => fetchTripCrew(shown.id))
+  const cached = await loadCached(`crew:${shown.tripRoute}`, () => fetchTripRouteCrew(shown.tripRoute))
   // пока загружалось, открыли другой лист
   if (trip.value?.id !== shown.id) return
   crew.value = cached.data

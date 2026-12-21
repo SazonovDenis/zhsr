@@ -2,11 +2,7 @@
   <SidePanel
     :empty="wagon ? '' : 'Выберите вагон в списке'"
     :title="wagon ? t('Вагон № {number}', { number: wagon.number }) : ''"
-    :subtitle="
-      wagon
-        ? dictManager.getValue('WagonType', wagon.wagonType)
-        : ''
-    "
+    :subtitle="wagon ? dictManager.getValue('WagonType', wagon.wagonType) : ''"
     :closable="!journal"
     @close="emit('close')"
   >
@@ -61,12 +57,7 @@
       <span>{{ t('{km} км', { km: formatThousands(wagon.runKm) }) }}</span>
       <span>{{ t('Поезд') }}</span>
       <span>
-        <SoftRouteLink
-          v-if="wagon.train"
-          text="{name}"
-          :params="{ name: wagon.train.name }"
-          :to="{ name: 'train-form', params: { id: wagon.train.id } }"
-        />
+        <template v-if="wagon.train">{{ trainRefText(wagon.train) }}</template>
         <template v-else>{{ t('не в поезде') }}</template>
       </span>
       <template v-if="wagon.pendingTransfer">
@@ -125,7 +116,8 @@ import { nowMinute, sinceText } from '@/shared/since'
 import { transferPlaceText } from '@/shared/transferPlace'
 import { TripStatus } from '@/shared/constants/systemDicts'
 import { openDialog } from '@/shared/components/dialog/openDialog'
-import { formatThousands } from '@/shared/format'
+import { formatIsoDate, formatThousands } from '@/shared/format'
+import { trainRefText } from '@/shared/trips/tripRefText'
 import { wagonPlace } from '@/shared/wagonPlace'
 import UserNames from '@/shared/components/UserNames.vue'
 import SidePanel from '../frame/SidePanel.vue'
@@ -149,27 +141,29 @@ const props = withDefaults(
 
 const emit = defineEmits<{ close: []; changed: [wagon: WagonRow] }>()
 
-// рейс вагона для окна ответственных: выполняющийся, а если такого нет — ближайший в плане (рейсы идут по плановому отправлению)
+// маршрут рейса вагона для окна ответственных: выполняющийся, а если такого нет — ближайший в плане (по плановому отправлению)
 const responsibleTrip = computed(() => {
   const trips = props.wagon?.trips ?? []
-  return (trips.find((tr) => tr.tripStatusType === TripStatus.IN_PROGRESS) ?? trips[0])?.trip.id ?? null
+  return (trips.find((tr) => tr.tripStatusType === TripStatus.IN_PROGRESS) ?? trips[0])?.tripRoute.id ?? null
 })
 // почему нельзя назначить ответственных: окно открывается на рейсе вагона; пусто — можно
-const responsibleReason = computed(() => (responsibleTrip.value === null ? t('У вагона нет рейса в плане или в пути') : ''))
+const responsibleReason = computed(() =>
+  responsibleTrip.value === null ? t('У вагона нет рейса в плане или в пути') : '',
+)
 
 // окно «Ответственные за вагоны» рейса, вагон выбран; сохранило — вагон перечитывается и уходит в событие changed
 async function changeResponsible() {
   const w = props.wagon
-  const tripId = responsibleTrip.value
-  if (!w || tripId === null) return
-  const saved = await openDialog<boolean>(TripResponsiblesDialog, { tripId, wagon: w.id })
+  const tripRoute = responsibleTrip.value
+  if (!w || tripRoute === null) return
+  const saved = await openDialog<boolean>(TripResponsiblesDialog, { tripRoute, wagon: w.id })
   if (saved) emit('changed', await fetchWagonByNumber(w.number))
 }
 
 const router = useRouter()
 
-/** ISO-дата «2026-10-30» → «30.10.2026 г.»; пусто — прочерк. */
-const isoDate = (iso: string | null) => (iso ? t('{date} г.', { date: iso.split('-').reverse().join('.') }) : '—')
+/** ISO-дата «2026-10-30» → «30 окт 2026 г.»; пусто — прочерк. */
+const isoDate = (iso: string | null) => (iso ? t('{date} г.', { date: formatIsoDate(iso) }) : '—')
 
 /** Куда передаётся вагон по ожидающему акту. */
 const pendingTo = (a: WagonPendingTransfer) => ({ station: a.toStation, depot: a.toDepot, yard: a.toYard })

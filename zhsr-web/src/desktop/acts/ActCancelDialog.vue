@@ -23,7 +23,7 @@
 import { onMounted, ref, shallowRef } from 'vue'
 
 import { cancelTransfer } from '@/api/acts'
-import type { PlanProblem } from '@/api/trains'
+import type { PlanProblem } from '@/api/composition'
 import { fetchTransferActionProblems } from '@/api/transfers'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import { loadProblems } from '@/shared/trains/useWagonProblems'

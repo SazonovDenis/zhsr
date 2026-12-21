@@ -1,37 +1,30 @@
 <template>
-  <!-- две строки, поля строк друг под другом не выравниваются: 1 — вид и рейс; 2 — станция, время, позиция, основания -->
+  <!-- две строки, поля строк друг под другом не выравниваются: 1 — вид и маршрут рейса; 2 — станция, время, позиция,
+       основания -->
   <div class="change-where" :class="{ 'change-where--column': column }">
     <div class="change-where__row">
       <FormField :label="trainWagonSeq ? 'Изменение' : w.attach ? 'Прицепка' : 'Отцепка'">
         <CbSegment v-model="w.state.mode" single required :values="modes" />
       </FormField>
-      <!-- исправление факта: его рейс -->
-      <FormField v-if="fact?.trip" label="В рейсе">
+      <!-- маршрут рейса операции: не меняется; окна прицепки и отцепки показывают его в заголовке -->
+      <FormField v-if="!hideTripRoute" label="Маршрут рейса">
         <CbList
-          :model-value="fact.trip.id"
+          :model-value="1"
           single
           disabled
           no-clear
-          :values="[{ id: fact.trip.id, text: tripRefDatedText(fact.trip) }]"
+          :values="[{ id: 1, text: fact?.tripRoute ? tripRouteRefDatedText(fact.tripRoute) : w.tripRouteText }]"
           :style="widthOf('36rem')"
-        />
-      </FormField>
-      <!-- рейсы поезда в статусе «план» — богатым видом, как фильтр «Рейс» списка вагонов; пусто — вне рейса -->
-      <FormField v-if="w.state.mode === 'plan'" label="В рейсе">
-        <TripCbList
-          v-model="w.state.trip"
-          placeholder="вне рейса"
-          :values="w.tripChoices"
-          :disabled="w.tripLocked"
         />
       </FormField>
     </div>
 
     <div class="change-where__row">
-      <!-- факт в рейсе — остановка маршрута в пути; план в рейсе — остановка рейса; время стоянки в списке справа -->
+      <!-- факт в пути — остановка в пути; факт до отправления — станция отправления; план — остановка маршрута рейса;
+           время стоянки в списке справа -->
       <FormField v-if="fact" label="Станция">
         <CbList
-          :model-value="fact.station"
+          :model-value="changeStation(fact)"
           single
           disabled
           no-clear
@@ -40,46 +33,24 @@
           :style="widthOf('14rem')"
         />
       </FormField>
-      <FormField v-else-if="stopList" label="Станция">
+      <FormField v-else label="Станция">
         <CbList v-model="stopModel" single no-clear :values="stopList" :style="widthOf('18rem')">
           <template #option="{ item }"><StopOption :item="item" /></template>
         </CbList>
-      </FormField>
-      <!-- прицепка вне рейса без общей станции вагонов — станцию выбирают -->
-      <FormField v-else-if="w.attach && (w.state.mode === 'plan' || w.fixedStation === null)" label="Станция">
-        <CbList
-          v-model="w.state.station"
-          single
-          placeholder="Станция"
-          :values="dictChoices('Station')"
-          :source="dictSource('Station')"
-          :style="widthOf('14rem')"
-        />
-      </FormField>
-      <!-- станция вагонов, которую не меняют, — неактивным полем -->
-      <FormField v-else-if="w.fixedStation !== null" label="Станция">
-        <CbList
-          :model-value="w.fixedStation"
-          single
-          disabled
-          no-clear
-          :values="dictChoices('Station')"
-          :source="dictSource('Station')"
-          :style="widthOf('14rem')"
-        />
       </FormField>
       <FormField v-if="w.state.mode === 'fact'" :label="factLabel">
         <DatePicker v-model="factTimeModel" with-time :disabled="!!fact" :date-text="factLabel" />
       </FormField>
       <FormField v-else :label="planLabel">
         <DatePicker v-model="w.state.planTime" with-time :date-text="planLabel" />
+        <PastTimeNote :time="w.state.planTime" />
       </FormField>
       <!-- позиция — по составу на момент прицепки: текущему по факту или ожидаемому по плану -->
       <div v-if="w.attach" class="change-where__pair">
-        <FormField v-if="!fact" label="Позиция в поезде">
+        <FormField v-if="!fact" label="Позиция в составе">
           <CbList v-model="w.state.seq" single no-clear :values="w.seqChoices" :style="widthOf('14rem')" />
         </FormField>
-        <!-- рядом с позицией — поле окна, например номер в поезде -->
+        <!-- рядом с позицией — поле окна, например номер в составе -->
         <slot name="after-position" />
       </div>
       <FormField label="Основания, примечания">
@@ -93,30 +64,28 @@
 import { date } from 'quasar'
 import { computed } from 'vue'
 
-import type { TrainCard, TrainChange } from '@/api/trains'
+import type { TripComposition, CompositionChange } from '@/api/composition'
+import { changeStation } from '@/api/composition'
 import type { ChoiceItem, ChoiceModel } from '@/shared/components/choice/choice'
 import CbList from '@/shared/components/choice/CbList.vue'
 import CbSegment from '@/shared/components/choice/CbSegment.vue'
 import FormField from '@/shared/components/form/FormField.vue'
 import NoteInput from '@/shared/components/form/NoteInput.vue'
 import DatePicker from '@/shared/components/period/DatePicker.vue'
+import PastTimeNote from '@/shared/components/form/PastTimeNote.vue'
 import { dictChoices, dictSource } from '@/shared/dict/dictChoices'
-import TripCbList from '@/shared/trips/TripCbList.vue'
-import { tripRefDatedText } from '@/shared/trips/tripRefText'
+import { tripRouteRefDatedText } from '@/shared/trips/tripRefText'
 import type { StopGroup } from './attach'
 import type { ChangeInitial } from './changeWhere'
 import { useChangeWhere } from './changeWhere'
 import StopOption from '@/shared/components/StopOption.vue'
 
 /**
- * Поля «как, где и куда» окон прицепки, отцепки, порядка и нумерации (trainWagonSeq: свои подписи, остальное — как у
- * отцепки) (useChangeWhere) — только наши контролы, двумя строками без
- * выравнивания между ними: в первой — вид (обязательный выбор «Планом» / «Фактом») и у плана рейс, во второй — станция,
- * время («Плановое время прицепки/отцепки» у плана), у прицепки позиция (рядом — поле окна, слот after-position) и
- * основания. У плана —
- * «В рейсе» (рейсы поезда в статусе «план» богатым видом, пусто — вне рейса), станция (в рейсе — из остановок рейса,
- * время стоянки в списке справа) и плановое время; у факта — станция (неизменяемая — неактивным полем) и время; у
- * прицепки следом — позиция в поезде; основания и примечания — полем той же ширины, что соседние. Под полями подписей нет:
+ * Поля «как и где» окон прицепки, отцепки, порядка и нумерации (trainWagonSeq: свои подписи, остальное — как у
+ * отцепки) (useChangeWhere) — только наши контролы, двумя строками без выравнивания между ними: в первой — вид
+ * (обязательный выбор «Планом» / «Фактом») и маршрут рейса операции (неактивным полем), во второй — станция (остановка
+ * маршрута рейса, время стоянки в списке справа), время («Плановое время прицепки/отцепки» у плана), у прицепки позиция
+ * в составе (рядом — поле окна, слот after-position) и основания и примечания — полем той же ширины, что соседние. Под полями подписей нет:
  * проверки — в build(), окно показывает их ошибкой диалога. Окно читает выбор через ref: build() — выбор или текст
  * ошибки, targetStation и moment — станция и момент. initial — исправление плана: поля заполнены его значениями.
  * Справочник Station готовит окно. fact — исправление факта: поля показывают значения этой записи и недоступны, кроме
@@ -124,29 +93,30 @@ import StopOption from '@/shared/components/StopOption.vue'
  */
 const props = withDefaults(
   defineProps<{
-    card: TrainCard
+    card: TripComposition
     groups: StopGroup[]
-    station: number | null
+    tripRoute: number | null
     factAllowed?: boolean
     attach?: boolean
     at: string
-    trip?: number | null
     plan?: boolean
     initial?: ChangeInitial | null
     trainWagonSeq?: boolean
-    fact?: TrainChange | null
+    fact?: CompositionChange | null
     /** поля столбиком во всю ширину родителя */
     column?: boolean
+    /** не показывать поле «Маршрут рейса»: маршрут рейса уже в заголовке окна */
+    hideTripRoute?: boolean
   }>(),
   {
     factAllowed: true,
     attach: false,
-    trip: null,
     plan: false,
     initial: null,
     trainWagonSeq: false,
     fact: null,
     column: false,
+    hideTripRoute: false,
   },
 )
 
@@ -169,12 +139,9 @@ const planLabel = computed(() =>
   props.trainWagonSeq ? 'Плановое время изменения' : w.attach ? 'Плановое время прицепки' : 'Плановое время отцепки',
 )
 
-/** Список станций рейса: факт в рейсе — остановки в пути, план в рейсе — остановки рейса; иначе null. */
-const stopList = computed<ChoiceItem[] | null>(() => {
-  if (w.state.mode === 'fact') return w.live ? w.factStopChoices : null
-  return w.state.trip !== null ? w.stopChoices : null
-})
-/** Выбранная станция рейса — в своём поле состояния по виду. */
+/** Список станций: факт — остановки факта, план — остановки маршрута рейса. */
+const stopList = computed<ChoiceItem[]>(() => (w.state.mode === 'fact' ? w.factStopChoices : w.stopChoices))
+/** Выбранная станция — в своём поле состояния по виду. */
 const stopModel = computed<ChoiceModel>({
   get: () => (w.state.mode === 'fact' ? w.state.factStop : w.state.stop),
   set: (v) => {

@@ -3,18 +3,11 @@ subtitle: "Проект zhsr"
 
 diagrams:
 
-  train:
-    title: "Поезд и вагоны в нём"
-    description: "Вагоны, которые ходят вместе из рейса в рейс. Журнал состава поезда (план и факт) строит участие вагонов: историю составов и ожидаемый состав."
-    tables: [ train, train_wagon, train_wagon_change, train_wagon_change_item, train_wagon_change_effect, trip, wagon, station, route_station, wagon_location: { hide_references: [ "trip", "wagon", "station" ] }, wagon_status: { hide_references: [ "wagon" ] } ]
-    hide_fields: [ "station", "route_station", "wagon", "wagon_location", "wagon_status" ]
-    top: [ wagon_status, wagon_location ]
-
   wagon_location_status:
     title: "Вагоны: перемещение и смена состояния"
     description: "Главные журналы для любых изменений вагона. Другие таблицы могут хранить дополнительную информацию, но ссылаются сюда."
-    tables: [ wagon_location, wagon_status, wagon_responsible: { hide_references: [ "created_by_usr" ] }, wagon_responsible_usr, wagon_edit: { hide_references: [ "wagon", "created_by_usr" ] }, wagon, depot, yard, station, trip, location_type, usr ]
-    hide_fields: [ "depot", "yard", "station" , "wagon", "trip", "location_type", "usr" ]
+    tables: [ wagon_location, wagon_status, wagon_responsible: { hide_references: [ "created_by_usr" ] }, wagon_responsible_usr, wagon_edit: { hide_references: [ "wagon", "created_by_usr" ] }, wagon, depot, yard, station, trip_route, location_type, usr ]
+    hide_fields: [ "depot", "yard", "station" , "wagon", "trip_route", "location_type", "usr" ]
 
   transfer_act:
     title: "Передача вагонов"
@@ -26,31 +19,43 @@ diagrams:
     left: [ transfer_status_type ]
 
   trip:
-    title: "Поездки и рейсы"
-    tables: [ trip, train, train_wagon, wagon_run, route, route_station, station, trip_status_type, usr ]
-    hide_fields: [ "trip_status_type", "usr", "station" ]
+    title: "Рейсы, маршруты, вагоны"
+    description: |
+      Рейс состоит из маршрутов. Маршруты рейса связаны остановками: маршрут рейса начинается или
+      заканчивается на конечной или промежуточной остановке другого маршрута рейса.
+    tables: [ trip, trip_route, trip_route_wagon, wagon_run, route, route_station, station, trip_status_type ]
+    hide_fields: [ trip_status_type, station ]
+
+  trip_route_wagon:
+    title: "Формирование состава маршрута рейса"
+    description: |
+      Прицепка и отцепка вагонов: прицепки нанизывают вагоны на маршруты рейса, отцепки снимают. 
+      Журнал состава маршрута рейса (план и факт) строит участие вагонов в маршруте рейса и в поезде: историю составов и ожидаемый состав.
+    tables: [ trip_route, trip_route_wagon, train, train_wagon, trip_route_wagon_change, trip_route_wagon_change_item, trip_route_wagon_change_effect, wagon, trip, route, route_station: { hide_references: [ route, station ] }, station, wagon_location: { hide_references: [ "trip_route", "wagon", "station" ] }, wagon_status: { hide_references: [ "wagon" ] }, wagon_responsible: { hide_references: [ "trip_route", "wagon" ] } ]
+    hide_fields: [ wagon, trip, route, route_station, station, wagon_location, wagon_status, wagon_responsible ]
+    top: [ wagon_status, wagon_location, wagon_responsible ]
 
   trip_crew:
-    title: "Бригада рейса"
-    tables: [ trip, trip_crew, usr, crew_duty_type, route, train ]
-    hide_fields: [ "crew_duty_type", "usr", route, train ]
-    top: [ crew_duty_type, usr ]
+    title: "Бригада рейса и ответственные за вагоны"
+    description: |
+      Бригада - на весь рейс. За какие вагоны отвечает сотрудник бригады на каждом маршруте рейса, хранят ответственные за вагон.
+    tables: [ trip, trip_crew, trip_route, wagon_responsible: { hide_references: [ "created_by_usr" ] }, wagon_responsible_usr, usr, wagon, crew_duty_type ]
+    hide_fields: [ trip, trip_route, crew_duty_type, usr, wagon ]
 
-  trip_ready:
-    title: "Готовность рейса по ролям"
-    tables: [ trip, trip_ready, usr, role_type, route, train ]
-    hide_fields: [ "role_type", "usr", route, train ]
-    top: [ role_type, usr ]
+  trip_route_ready:
+    title: "Готовность маршрута рейса по ролям"
+    tables: [ trip_route_ready, trip_route, usr, role_type ]
+    hide_fields: [ trip_route, usr, role_type ]
 
   geo_location:
-    title: "Положение поездов, вагонов и сотрудников на местности"
-    tables: [ train_geo_location, usr_geo_location, wagon_geo_location, train, usr, wagon ]
-    hide_fields: [ "train", "usr", "wagon" ]
+    title: "Положение составов, вагонов и сотрудников на местности"
+    tables: [ trip_route_geo_location, usr_geo_location, wagon_geo_location, trip_route, usr, wagon ]
+    hide_fields: [ "trip_route", "usr", "wagon" ]
 
   repair_request_data:
     title: "Заявки на ремонт: описание"
-    tables: [ repair_request, repair_request_photo, repair_request_note, offline_receipt, fault_type, wagon, severity_type, trip ]
-    hide_fields: [ "fault_type", "wagon", "severity_type", "trip" ]
+    tables: [ repair_request, repair_request_photo, repair_request_note, offline_receipt, fault_type, wagon, severity_type, trip_route ]
+    hide_fields: [ "fault_type", "wagon", "severity_type", "trip_route" ]
 
   repair_request_executor:
     title: "Заявки на ремонт: состояние и исполнители"
@@ -83,8 +88,8 @@ diagrams:
 
   route:
     title: "Справочник: маршруты"
-    tables: [ route, route_station, route_wagon, wagon, depot, station, transport_type ]
-    hide_fields: [ "transport_type", "wagon" ]
+    tables: [ route, route_station, route_wagon, route_wagon_norm, wagon, wagon_type, depot, station, transport_type ]
+    hide_fields: [ "transport_type", "wagon", "wagon_type" ]
 
   stage:
     title: "Железные дороги: станции и перегоны"
@@ -105,11 +110,10 @@ diagrams:
     description: |
       Организация сотрудника - usr.organization, обязательна; наша организация - db_info.organization. Принадлежность
       (usr_relation) и расположение (usr_location) у сотрудников нашей организации обычно есть, у остальных - как
-      задано. Расположение сотрудника (usr_location) - станция или рейс.
-    tables: [ usr, usr_relation, usr_location, db_info, organization, branch: { hide_references: [ organization ] }, depot: { hide_references: [ section ] }, yard: { hide_references: [ section ] }, station: { hide_references: [ section ] }, section: { hide_references: [ branch ] }, trip: { hide_references: [ departed_by_usr, arrived_by_usr ] } ]
-    hide_fields: [ organization, branch, depot, yard, section, station, trip ]
-    #top: [ usr_location, station, depot, yard, trip ]
-    top: [ usr_relation, station, depot, yard, trip, section, branch ]
+      задано. Расположение сотрудника (usr_location) - станция или маршрут рейса.
+    tables: [ usr, usr_relation, usr_location, db_info, organization, branch: { hide_references: [ organization ] }, depot: { hide_references: [ section ] }, yard: { hide_references: [ section ] }, station: { hide_references: [ section ] }, section: { hide_references: [ branch ] }, trip_route: { hide_references: [ departed_by_usr, arrived_by_usr ] } ]
+    hide_fields: [ organization, branch, depot, yard, section, station, trip_route ]
+    top: [ usr_relation, station, depot, yard, trip_route, section, branch ]
 
   usr_role:
     title: "Сотрудники: роли, службы и категории"
@@ -141,20 +145,20 @@ diagrams:
   check_list:
     title: "Чек-листы: проведённые проверки"
     description: |
-      Заполненные чек-листы: проверка вагона, рейса или сотрудника (медосмотр, инструктаж), опись имущества вагона. У значения
+      Заполненные чек-листы: проверка вагона, маршрута рейса или сотрудника (медосмотр, инструктаж), опись имущества вагона. У значения
       пункта сохраняются норматив, границы числа, признак нарушения и созданная заявка.
-    tables: [ check_list: { hide_references: [ created_by_usr ] }, check_list_value, check_list_value_photo: { hide_references: [ created_by_usr ] }, check_list_template, check_list_template_item: { hide_references: [ parent_item ] }, check_dict_value, check_list_item_norm, wagon, trip: { hide_references: [ departed_by_usr, arrived_by_usr ] }, usr, repair_request: { hide_references: [ created_by_usr, trip, wagon ] } ]
-    hide_fields: [ check_list_template, check_list_template_item, check_dict_value, check_list_item_norm, wagon, trip, usr, repair_request ]
+    tables: [ check_list: { hide_references: [ created_by_usr ] }, check_list_value, check_list_value_photo: { hide_references: [ created_by_usr ] }, check_list_template, check_list_template_item: { hide_references: [ parent_item ] }, check_dict_value, check_list_item_norm, wagon, trip_route: { hide_references: [ departed_by_usr, arrived_by_usr ] }, usr, repair_request: { hide_references: [ created_by_usr, trip_route, wagon ] } ]
+    hide_fields: [ check_list_template, check_list_template_item, check_dict_value, check_list_item_norm, wagon, trip_route, usr, repair_request ]
     top: [ repair_request, check_dict_value, check_list_value_photo ]
 
   telegram:
     title: "Уведомления в Telegram"
     description: |
       Сотрудник подписывается на бота по одноразовому токену и получает уведомления о рабочих событиях. Пассажир
-      сканирует QR-код вагона и получает уведомление о начале рейса. Уведомления ставят в очередь zhsr-app и
+      сканирует QR-код вагона и получает уведомление о начале маршрута рейса. Уведомления ставят в очередь zhsr-app и
       рассыльщик zhsr-events, отправляет их рассыльщик zhsr-events.
-    tables: [ tg_chat, tg_link_token, tg_trip_subscription, tg_message, usr, trip: { hide_references: [ departed_by_usr, arrived_by_usr ] }, wagon ]
-    hide_fields: [ usr, trip, wagon ]
+    tables: [ tg_chat, tg_link_token, tg_trip_route_subscription, tg_message, usr, trip_route: { hide_references: [ departed_by_usr, arrived_by_usr ] }, wagon ]
+    hide_fields: [ usr, trip_route, wagon ]
     top: [ usr ]
 
   unimportant:
@@ -213,8 +217,9 @@ tables:
   usr_category:
     title: "Категория сотрудника"
     description: |
-      Запись действует с dbeg по dend (не включая); dend пуст - текущая запись. У сотрудника в каждый момент не больше
-      одной категории каждого вида (`category_type.kind`, "Для кого"): периоды одного вида не пересекаются (триггер).
+      История с периодами (journal-state-plan-fact.md): записи вносятся напрямую, без журнала событий и без плана. У сотрудника в каждый момент не больше одной
+      категории каждого вида (`category_type.kind`, "Для кого"): пересечение периодов проверяет триггер, а не
+      ограничение исключения.
     columns:
       usr:
         title: "Сотрудник"
@@ -230,8 +235,8 @@ tables:
     title: "Принадлежность сотрудника"
     description: |
       Филиал, участок, станция, депо или парк отстоя, к которым сотрудник приписан постоянно, как вагон к депо
-      приписки; заполняется редко. Ровно одно из branch, section, station, depot и yard. Запись действует с dbeg по dend (не
-      включая); dend пуст - текущая запись. Сотрудник в каждый момент имеет не больше одной записи.
+      приписки; заполняется редко. Ровно одно из branch, section, station, depot и yard. История с периодами
+      (journal-state-plan-fact.md): записи вносятся напрямую, без журнала событий и без плана.
     columns:
       usr:
         title: "Сотрудник"
@@ -254,9 +259,9 @@ tables:
   usr_location:
     title: "Расположение сотрудника"
     description: |
-      Журнал текущего расположения сотрудника: станция, депо, парк отстоя или рейс, как wagon_location; пополняется отметками рейсов
-      бригады и ручной правкой; расположение есть у каждого сотрудника. Запись действует с dbeg по
-      dend (не включая); dend пуст - текущая запись.
+      Расположение сотрудника: станция, депо, парк отстоя или маршрут рейса, как wagon_location; расположение есть у
+      каждого сотрудника. Сотрудник в рейсе - на маршруте рейса, по которому едут его вагоны. История с периодами (journal-state-plan-fact.md), только факт, плана нет; записи вносят
+      отметки маршрутов рейса бригады и ручная правка.
     columns:
       usr:
         title: "Сотрудник"
@@ -267,7 +272,7 @@ tables:
         description: "Пусто - текущая запись"
       location_type:
         title: "Вид расположения"
-        description: "Задаёт, какая из ссылок заполнена: станция, депо, парк отстоя или рейс"
+        description: "Задаёт, какая из ссылок заполнена: станция, депо, парк отстоя или маршрут рейса"
         constants_from: zhsr-database/src/main/resources/db/dict/location_type.tsv
       station:
         title: "Расположение: станция"
@@ -275,8 +280,8 @@ tables:
         title: "Расположение: депо"
       yard:
         title: "Расположение: парк отстоя"
-      trip:
-        title: "Расположение: рейс"
+      trip_route:
+        title: "Расположение: маршрут рейса"
 
   section:
     title: "Участок"
@@ -300,9 +305,9 @@ tables:
   wagon_relation:
     title: "Принадлежность вагона"
     description: |
-      Депо приписки или участок вагона с историей. Ровно одно из depot и section. Запись действует с dbeg по dend (не
-      включая); dend пуст - текущая запись. Меняет администратор. Участок вагона для подбора - участок его расположения
-      (wagon_location).
+      Депо приписки или участок вагона. Ровно одно из depot и section. Меняет администратор. Участок вагона для подбора -
+      участок его расположения (wagon_location). История с периодами (journal-state-plan-fact.md): записи вносятся
+      напрямую, без журнала событий и без плана.
     columns:
       wagon:
         title: "Вагон"
@@ -438,6 +443,10 @@ tables:
       data:
         title: "Прочие паспортные данные"
         description: "JSON без схемы (например, seats, manufacturer)"
+      wagon_class:
+        title: "Класс вагона"
+        description: "1 - обычный, 2 - фирменный"
+        constants_from: kz.zhsr.app.constants.WagonClass
 
   transport_type:
     title: "Пассажирский или грузовой маршрут"
@@ -491,7 +500,7 @@ tables:
     title: "Состояние передачи вагона"
     description: |
       Системный справочник.
-      Состояния фактической передачи вагона (transfer_wagon.transfer_status_type).
+      Состояния фактической передачи вагона.
     constants_from: zhsr-database/src/main/resources/db/dict/transfer_status_type.tsv
     columns:
       text:
@@ -535,7 +544,7 @@ tables:
         title: "Значение"
       short_text:
         title: "Кратко"
-        description: "Рядом с номером вагона в строке списка: «54956 куп.»"
+        description: "Рядом с номером вагона в строке списка: '54956 куп.'"
       code:
         title: "Код типа"
         description: "Уникален"
@@ -589,8 +598,7 @@ tables:
     title: "Служба-исполнитель"
     description: |
       Системный справочник.
-      Служба, которой адресуется заявка на ремонт. Служба - свойство роли: у роли не больше одной службы, одну службу
-      могут иметь несколько ролей (role_type.service).
+      Служба, которой адресуется заявка на ремонт.
     constants_from: zhsr-database/src/main/resources/db/dict/service.tsv
     columns:
       text:
@@ -639,8 +647,8 @@ tables:
     title: "Избранная неисправность"
     description: |
       Неисправность, которая показывается первой при подаче заявки (частые неисправности). Неисправность в избранном -
-      один раз; запись удаляется вместе с неисправностью. В администрировании - галочка «В избранном» в форме
-      неисправности и таблица «Избранные неисправности» с порядком показа.
+      один раз; запись удаляется вместе с неисправностью. В администрировании - галочка "В избранном" в форме
+      неисправности и таблица "Избранные неисправности" с порядком показа.
     columns:
       fault_type:
         title: "Неисправность"
@@ -709,20 +717,21 @@ tables:
   route:
     title: "Маршрут"
     description: |
-      Маршрут по расписанию, например: '655/656'
+      Маршрут по расписанию в одном направлении, например: '655' Астана-1 - Аркалык. Обратное направление - отдельный
+      маршрут со своим номером.
     columns:
-      train_number:
-        title: "Номер поезда"
-        description: "Номер по расписанию, под которым ходит любой поезд маршрута. Уникален в компании"
+      route_number:
+        title: "Номер маршрута"
+        description: "Номер по расписанию; один номер, без дроби. Уникален в компании"
       name:
         title: "Название (сообщение)"
         description: "Пример: 'Астана-Алматы'"
       conductor_hours:
-        title: "Норма часов за рейс для проводника"
+        title: "Норма часов за маршрут рейса для проводника"
       lnp_hours:
-        title: "Норма часов за рейс для начальника поезда"
+        title: "Норма часов за маршрут рейса для начальника поезда"
       pem_hours:
-        title: "Норма часов за рейс для ПЭМ"
+        title: "Норма часов за маршрут рейса для ПЭМ"
       dbeg:
         title: "Дата начала действия"
       dend:
@@ -747,11 +756,30 @@ tables:
         title: "Вагон"
         description: "Пара маршрут и вагон уникальна"
 
+  route_wagon_norm:
+    title: "Норма вагонов маршрута"
+    description: |
+      Норма, которую задаёт руководство: сколько вагонов типа и класса идёт в составе маршрута рейса по маршруту.
+      Пара тип и класс уникальна в маршруте. Подбор вагонов на маршрут рейса сверяется с нормой.
+    columns:
+      route:
+        title: "Маршрут"
+      wagon_type:
+        title: "Тип вагона"
+        constants_from: db-data/default/04-wagon_type.tsv
+      wagon_class:
+        title: "Класс вагона"
+        constants_from: kz.zhsr.app.constants.WagonClass
+      quantity:
+        title: "Количество вагонов"
+
   route_station:
     title: "Станция маршрута"
     description: |
       Станции маршрута по порядку с нарастающим километражем: остановки и станции следования, которые поезд проходит
-      без остановки. Основа натурного листа и расчёта пробега. В оба конца, например: Алматы-Астана-Алматы.
+      без остановки. Основа натурного листа и расчёта пробега. Одно направление: обратное направление - другой
+      маршрут. Остановка - место прицепок и отцепок вагонов маршрута рейса и место, где начинается или
+      заканчивается другой маршрут рейса.
     columns:
       route:
         title: "Маршрут"
@@ -809,30 +837,59 @@ tables:
   trip:
     title: "Рейс"
     description: |
-      Поездка поезда по маршруту. Станция отправления - первая остановка маршрута, станция прибытия - последняя.
-      Вагоны рейса - вагоны поезда на момент. Начальник поезда и ПЭМ берутся из бригады рейса (trip_crew) - записи
-      с должностями "начальник поезда" и "поездной электромеханик".
+      Общая запись над маршрутами рейса. Маршруты рейса связаны остановками:
+      маршрут рейса начинается или заканчивается на конечной или промежуточной остановке другого маршрута рейса,
+      например основной маршрут туда, ветка от промежуточной станции и обратно, основной маршрут обратно.
+      Порядок маршрутов рейса - trip_route.seq: у рейса одно начало - первый маршрут, каждый следующий маршрут
+      начинается на остановке одного из маршрутов перед ним. Вагоны на маршруты рейса нанизывает журнал состава маршрута рейса (trip_route_wagon_change).
+      Рейс из одного маршрута - поездка по одному маршруту.
     columns:
+      planned_dt:
+        title: "Плановое отправление"
+        description: |
+          Вычисляемое: бэк пересчитывает при добавлении, удалении и правке маршрутов рейса и смене их статуса, напрямую
+          не правится. Самое раннее плановое отправление неотменённых маршрутов рейса; все маршруты отменены - не
+          меняется
+      trip_status_type:
+        title: "Статус всего рейса"
+        description: |
+          Вычисляемое: бэк пересчитывает по статусам маршрутов рейса при каждой смене их статуса, напрямую не правится.
+          Отменённые маршруты не в счёт: все в плане - план; хотя бы один отправлен, но не все выполнены (в том числе
+          между маршрутами) - выполняется; все выполнены - выполнен; все маршруты отменены - отменён
+        constants_from: zhsr-database/src/main/resources/db/dict/trip_status_type.tsv
+
+  trip_route:
+    title: "Маршрут рейса"
+    description: |
+      Поездка вагонов рейса по маршруту. Станция отправления - первая остановка маршрута, станция прибытия - последняя.
+      Прибытие выводит вагоны из маршрута рейса, но не из поезда (train).
+    columns:
+      trip:
+        title: "Рейс"
+      seq:
+        title: "Порядок в рейсе"
+        description: |
+          С 1, в рейсе не повторяется; меняется пользователем. Первый маршрут - начало рейса; каждый следующий
+          начинается на остановке одного из маршрутов перед ним: изменение порядка, которое нарушает правило, бэк не
+          сохраняет
       route:
         title: "Маршрут"
-      train:
-        title: "Поезд"
-        description: "Пусто - поезд ещё не назначен"
       planned_dt:
         title: "Плановое отправление"
       trip_status_type:
-        title: "Статус"
+        title: "Статус участка рейса"
+        description: "Вводится, не вычисляется"
         constants_from: zhsr-database/src/main/resources/db/dict/trip_status_type.tsv
       departed_dt:
         title: "Дата отправления"
         description: |
-          Записи журналов вагонов поезда, открытые отметкой отправления, - текущие записи с dbeg, равным этому времени.
-          Исправление и отмена отметки правят именно их
+          Записи журналов вагонов маршрута рейса, открытые отметкой отправления, - текущие записи с dbeg, равным этому
+          времени. Исправление и отмена отметки правят именно их
       arrived_dt:
         title: "Дата прибытия"
         description: |
-          Записи журналов вагонов поезда, открытые отметкой прибытия, - текущие записи с dbeg, равным этому времени.
-          Исправление и отмена отметки правят именно их
+          Записи журналов вагонов маршрута рейса, открытые отметкой прибытия, - текущие записи с dbeg, равным этому
+          времени. Исправление и отмена отметки правят именно их.
       departed_by_usr:
         title: "Кто отметил отправление"
       arrived_by_usr:
@@ -844,45 +901,29 @@ tables:
         title: "Когда отмечено прибытие"
         description: "Время внесения отметки. 10 минут после него отметку можно исправить или отменить"
 
-  train:
-    title: "Поезд"
+  trip_route_wagon:
+    title: "Участие вагона в маршруте рейса"
     description: |
-      Вагоны, которые ходят вместе из рейса в рейс. Прицепки и отцепки - train_wagon_change, участие вагонов -
-      train_wagon; рейс ссылается на поезд.
+      Запись - нахождение вагон в составе маршрута рейса: позиция и номер вагона в составе в период. 
+      
+      Состояние с планом и фактом (см. journal-state-plan-fact.md), строится журналом trip_route_wagon_change, напрямую не правится.
+      Текущие позиция и номер вагона в составе в wagon_info не копируются. 
+      Вагон в каждый момент - не больше чем в одном маршруте рейса по факту; позиция и номер в составе в каждый момент - у одного вагона.
+      
+      Прибытие маршрута рейса закрывает записи его вагонов; в поезде (train_wagon) вагоны остаются.
     columns:
-      name:
-        title: "Обозначение"
-        description: "Уникально среди действующих поездов"
-      dbeg:
-        title: "Когда сформирован"
-      dend:
-        title: "Когда расформирован"
-        description: "Пусто - поезд действует"
-
-  train_wagon:
-    title: "Участие вагона в поезде: история и ожидаемый состав"
-    description: |
-      Состояние по технике «журнал и состояние» (journal-state-plan-fact.md): поезд и позиция вагона с периодом
-      действия. Строится журналом состава поезда train_wagon_change, напрямую не правится. Два слоя (kind): факт -
-      история составов, план - ожидаемый состав: открытые записи факта на время последнего факта поезда и ожидающие
-      планы журнала после него; просроченный план - временем последнего факта поезда. Слой план поезда
-      перестраивается при каждом изменении журнала поезда. Прицепка на позицию сдвигает вагоны с неё на 1 назад,
-      отцепка - вагоны за отцепленным на 1 вперёд; каждый сдвиг закрывает запись вагона и создаёт новую. Вагон в
-      каждый момент - не больше чем в одном поезде по факту; позиция поезда в каждый момент - у одного вагона.
-      Состав поезда на момент t - записи слоя с dbeg <= t < dend.
-    columns:
-      train:
-        title: "Поезд"
+      trip_route:
+        title: "Маршрут рейса"
       wagon:
         title: "Вагон"
       kind:
         title: "Слой"
-        constants_from: kz.zhsr.core.constants.TrainWagonKind
+        constants_from: kz.zhsr.core.constants.TripRouteWagonKind
       seq:
-        title: "Позиция в поезде"
+        title: "Позиция в составе"
         description: "С 1"
       num:
-        title: "Номер вагона в поезде"
+        title: "Номер вагона в составе"
         description: "С 1; в составе не повторяется; порядок номеров может не совпадать с порядком вагонов"
       dbeg:
         title: "Начало периода"
@@ -890,41 +931,44 @@ tables:
         title: "Конец периода"
         description: "Пусто - запись открыта"
 
-  train_wagon_change:
-    title: "Формирование состава поезда: план и факт"
+  trip_route_wagon_change:
+    title: "Операция для формирования состава рейса"
     description: |
-      Журнал по технике «журнал и состояние» (journal-state-plan-fact.md): операция с составом поезда в момент
-      времени - прицепка, отцепка или смена порядка и нумерации вагонов; что сделано с вагонами - строки
-      train_wagon_change_item; по журналу строится участие вагонов в поезде train_wagon. Два слоя (kind): план -
-      запланированная операция со статусом, факт - произошедшая. Отметка исполнения плана создаёт факт со ссылкой на
-      план и переводит план в «отработан»; время и место факта могут отличаться от плана. Операция отмечается,
-      отменяется и удаляется целиком. Факт вносится временем не раньше последнего факта поезда и вагона; удалить
-      ошибочный факт можно только со временем последнего факта поезда: участие поезда с этого времени строится заново,
-      отработанный план снова «ожидает». Любая операция задаёт станцию. Прицепка и отцепка фактом в рейсе в статусе
-      «выполняется» задают рейс и остановку маршрута и открывают записи журналов вагона; вне рейса журналы вагона не
-      меняются.
+      Операция с вагонами маршрута рейса (на остановках): прицепка/отцепка вагонов
+      или смена порядка и нумерации вагонов состава, например: "на станции Б прицепить вагон 12 на позицию 5".
+      Операция вне рейса - на станции: отцепка вагона от поезда или расформирование поезда.
+      
+      Журнал (см. journal-state-plan-fact.md), техника применяется полностью (запланированная или выполненная; план и факт). 
+      По журналу строятся trip_route_wagon и train_wagon: история составов по факту и ожидаемый состав по плану. 
+      Какие конкретно операции в журнале - в строках trip_route_wagon_change_item.change_type. 
+      Запись в журнале отмечается, отменяется и удаляется целиком, со всеми строками.
+      
+      Прицепка и отцепка фактом между отправлением и прибытием маршрута рейса открывают записи журналов вагона;
+      формирование состава до отправления журналы вагона не меняет. 
+      
+      Плановая прицепка резервирует вагон: вагон, отцепленный на станции развилки и ожидающий прицепки к другому маршруту рейса, занят;
+      вагон без ожидающих планов после отцепки (прицепной, перегоночный) свободен.
     columns:
-      train:
-        title: "Поезд"
+      trip_route:
+        title: "Маршрут рейса"
+        description: "Пусто - операция вне рейса"
       kind:
         title: "Слой"
-        constants_from: kz.zhsr.core.constants.TrainWagonKind
+        constants_from: kz.zhsr.core.constants.TripRouteWagonKind
       plan_status:
         title: "Статус плана"
         description: "Только у плана"
-        constants_from: kz.zhsr.app.constants.TrainWagonPlanStatus
+        constants_from: kz.zhsr.app.constants.TripRouteWagonPlanStatus
       dt:
-        title: "Время"
+        title: "Время операции"
         description: "У плана - плановое, у факта - фактическое"
-      station:
-        title: "Станция"
-      trip:
-        title: "Рейс"
-        description: "Пусто - вне рейса"
       route_station:
-        title: "Остановка маршрута рейса"
-        description: "Не дублирует station, а даёт определенность в определении маршрута пробега между станциями - порядок станций есть только в станциях рейса."
-      plan:
+        title: "Место операции"
+        description: "Остановка маршрута рейса, на которой выполняется операция; станция операции - станция остановки. Задаёт участок пробега. Пусто - операция вне рейса"
+      station:
+        title: "Станция операции вне рейса"
+        description: "Только у операции вне рейса; у операции на маршруте рейса станция - станция остановки"
+      trip_route_wagon_change_plan:
         title: "Отработанный план"
         description: "Только у факта; пусто - факт без плана"
       usr:
@@ -934,73 +978,111 @@ tables:
         title: "Основания, примечания"
         description: "Приказ, причина"
 
-  train_wagon_change_item:
+  trip_route_wagon_change_item:
     title: "Вагон в операции с составом"
     description: |
-      Что операция train_wagon_change делает с вагоном; удаляется вместе с операцией. У прицепки и отцепки строка
-      одна, у смены порядка и нумерации - строки на все вагоны состава.
+      Что операция trip_route_wagon_change делает с вагоном; удаляется вместе с операцией.
+      У прицепки и отцепки вагона строка одна, у прицепки поезда - строки на все вагоны поезда,
+      у расформирования поезда - отцепка каждого вагона, у смены порядка и нумерации - строки на все вагоны состава.
     columns:
-      train_wagon_change:
-        title: "Операция"
       wagon:
         title: "Вагон"
+      trip_route_wagon_change:
+        title: "Операция"
       change_type:
-        title: "Вид"
-        constants_from: kz.zhsr.app.constants.TrainWagonChangeType
+        title: "Вид операции с вагоном"
+        constants_from: kz.zhsr.app.constants.TripRouteWagonChangeType
+      train:
+        title: "Поезд"
+        description: |
+          Только у прицепки и отцепки. У прицепки - поезд, в который входит вагон: поезд маршрута рейса, если он есть,
+          иначе поезд вагона или новый поезд; прицепка поезда к маршруту рейса с поездом сливает их: вагоны входят в поезд
+          маршрута рейса, прежний поезд закрывается. У отцепки - поезд, из которого вагон выходит
       seq:
-        title: "Позиция в поезде"
+        title: "Позиция в составе"
         description: "С 1; у прицепки - позиция, на которую прицепляют вагон, больше числа вагонов - вагон встаёт последним; у отцепки пусто"
       num:
-        title: "Номер вагона в поезде"
+        title: "Номер вагона в составе"
         description: "С 1; у отцепки пусто"
 
-  train_wagon_change_effect:
+  trip_route_wagon_change_effect:
     title: "Изменения журналов вагона фактом"
     description: |
       Что факт прицепки или отцепки изменил в журналах вагона: по этим ссылкам удаление ошибочного факта возвращает
-      прежнее. К составу поезда не относится. Строка есть, только если факт изменил журналы вагона; у строки
-      train_wagon_change_item - не больше одной; удаляется вместе с ней.
+      прежнее. К составу маршрута рейса не относится. Строка есть, только если факт изменил журналы вагона; у строки
+      trip_route_wagon_change_item - не больше одной; удаляется вместе с ней.
     columns:
-      train_wagon_change_item:
+      trip_route_wagon_change_item:
         title: "Вагон в операции"
       wagon_location:
         title: "Запись расположения, открытая фактом"
-        description: "Пусто - факт вне рейса или план"
+        description: "Пусто - факт до отправления маршрута рейса или план"
       wagon_status:
         title: "Запись состояния, открытая фактом"
-        description: "Пусто - факт вне рейса или план"
+        description: "Пусто - факт до отправления маршрута рейса или план"
       wagon_responsible:
         title: "Запись ответственных, открытая фактом"
-        description: "Факт wagon_responsible; пусто - факт вне рейса, план или сняты все ответственные"
+        description: "Факт wagon_responsible; пусто - факт до отправления маршрута рейса, план или сняты все ответственные"
       closed_wagon_responsible:
         title: "Запись ответственных, закрытая фактом"
         description: "Факт wagon_responsible; удаление факта открывает её снова; пусто - ответственных не было"
 
-  wagon_run:
-    title: "Пробег вагона за участок рейса"
+  train:
+    title: "Поезд"
     description: |
-      Участок, который вагон проехал в поезде рейса: от начальной станции маршрута или остановки прицепки до конечной
-      станции или остановки отцепки. Строку вносит прибытие рейса или отцепка в пути; отмена прибытия или отцепки
-      удаляет строку. Общий пробег вагона (wagon_info.run_km) - пробег на момент ввода плюс сумма km.
+      Вагоны, которые сцеплены и едут вместе. Поезд производный: его создают, сливают и закрывают операции журнала
+      состава (trip_route_wagon_change), напрямую не правится; обозначения нет. Начало и конец поезда в каждом слое -
+      первая и последняя запись участия его вагонов (train_wagon).
+
+  train_wagon:
+    title: "Участие вагона в поезде"
+    description: |
+      Запись - нахождение вагона в поезде в период.
+
+      Состояние с планом и фактом (см. journal-state-plan-fact.md), строится журналом trip_route_wagon_change, напрямую не правится.
+      Позиции нет: позиция и номер вагона - в участии в маршруте рейса (trip_route_wagon).
+      Прицепка к маршруту рейса открывает запись поезда маршрута рейса, отцепка закрывает; прибытие маршрута рейса запись
+      не закрывает. Вагон в каждый момент - не больше чем в одном поезде по факту.
+    columns:
+      train:
+        title: "Поезд"
+      wagon:
+        title: "Вагон"
+      kind:
+        title: "Слой"
+        constants_from: kz.zhsr.core.constants.TripRouteWagonKind
+      dbeg:
+        title: "Начало периода"
+      dend:
+        title: "Конец периода"
+        description: "Пусто - запись открыта"
+
+  wagon_run:
+    title: "Пробег вагона за участок маршрута рейса"
+    description: |
+      Участок, который вагон проехал в составе маршрута рейса: от начальной станции маршрута или остановки прицепки до
+      конечной станции или остановки отцепки. Строку вносит прибытие маршрута рейса или отцепка в пути; отмена прибытия
+      или отцепки удаляет строку. Общий пробег вагона (wagon_info.run_km) - пробег на момент ввода плюс сумма km.
     columns:
       wagon:
         title: "Вагон"
-      trip:
-        title: "Рейс"
-      train_wagon_change:
-        title: "Участие в поезде"
-        description: "Факт прицепки, с которого началось участие вагона в поезде; вагон, отцепленный и снова прицепленный в рейсе, - два участка"
+      trip_route:
+        title: "Маршрут рейса"
+      trip_route_wagon_change:
+        title: "Участие в маршруте рейса"
+        description: "Факт прицепки, с которого началось участие вагона в маршруте рейса; вагон, отцепленный и снова прицепленный на маршруте рейса, - два участка"
       km:
         title: "Пробег, км"
         description: "Разность километража route_station конца и начала участка"
 
-  train_geo_location:
-    title: "Положение поезда на местности"
+  trip_route_geo_location:
+    title: "Положение состава маршрута рейса на местности"
     description: |
-      Очищенные координаты поезда по времени: по ним строится ход рейса на карте. Поезд вне рейса новых строк не получает.
+      Очищенные координаты состава маршрута рейса по времени: по ним строится ход маршрута рейса на карте. Строки
+      пишутся только между отправлением и прибытием маршрута рейса.
     columns:
-      train:
-        title: "Поезд"
+      trip_route:
+        title: "Маршрут рейса"
       dt:
         title: "Момент"
         description: "Время, в которое вычислено положение"
@@ -1032,7 +1114,7 @@ tables:
     title: "Положение вагона на местности"
     description: |
       Очищенные координаты вагона по времени. Положение вагона вычисляется по положению ответственных за вагон, у вагона
-      без ответственных - по составу поезда. Вагон вне рейса новых строк не получает: вагон стоит там, где его последняя
+      без ответственных - по составу маршрута рейса. Вагон вне рейса новых строк не получает: вагон стоит там, где его последняя
       строка.
     columns:
       wagon:
@@ -1050,35 +1132,39 @@ tables:
   trip_crew:
     title: "Бригада рейса"
     description: |
-      Сотрудник на дежурстве в рейсе с должностью: проводник, начальник поезда, поездной электромеханик (ПЭМ).
-      Строка - дежурство сотрудника: один сотрудник - одна строка рейса. Начальник поезда и ПЭМ - не больше одного
-      на дежурстве. До отправления строки правятся и удаляются, с отправления - не удаляются. Бригада - роль на
-      рейсе; за какие вагоны отвечает сотрудник, хранит журнал ответственных (wagon_responsible): на период рейса
+      Сотрудник на дежурстве в рейсе с должностью: проводник, ЛНП, поездной электромеханик (ПЭМ). Бригада одна на весь
+      рейс, без привязки к маршрутам рейса. Строка - дежурство сотрудника: один сотрудник - одна строка рейса. ЛНП и
+      ПЭМ - не больше одного на дежурстве. До отправления строки правятся и удаляются, с отправления - не удаляются.
+      За какие вагоны отвечает сотрудник на каждом маршруте рейса, хранит журнал ответственных (wagon_responsible):
       ответственных выбирают из бригады.
     columns:
       trip:
         title: "Рейс"
       usr:
         title: "Сотрудник"
+        description: "Пусто - должность не требуется"
       crew_duty_type:
-        title: "Должность на рейсе"
+        title: "Должность в рейсе"
         constants_from: zhsr-database/src/main/resources/db/dict/crew_duty_type.tsv
       dbeg:
         title: "Заступление на дежурство"
-        description: "Отправление рейса; пусто - рейс ещё не отправлен"
+        description: "Отправление первого маршрута рейса; пусто - рейс ещё не отправлен"
       dend:
         title: "Окончание дежурства"
-        description: "Прибытие рейса; пусто - на дежурстве"
+        description: "Прибытие последнего маршрута рейса; пусто - на дежурстве"
 
-  trip_ready:
-    title: "Готовность рейса"
+  trip_route_ready:
+    title: "Готовность маршрута рейса"
     description: |
-      Отметка готовности рейса с точки зрения роли (Ф-РЕЙ-09). Запись действует с dbeg по dend (не включая); dend
-      пуст - текущая запись. Отметка и отмена закрывают текущую запись роли и открывают новую. Нет записи - роль
-      рейс не отметила. Роли и их порядок заданы в приложении (TripReadyRole).
+      Отметка готовности маршрута рейса с точки зрения роли.
+      
+      История с периодами (см. journal-state-plan-fact.md) по каждой роли маршрута рейса, без журнала событий и без плана: отметка и отмена
+      закрывают текущую запись роли и открывают новую.
+      Нет записи - роль маршрут рейса не отметила. Роли и их порядок заданы в приложении (TripReadyRole).
+      Готовность рейса целиком вычисляется по готовности его маршрутов рейса.
     columns:
-      trip:
-        title: "Рейс"
+      trip_route:
+        title: "Маршрут рейса"
       role_type:
         title: "Роль"
         constants_from: zhsr-database/src/main/resources/db/dict/role_type.tsv
@@ -1119,7 +1205,7 @@ tables:
   tg_link_token:
     title: "Токен привязки чата"
     description: |
-      Одноразовый токен привязки чата Telegram к сотруднику. zhsr-app выдаёт токен по кнопке «Подписаться» и
+      Одноразовый токен привязки чата Telegram к сотруднику. zhsr-app выдаёт токен по кнопке "Подписаться" и
       показывает ссылку t.me/<бот>?start=<токен>. Бот получает токен по ссылке, привязывает чат к сотруднику и
       удаляет токен.
     columns:
@@ -1132,17 +1218,17 @@ tables:
         title: "Срок действия"
         description: "После этого времени токен недействителен"
 
-  tg_trip_subscription:
-    title: "Подписка пассажира на рейс"
+  tg_trip_route_subscription:
+    title: "Подписка пассажира на маршрут рейса"
     description: |
       Пассажир сканирует QR-код вагона (t.me/<бот>?start=w<номер вагона>), бот подписывает чат на текущий или
-      ближайший рейс вагона. Когда рейс отправляется, рассыльщик ставит в очередь уведомление о начале рейса.
-      Подписка не снимается. Чат подписывается на рейс не больше одного раза.
+      ближайший маршрут рейса вагона. Когда маршрут рейса отправляется, рассыльщик ставит в очередь уведомление о
+      начале поездки. Подписка не снимается. Чат подписывается на маршрут рейса не больше одного раза.
     columns:
       tg_chat:
         title: "Чат"
-      trip:
-        title: "Рейс"
+      trip_route:
+        title: "Маршрут рейса"
       wagon:
         title: "Вагон"
         description: "Вагон, чей QR-код отсканирован; нужен для будущих жалоб и вопросов из бота; пусто - подписка с табло, вагон неизвестен"
@@ -1241,11 +1327,14 @@ tables:
     description: |
       Передача вагонов между станциями, депо и парками отстоя одного участка. Одна запись - передача одного вагона.
       Вагоны принимаются, отклоняются и отменяются по одному.
+      
+      Журнал (см. journal-state-plan-fact.md): запись - план или факт передачи. Ожидаемое расположение вагона по планам
+      передач не строится; принятый факт открывает запись wagon_location, передача меняет записи wagon_responsible.
+      План отрабатывает не отметка, а приём: план отработан, когда факт принят; пока факт ожидает приёма, а также после
+      отказа и отмены план ожидает.
       Откуда - ровно одно из from_station, from_depot, from_yard; куда - ровно одно из to_station, to_depot, to_yard.
       Состояние передачи, отметка приёма, отказ, отмена и ссылки на записи журналов вагона - только у факта.
       Расположение вагона меняется только при статусе "принят".
-      План отработан, когда факт принят: пока факт ожидает приёма, а также после отказа и отмены план ожидает.
-      Ответственные, выбранные в плане, - в transfer_wagon_usr.
     columns:
       wagon:
         title: "Вагон"
@@ -1297,13 +1386,13 @@ tables:
         constants_from: zhsr-database/src/main/resources/db/dict/transfer_status_type.tsv
       cancelled_by_usr:
         title: "Кто отменил"
-        description: "Заполнен только при статусе \"отменён\""
+        description: "Заполнен только при статусе 'отменён'"
       cancelled_dt:
         title: "Когда отменено"
-        description: "Заполнено только при статусе \"отменён\""
+        description: "Заполнено только при статусе 'отменён'"
       wagon_location:
         title: "Запись расположения"
-        description: "wagon_location, открытая приёмом: расположение \"куда\"; пусто, пока вагон не принят"
+        description: "wagon_location, открытая приёмом: расположение 'куда'; пусто, пока вагон не принят"
       wagon_responsible:
         title: "Запись ответственных, открытая передачей"
         description: "Факт wagon_responsible, открытый при передаче; при приёме состав ответственных можно сменить в этой записи; пусто у отменённой записи, при отказе и когда передача сняла всех ответственных"
@@ -1320,7 +1409,7 @@ tables:
         description: "Обязателен при отказе"
       transfer_cancel_act:
         title: "Акт отмены"
-        description: "Заполнен только при статусе \"отменён\""
+        description: "Заполнен только при статусе 'отменён'"
 
   transfer_wagon_usr:
     title: "Ответственные, выбранные в плане передачи"
@@ -1350,15 +1439,15 @@ tables:
     title: "Заявка на ремонт"
     description: |
       Неисправность вагона, поданная сотрудником. Автор корректирует заявку в течение ограниченного времени после подачи;
-      корректировка в журналы не попадает. Статус - в журнале repair_request_status, служба-исполнитель определяется типом неисправности.
+      корректировка в журналы не попадает. Служба-исполнитель определяется типом неисправности.
     columns:
       number:
         title: "Номер"
         description: "Уникален. Код компании, год (две цифры), порядковый номер в году"
       wagon:
         title: "В каком вагоне"
-      trip:
-        title: "На каком рейсе зафиксирована"
+      trip_route:
+        title: "На каком маршруте рейса зафиксирована"
         description: "Пусто - неисправность зафиксирована вне рейса, в депо, на станции и т.п."
       fault_type:
         title: "Неисправность"
@@ -1431,8 +1520,9 @@ tables:
   repair_request_status:
     title: "Журнал статусов заявки"
     description: |
-      Запись действует с dbeg по dend (не включая); dend пуст - текущая запись. Периоды заявки не пересекаются.
-      Первая запись вносится при подаче заявки.
+      Статус заявки. История с периодами (см. journal-state-plan-fact.md): записи вносятся напрямую, без журнала событий
+      и без плана. Первая запись вносится при подаче
+      заявки.
     columns:
       repair_request:
         title: "Заявка"
@@ -1451,8 +1541,9 @@ tables:
   repair_request_executor:
     title: "Движение заявки по исполнителям"
     description: |
-      Запись действует с dbeg по dend (не включая); dend пуст - текущая запись. Периоды заявки не пересекаются.
-      Записей нет, пока исполнителя не назначали.
+      Исполнитель заявки. История с периодами (см. journal-state-plan-fact.md): записи вносятся напрямую, без журнала
+      событий и без плана. Записей нет, пока исполнителя не
+      назначали.
     columns:
       repair_request:
         title: "Заявка"
@@ -1471,9 +1562,8 @@ tables:
   repair_request_info:
     title: "Текущие данные заявки"
     description: |
-      Кэш состояния заявки для быстрого доступа. Все поля вычисляемые: копия текущих записей журналов
-      repair_request_status и repair_request_executor, обновляется в одной транзакции с журналами; служба - по типу
-      неисправности. Одна запись на заявку.
+      Одна строка на заявку с копией текущих записей repair_request_status и repair_request_executor - для быстрых
+      списков (см. journal-state-plan-fact.md); все поля вычисляемые; служба - по типу неисправности.
     columns:
       repair_request:
         title: "Заявка"
@@ -1498,8 +1588,11 @@ tables:
   wagon_location:
     title: "Журнал расположения вагона"
     description: |
-      Запись действует с dbeg по dend (не включая); dend пуст - текущее расположение. Периоды вагона не пересекаются.
-      Документы и другие таблицы ссылаются на записи, которые они открыли. Расположение ровно одно из: станция, депо, парк отстоя, рейс.
+      Расположение вагона. История с периодами (см. journal-state-plan-fact.md), только факт, плана нет; записи вносят
+      документы и отметки: передача, прицепка и отцепка, отправление и прибытие маршрута рейса, ручная правка.
+      Документ ссылается на открытую им запись; отметка находит свои записи по времени отметки. Расположение ровно одно
+      из: станция, депо, парк отстоя, маршрут рейса. Вагон, отцепленный в пути, стоит на станции отцепки, в том числе
+      вагон, который ждёт прицепки к другому маршруту рейса.
     columns:
       wagon:
         title: "Вагон"
@@ -1510,7 +1603,7 @@ tables:
         description: "Пусто - текущая запись"
       location_type:
         title: "Вид расположения"
-        description: "Задаёт, какая из ссылок заполнена: станция, депо, парк отстоя, рейс"
+        description: "Задаёт, какая из ссылок заполнена: станция, депо, парк отстоя, маршрут рейса"
         constants_from: zhsr-database/src/main/resources/db/dict/location_type.tsv
       station:
         title: "Расположение: станция"
@@ -1518,14 +1611,16 @@ tables:
         title: "Расположение: депо"
       yard:
         title: "Расположение: парк отстоя"
-      trip:
-        title: "Расположение: рейс"
+      trip_route:
+        title: "Расположение: маршрут рейса"
 
   wagon_status:
     title: "Журнал состояния вагона"
     description: |
-      Запись действует с dbeg по dend (не включая); dend пуст - текущее состояние. Периоды вагона не пересекаются.
-      Документы и другие таблицы ссылаются на записи, которые они открыли.
+      Состояние вагона (в простое, в пути, в ремонте и т.п.). История с периодами (см. journal-state-plan-fact.md), только
+      факт, плана нет; записи вносят документы и отметки: прицепка и отцепка, отправление и прибытие
+      маршрута рейса, ручная правка. Документ ссылается на
+      открытую им запись; отметка находит свои записи по времени отметки.
     columns:
       wagon:
         title: "Вагон"
@@ -1542,9 +1637,7 @@ tables:
     title: "Ручная правка вагона"
     description: |
       Смена состояния (Ф-ВАГ-02) или расположения (Ф-ВАГ-03) администратором с комментарием, исправление
-      расположения и состояния администратором (Ф-ВАГ-08), смена ответственных (Ф-ВАГ-07) - без акта. Ссылается на записи журналов, которые открыла: при смене состояния - wagon_status, при
-      смене расположения - wagon_location и запись ответственных, при смене ответственных - только запись
-      ответственных. Запись ответственных, которую правка закрыла, - closed_wagon_responsible.
+      расположения и состояния администратором (Ф-ВАГ-08), смена ответственных (Ф-ВАГ-07) - без акта.
     columns:
       wagon:
         title: "Вагон"
@@ -1571,18 +1664,19 @@ tables:
   wagon_responsible:
     title: "Журнал ответственных за вагон: план и факт"
     description: |
-      Два слоя в одной таблице: план и факт (kind). Запись - период с dbeg по dend (не включая), состав ответственных
-      периода - wagon_responsible_usr. dend пуст - период открыт: у факта - текущие ответственные. Периоды факта вагона
-      не пересекаются; план и факт между собой не сверяются. Отсутствие открытой записи факта - ответственных нет.
-      План есть только у рейса и связан с ним ссылкой и стадией (trip, trip_point): план ответственных на рейс -
-      стадия "отправление" (его строит распределение ответственных из бригады рейса, отрабатывает отметка
-      отправления), план ответственных после рейса - "прибытие" (отрабатывает отметка прибытия); у вагона один
-      ожидающий план на стадию рейса. dbeg плана - справочно: время стадии по плану рейса, при правке рейса
-      переносится; dend плана пуст. Отметка создаёт запись факта с рейсом и стадией и переводит план в статус
-      "отработан"; отмена отметки находит её факты по рейсу и стадии. План правится, пока его не отработали и не
-      отменили; факт пишется временем не позже текущего. Документы и другие таблицы ссылаются на записи факта, которые
-      они открыли и закрыли.
-      У плана прицепки или отцепки на остановке в пути выбранные заранее ответственные - тоже план этого журнала: у прицепки на стадию «отправление» (на отправлении вагона в поезде нет), у отцепки на стадию «прибытие» (с поездом вагон не доедет); отметка выполнения плана переводит его в «отработан», отмена - в «отменён».
+      Ответственные за вагон. История с периодами (см. journal-state-plan-fact.md), план и факт в одной таблице, журнала
+      событий нет: запись плана вносится напрямую и ждёт отметки стадии маршрута рейса (trip_route, trip_point), а не
+      наступления времени. Ответственные периода - строки wagon_responsible_usr. Отсутствие открытой записи факта -
+      ответственных нет.
+      План есть только у маршрута рейса: стадия "отправление" - ответственные на маршрут рейса (строит распределение
+      ответственных из бригады рейса, отрабатывает отметка отправления), стадия "прибытие" - ответственные после
+      маршрута рейса (отрабатывает отметка прибытия); у вагона один ожидающий план на стадию маршрута рейса. Записи
+      плана не продолжают друг друга: dend плана пуст, dbeg плана - справочно, время стадии по плану маршрута рейса, при правке маршрута рейса
+      переносится. Отметка создаёт запись факта с маршрутом рейса и стадией; отмена отметки находит её факты по маршруту
+      рейса и стадии. Документы ссылаются на записи факта, которые они открыли и закрыли.
+      У плана прицепки или отцепки на остановке в пути выбранные заранее ответственные - тоже план этого журнала: у
+      прицепки на стадию "отправление" (на отправлении вагона в составе нет), у отцепки на стадию "прибытие" (с составом
+      вагон не доедет); отметка выполнения плана переводит его в "отработан", отмена - в "отменён".
     columns:
       wagon:
         title: "Вагон"
@@ -1593,11 +1687,11 @@ tables:
         title: "Статус плана"
         description: "Только у плана"
         constants_from: kz.zhsr.app.constants.WagonResponsiblePlanStatus
-      trip:
-        title: "Рейс"
-        description: "План - рейс плана (обязательно); факт - рейс, в котором сменили ответственных; пусто - не рейс"
+      trip_route:
+        title: "Маршрут рейса"
+        description: "План - маршрут рейса плана (обязательно); факт - маршрут рейса, в котором сменили ответственных; пусто - не рейс"
       trip_point:
-        title: "Стадия рейса"
+        title: "Стадия маршрута рейса"
         description: "План - какую отметку ждёт (обязательно); факт - какая отметка его записала; пусто - не отметка"
         constants_from: kz.zhsr.app.constants.WagonResponsibleTripPoint
       dbeg:
@@ -1625,9 +1719,9 @@ tables:
   wagon_info:
     title: "Текущие данные вагона"
     description: |
-      Кэш состояния вагона для быстрого доступа. Все поля вычисляемые: копия текущих записей журналов wagon_location,
-      wagon_status и ссылка на открытую запись факта wagon_responsible, обновляется в одной транзакции с журналами. Одна запись на вагон.
-      Расположение ровно одно из: станция, депо, парк отстоя, рейс. Все поля расположения могут быть пусты, записей wagon_location нет.
+      Одна строка на вагон для быстрых списков (см. journal-state-plan-fact.md): копия текущих записей wagon_location и
+      wagon_status, ссылки на открытые записи факта wagon_responsible и wagon_relation; все поля вычисляемые. Расположение ровно одно из:
+      станция, депо, парк отстоя, маршрут рейса; все поля расположения пусты - записей wagon_location нет.
     columns:
       wagon:
         title: "Вагон"
@@ -1647,8 +1741,8 @@ tables:
       yard:
         title: "Расположение: парк отстоя"
         description: "Вычисляемое: из текущей записи wagon_location"
-      trip:
-        title: "Расположение: рейс"
+      trip_route:
+        title: "Расположение: маршрут рейса"
         description: "Вычисляемое: из текущей записи wagon_location"
       dbeg_status:
         title: "Начало текущего состояния"
@@ -1845,12 +1939,12 @@ tables:
   check_list:
     title: "Чек-лист"
     description: |
-      Заполненный чек-лист: проверка вагона, рейса или сотрудника, опись имущества вагона. Задано хотя бы одно из трёх; у описи вагон обязателен.
+      Заполненный чек-лист: проверка вагона, маршрута рейса или сотрудника, опись имущества вагона. Задано хотя бы одно из трёх; у описи вагон обязателен.
     columns:
       check_list_template:
         title: "Шаблон чек-листа"
-      trip:
-        title: "Рейс, к которому относится проверка"
+      trip_route:
+        title: "Маршрут рейса, к которому относится проверка"
       wagon:
         title: "Проверяемый Вагон"
       usr:
@@ -1862,7 +1956,7 @@ tables:
         title: "Когда начата"
       completed_dt:
         title: "Когда последний раз сохранена"
-        description: "Проверяющий нажал «Проверка окончена»: чек-лист приходит на сервер только завершённым. Автор исправляет чек-лист в течение 10 минут после сохранения"
+        description: "Проверяющий нажал 'Проверка окончена': чек-лист приходит на сервер только завершённым. Автор исправляет чек-лист в течение 10 минут после сохранения"
       repair_request:
         title: "Заявка на весь чек-лист"
         description: "Создаётся, если у шаблона задана неисправность. Пусто - заявка не создавалась"

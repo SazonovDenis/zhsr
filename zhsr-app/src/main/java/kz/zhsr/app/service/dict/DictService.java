@@ -179,7 +179,7 @@ public class DictService {
     private static Def def(String name) {
         Def def = DICTS.get(name);
         if (def == null) {
-            throw ApiException.notFound("Справочника " + name + " нет");
+            throw ApiException.notFound("Справочника {name} нет", "name", name);
         }
         return def;
     }

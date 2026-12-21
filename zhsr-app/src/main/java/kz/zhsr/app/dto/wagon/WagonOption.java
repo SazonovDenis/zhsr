@@ -1,6 +1,6 @@
 package kz.zhsr.app.dto.wagon;
 
-import kz.zhsr.app.dto.ref.TripRef;
+import kz.zhsr.app.dto.ref.TripRouteRef;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -19,8 +19,8 @@ public class WagonOption {
     private int wagonClass;
     /** вид расположения (location_type); null - расположение не задано */
     private Long locationType;
-    /** место расположения по виду: станция (station), депо (depot), парк отстоя (yard) или рейс (trip); null - не задано */
+    /** место расположения по виду: станция (station), депо (depot), парк отстоя (yard) или маршрут рейса (trip_route); null - не задано */
     private Long place;
-    /** рейс, в составе которого вагон; null - вагон не в рейсе */
-    private TripRef trip;
+    /** маршрут рейса, в составе которого вагон; null - вагон не в рейсе */
+    private TripRouteRef tripRoute;
 }

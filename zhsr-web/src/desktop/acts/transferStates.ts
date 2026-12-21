@@ -70,7 +70,7 @@ export function fits(action: TransferAction, w: TransferRecord): boolean {
     case 'cancelPlan':
       return waiting
     case 'restore':
-      return w.planStatus === TransferPlanStatus.CANCELLED && new Date(w.dt).getTime() > Date.now()
+      return w.planStatus === TransferPlanStatus.CANCELLED
     case 'accept':
     case 'reject':
       return pending

@@ -6,7 +6,7 @@ import java.time.OffsetDateTime;
  * Новая или исправленная заявка (Ф-ЗАЯ-01, Ф-ЗАЯ-07); фото - отдельными частями запроса.
  *
  * @param wagon        вагон (wagon)
- * @param trip         рейс; null - без рейса
+ * @param tripRoute    маршрут рейса; null - без рейса
  * @param faultType    неисправность (fault_type)
  * @param severityType критичность (severity_type); null - из неисправности
  * @param description  описание
@@ -17,7 +17,7 @@ import java.time.OffsetDateTime;
  */
 public record RequestDraft(
         Long wagon,
-        Long trip,
+        Long tripRoute,
         Long faultType,
         Long severityType,
         String description,

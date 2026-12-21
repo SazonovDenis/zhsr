@@ -276,7 +276,7 @@ public class CheckService {
 
         Saved saved = saveValues(checkList, tpl, wagon, 0, draft, files, user.id(), user.id(), started, now);
         if (tpl.getFaultType() != null && wagon != null && !saved.lines().isEmpty()) {
-            long request = requestService.createSystem(wagon.getLong("id"), (Long) list.get("trip"), tpl.getFaultType(),
+            long request = requestService.createSystem(wagon.getLong("id"), (Long) list.get("trip_route"), tpl.getFaultType(),
                     documentText(tpl, saved.lines()), user.id(), now, saved.photos());
             db.updateRec("check_list", Map.of("id", checkList, "repair_request", request));
         }
@@ -329,7 +329,7 @@ public class CheckService {
                 db.updateRec("check_list", clear);
             }
         } else if (tpl.getFaultType() != null && wagon != null && !saved.lines().isEmpty()) {
-            long created = requestService.createSystem(wagonId, own.getLong("trip"), tpl.getFaultType(),
+            long created = requestService.createSystem(wagonId, own.getLong("trip_route"), tpl.getFaultType(),
                     documentText(tpl, saved.lines()), author, now, saved.photos());
             db.updateRec("check_list", Map.of("id", id, "repair_request", created));
         }
@@ -362,7 +362,7 @@ public class CheckService {
             Map<String, Object> list = new HashMap<>();
             list.put("check_list_template", tpl.getId());
             list.put("wagon", wagon);
-            list.put("trip", wagonTrip(wagon));
+            list.put("trip_route", wagonTrip(wagon));
             list.put("created_by_usr", usr);
             list.put("created_dt", time);
             list.put("completed_dt", time);
@@ -519,7 +519,7 @@ public class CheckService {
      * Рейс чек-листа.
      */
     private Long tripOf(long checkList) throws Exception {
-        return db.loadRec("check_list", checkList, true).getLong("trip");
+        return db.loadRec("check_list", checkList, true).getLong("trip_route");
     }
 
     /**
@@ -574,7 +574,8 @@ public class CheckService {
     }
 
     /**
-     * Объект проверки в колонках чек-листа: вагон и его текущий рейс, рейс и член его бригады или рейс.
+     * Объект проверки в колонках чек-листа: вагон и его текущий маршрут рейса, маршрут рейса и член бригады рейса или
+     * маршрут рейса.
      *
      * @return вагон для подбора нормативов; null - проверяют не вагон
      * @throws ApiException 400 - объект проверки не выбран или сотрудник не из бригады рейса
@@ -584,39 +585,47 @@ public class CheckService {
             case CheckObject.WAGON -> {
                 DbRec wagon = wagonRec(tpl, draft.wagon());
                 list.put("wagon", draft.wagon());
-                list.put("trip", wagonTrip(draft.wagon()));
+                list.put("trip_route", wagonTrip(draft.wagon()));
                 return wagon;
             }
             case CheckObject.USR -> {
-                requireTrip(draft.trip());
+                long trip = requireTrip(draft.tripRoute());
                 if (draft.usr() == null
-                    || db.loadList("trip_crew", Map.of("trip", draft.trip(), "usr", draft.usr())).isEmpty()) {
+                    || db.loadList("trip_crew", Map.of("trip", trip, "usr", draft.usr())).isEmpty()) {
                     throw ApiException.badRequest("Выберите сотрудника из бригады рейса");
                 }
-                list.put("trip", draft.trip());
+                list.put("trip_route", draft.tripRoute());
                 list.put("usr", draft.usr());
                 return null;
             }
             default -> {
-                requireTrip(draft.trip());
-                list.put("trip", draft.trip());
+                requireTrip(draft.tripRoute());
+                list.put("trip_route", draft.tripRoute());
                 return null;
             }
         }
     }
 
-    private void requireTrip(Long trip) throws Exception {
-        if (trip == null || db.loadRec("trip", trip) == null) {
+    /**
+     * Маршрут рейса проверки.
+     *
+     * @return рейс маршрута рейса
+     * @throws ApiException 400 - маршрут рейса не выбран или не найден
+     */
+    private long requireTrip(Long tripRoute) throws Exception {
+        DbRec rec = tripRoute == null ? null : db.loadRec("trip_route", tripRoute);
+        if (rec == null) {
             throw ApiException.badRequest("Выберите рейс");
         }
+        return rec.getLong("trip");
     }
 
     /**
-     * Рейс, в составе которого вагон сейчас; null - вагон не в рейсе.
+     * Маршрут рейса, в составе которого вагон сейчас; null - вагон не в рейсе.
      */
     private Long wagonTrip(long wagon) throws Exception {
         DbRec info = db.loadRec("wagon_info", Map.of("wagon", wagon));
-        return info != null && info.getLong("location_type") == LocationType.TRIP ? info.getLong("trip") : null;
+        return info != null && info.getLong("location_type") == LocationType.TRIP ? info.getLong("trip_route") : null;
     }
 
     /**
@@ -793,19 +802,19 @@ public class CheckService {
         int kind = item.getValueKind();
         if ((kind != CheckValueKind.STRING && string != null) || (kind != CheckValueKind.NUMBER && number != null)
             || (kind != CheckValueKind.DICT_VALUE && dictValue != null)) {
-            throw ApiException.badRequest("Значение не того вида: " + item.getTextRu());
+            throw ApiException.badRequest("Значение не того вида: {item}", "item", item.getTextRu());
         }
         if (dictValue != null && !dictOf.getOrDefault(item.getCheckDict(), Set.of()).contains(dictValue)) {
-            throw ApiException.badRequest("Вариант ответа не из шаблона ответов пункта: " + item.getTextRu());
+            throw ApiException.badRequest("Вариант ответа не из шаблона ответов пункта: {item}", "item", item.getTextRu());
         }
         if (item.isRequired() && string == null && number == null && dictValue == null) {
-            throw ApiException.badRequest("Заполните пункт: " + item.getTextRu());
+            throw ApiException.badRequest("Заполните пункт: {item}", "item", item.getTextRu());
         }
         if (item.getUnit() != null && (number == null || number.signum() < 0)) {
-            throw ApiException.badRequest("Указать количество: " + item.getTextRu());
+            throw ApiException.badRequest("Указать количество: {item}", "item", item.getTextRu());
         }
         if (comment != null && !item.isAllowedComment()) {
-            throw ApiException.badRequest("К пункту нельзя написать комментарий: " + item.getTextRu());
+            throw ApiException.badRequest("К пункту нельзя написать комментарий: {item}", "item", item.getTextRu());
         }
         boolean violation = item.getCheckListItemNorm() != null && switch (kind) {
             case CheckValueKind.NUMBER -> number != null
@@ -855,7 +864,7 @@ public class CheckService {
                 throw ApiException.badRequest("Фото к пункту не из этого чек-листа");
             }
             if (!formItem.isAllowedPhoto() && !e.getValue().isEmpty()) {
-                throw ApiException.badRequest("К пункту нельзя приложить фото: " + formItem.getTextRu());
+                throw ApiException.badRequest("К пункту нельзя приложить фото: {item}", "item", formItem.getTextRu());
             }
             for (MultipartFile f : e.getValue()) {
                 if (f.getContentType() == null || !f.getContentType().startsWith("image/")) {

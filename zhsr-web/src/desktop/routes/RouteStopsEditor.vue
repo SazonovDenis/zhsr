@@ -114,13 +114,13 @@
       </template>
     </div>
 
-    <InfoBox v-for="warning in hubWarnings" :key="warning.keypath" kind="warning">
+    <InfoPanel v-for="warning in hubWarnings" :key="warning.keypath" kind="warning">
       <i18n-t :keypath="warning.keypath" tag="span" scope="global">
         <template #station>
           <b>{{ dictManager.getValue('Station', warning.station) }}</b>
         </template>
       </i18n-t>
-    </InfoBox>
+    </InfoPanel>
     <!-- пояснения — одним блоком: что не так с маршрутом и правило выбора станции -->
     <div class="stops-editor__notes q-pl-lg">
       <div v-if="problem">{{ problem }}</div>
@@ -143,7 +143,7 @@ import TimeInput from '@/shared/components/form/TimeInput.vue'
 import { dictManager } from '@/shared/dict/DictManager'
 import { compareText } from '@/shared/format'
 import { useLoad } from '@/shared/loadable'
-import InfoBox from '@/shared/components/InfoBox.vue'
+import InfoPanel from '@/shared/components/InfoPanel.vue'
 import { formatDuration, formatTime, leaveOf, stopOf } from './duration'
 
 /**

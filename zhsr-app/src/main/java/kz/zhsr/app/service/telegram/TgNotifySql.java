@@ -11,37 +11,51 @@ final class TgNotifySql {
     }
 
     /**
-     * Рейс для текста сообщения: planned_dt, train_number и name маршрута, station - станция отправления (первая
-     * станция маршрута с остановкой; нет такой - пусто). Параметр trip.
+     * Маршрут рейса для текста сообщения: trip, planned_dt, route_number и name маршрута, station - станция отправления
+     * (первая станция маршрута с остановкой; нет такой - пусто). Параметр tripRoute.
      */
-    static String trip() {
+    static String tripRoute() {
         return """
-                select trip.planned_dt, route.train_number, route.name,
+                select trip_route.trip, trip_route.planned_dt, route.route_number, route.name,
                        (select route_station.station
                         from route_station
-                        where route_station.route = trip.route and route_station.have_stop
+                        where route_station.route = trip_route.route and route_station.have_stop
                         order by route_station.seq
                         limit 1) as station
-                from trip
-                join route on route.id = trip.route
-                where trip.id = :trip
+                from trip_route
+                join route on route.id = trip_route.route
+                where trip_route.id = :tripRoute
                 """;
     }
 
     /**
-     * Проводники, отвечающие за вагон в рейсе: журнал ответственных на рейс ({@link TripLayerSql#WHERE}) и
-     * действующая должность проводника в бригаде рейса. Поле usr. Параметры: trip, wagon, conductor - должность
-     * проводника, и {@link TripLayerSql#params}.
+     * Действующий ЛНП рейса маршрута рейса: строка бригады с должностью ЛНП, не закрытая. Поле usr. Параметры:
+     * tripRoute, lnp.
+     */
+    static String chiefs() {
+        return """
+                select trip_crew.usr
+                from trip_crew
+                join trip_route on trip_route.trip = trip_crew.trip
+                where trip_route.id = :tripRoute and trip_crew.crew_duty_type = :lnp and trip_crew.dend is null
+                  and trip_crew.usr is not null
+                """;
+    }
+
+    /**
+     * Проводники, отвечающие за вагон в маршруте рейса: журнал ответственных на маршрут рейса
+     * ({@link TripLayerSql#WHERE}) и действующая должность проводника в бригаде рейса. Поле usr. Параметры: tripRoute,
+     * wagon, conductor - должность проводника, и {@link TripLayerSql#params}.
      */
     static String wagonConductors() {
         return """
                 select distinct wagon_responsible_usr.usr
                 from wagon_responsible
                 join wagon_responsible_usr on wagon_responsible_usr.wagon_responsible = wagon_responsible.id
-                join trip on trip.id = :trip
+                join trip_route on trip_route.id = :tripRoute
                 where wagon_responsible.wagon = :wagon and %s
                   and exists (select 1 from trip_crew
-                              where trip_crew.trip = trip.id and trip_crew.usr = wagon_responsible_usr.usr
+                              where trip_crew.trip = trip_route.trip and trip_crew.usr = wagon_responsible_usr.usr
                                 and trip_crew.crew_duty_type = :conductor and trip_crew.dend is null)
                 """.formatted(TripLayerSql.WHERE);
     }

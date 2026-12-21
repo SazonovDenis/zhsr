@@ -12,13 +12,12 @@ import java.time.LocalDate;
  * @param branch       id филиала сотрудника: явного или филиала его участка
  * @param section      id участка принадлежности: явного или участка станции, депо или парка отстоя
  * @param trip         id рейса: сотрудник в бригаде этого рейса
- * @param train        id поезда: сотрудник в бригаде рейса этого поезда в статусе «план» или «выполняется»
  * @param recent       true - «недавно добавленные»: только администратору, только включённые сотрудники, период -
  *                     createdFrom и createdTo
  * @param createdFrom  заведены с этой даты включительно; null - без ограничения
  * @param createdTo    заведены по эту дату включительно; null - без ограничения
  */
-public record StaffFilter(String search, Long organization, Long branch, Long section, Long trip, Long train,
+public record StaffFilter(String search, Long organization, Long branch, Long section, Long trip,
                           boolean recent,
                           @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate createdFrom,
                           @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate createdTo) {

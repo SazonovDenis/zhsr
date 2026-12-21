@@ -4,7 +4,7 @@ import type { UserPlacePart } from '@/shared/components/UserOption.vue'
 import { dictManager } from '@/shared/dict/DictManager'
 import { formatDateTime } from '@/shared/format'
 import { stationSection } from '@/shared/section'
-import { tripRefText } from '@/shared/trips/tripRefText'
+import { tripRouteRefText } from '@/shared/trips/tripRefText'
 
 /**
  * Сотрудник в выборе участников акта передачи (кто сдал, кто принял, ответственные): подписи принадлежности и
@@ -37,7 +37,7 @@ export function userBelonging(u: TransferUser): string {
   )
 }
 
-/** Где сотрудник сейчас, если он не в рейсе: вид места и название; расположения нет — null. */
+/** Где сотрудник сейчас, если он не в маршруте рейса: вид места и название; расположения нет — null. */
 function locationPlace(u: TransferUser): { kind: 'station' | 'depot' | 'yard'; name: string } | null {
   if (u.locationStation !== null) return { kind: 'station', name: dictManager.getValue('Station', u.locationStation) }
   if (u.locationDepot !== null) return { kind: 'depot', name: dictManager.getValue('Depot', u.locationDepot) }
@@ -50,7 +50,7 @@ function locationPlace(u: TransferUser): { kind: 'station' | 'depot' | 'yard'; n
  * или парк; иначе пусто.
  */
 export function userNow(u: TransferUser): string {
-  if (u.trip) return t('рейс {trip}', { trip: tripRefText(u.trip) })
+  if (u.tripRoute) return t('маршрут {trip}', { trip: tripRouteRefText(u.tripRoute) })
   const place = locationPlace(u)
   if (!place) return ''
   if (u.locationDepot !== null) return u.locationDepot === u.depot ? '' : place.name
@@ -64,14 +64,14 @@ export function userRoles(u: TransferUser): string {
   return u.roles.map((r) => dictManager.getValue('Role', r)).join(', ')
 }
 
-/** Станция, где сотрудник сейчас: станция текущего расположения; в рейсе — null. */
+/** Станция, где сотрудник сейчас: станция текущего расположения; в маршруте рейса — null. */
 export function userEffectiveStation(u: TransferUser): number | null {
-  return u.trip ? null : u.locationStation
+  return u.tripRoute ? null : u.locationStation
 }
 
-/** Локация сотрудника — заголовок группы в списке: «Рейс …», «Станция …»; не известна — «Расположение не известно». */
+/** Локация сотрудника — заголовок группы в списке: «Маршрут …», «Станция …»; не известна — «Расположение не известно». */
 export function userLocationLabel(u: TransferUser): string {
-  if (u.trip) return t('Рейс {trip}', { trip: tripRefText(u.trip) })
+  if (u.tripRoute) return t('Маршрут {trip}', { trip: tripRouteRefText(u.tripRoute) })
   if (u.locationDepot !== null) return t('Депо {name}', { name: dictManager.getValue('Depot', u.locationDepot) })
   if (u.locationYard !== null) return t('Парк отстоя {name}', { name: dictManager.getValue('Yard', u.locationYard) })
   const station = userEffectiveStation(u)
@@ -82,7 +82,7 @@ export function userLocationLabel(u: TransferUser): string {
 
 /** Где сотрудник сейчас, если это не станция его принадлежности, кусками: название — жирное; иначе пусто. */
 function nowSegments(u: TransferUser): { text: string; bold?: boolean }[] {
-  if (u.trip) return [{ text: t('сейчас: рейс') + ' ' }, { text: tripRefText(u.trip), bold: true }]
+  if (u.tripRoute) return [{ text: t('сейчас: маршрут') + ' ' }, { text: tripRouteRefText(u.tripRoute), bold: true }]
   const name = userNow(u)
   if (!name) return []
   const kind =
@@ -125,12 +125,12 @@ export interface ActNode {
   name: string
 }
 
-/** Где сотрудник сейчас, для предупреждения: «в рейсе …», «на станции …», «в депо …», «в участке …»; не известно — без названия. */
+/** Где сотрудник сейчас, для предупреждения: «в маршруте …», «на станции …», «в депо …», «в участке …»; не известно — без названия. */
 function nowParts(u: TransferUser): WarnPart[] {
-  if (u.trip) {
+  if (u.tripRoute) {
     return [
-      { text: t('в рейсе') + ' ' },
-      { text: tripRefText(u.trip), bold: true },
+      { text: t('в маршруте') + ' ' },
+      { text: tripRouteRefText(u.tripRoute), bold: true },
       ...arrivalSegments(u).map((s, i) => (i === 0 ? { ...s, text: ', ' + s.text } : s)),
     ]
   }

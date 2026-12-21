@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 
-import { isLoginRequired, isPasswordChangeRequired, isRefusal } from '@/api/http'
+import { ApiError, isLoginRequired, isPasswordChangeRequired, isRefusal } from '@/api/http'
 import type { RepairRequest, RequestAction, RequestDraft } from '@/api/requests'
 import {
   addRequestNote,
@@ -10,7 +10,7 @@ import {
   runRequestAction,
   updateRequest,
 } from '@/api/requests'
-import type { TripRef } from '@/api/wagons'
+import type { TripRouteRef } from '@/api/wagons'
 import { bus } from '@/shared/bus'
 import { RequestStatus } from '@/shared/constants/systemDicts'
 import type { OutboxKind, OutboxRow } from '@/shared/db/db'
@@ -49,11 +49,11 @@ import { currentUser, isServerChecked } from '@/shared/user'
 /** Запись очереди. */
 export type OutboxItem = Omit<OutboxRow, 'draft'> & { draft: Omit<RequestDraft, 'photos'> }
 
-/** Как показать черновик, пока он в очереди: в черновике вагон и рейс — только id. */
+/** Как показать черновик, пока он в очереди: в черновике вагон и маршрут рейса — только id. */
 export interface DraftView {
   wagonNumber: string
   wagonType: number
-  trip: TripRef | null
+  tripRoute: TripRouteRef | null
 }
 
 /** Записи очереди, от новых к старым; реактивно — для шапки мобильной части. */
@@ -107,7 +107,7 @@ function newRow(kind: OutboxKind, author: number, fields: Partial<OutboxRow>): O
     draft: {},
     wagonNumber: '',
     wagonType: 0,
-    trip: null,
+    tripRoute: null,
     text: '',
     photo: null,
     created: isoDateTime(new Date()),
@@ -149,7 +149,7 @@ export async function queueRequest(draft: RequestDraft, author: number, view: Dr
 export async function updateQueuedRequest(id: string, draft: RequestDraft, view: DraftView): Promise<boolean> {
   const row = await db.outbox.get(id)
   if (!row) return false
-  await db.outbox.update(id, { ...draftFields(draft, view), error: '', refused: false })
+  await db.outbox.update(id, { ...draftFields(draft, view), error: '', errorParams: {}, refused: false })
   await db.outbox.bulkPut(photoRows({ parent: row.guid }, draftTime(draft), draft.photos, row.author))
   await reload()
   return true
@@ -287,7 +287,7 @@ export function withQueuedEdit<T extends RepairRequest>(r: T): T {
   return {
     ...r,
     wagon: { ...r.wagon, id: edit.draft.wagon, number: edit.wagonNumber, wagonType: edit.wagonType },
-    trip: edit.trip,
+    tripRoute: edit.tripRoute,
     service: faultDefaults(edit.draft.faultType).service,
     faultType: edit.draft.faultType,
     severityType: edit.draft.severityType,
@@ -350,7 +350,11 @@ async function send(): Promise<number> {
       await reload()
     } catch (e) {
       if (isRefusal(e)) {
-        await db.outbox.update(row.id, { error: e instanceof Error ? e.message : String(e), refused: true })
+        await db.outbox.update(row.id, {
+          error: e instanceof Error ? e.message : String(e),
+          errorParams: e instanceof ApiError ? e.params : {},
+          refused: true,
+        })
         await reload()
         continue
       }
@@ -379,7 +383,7 @@ function toItem(row: OutboxRow): OutboxItem {
 /** Заявка из очереди в виде строки списка: id — локальный, «local-…». */
 export type QueuedRequest = Omit<RepairRequest, 'id'> & { id: string; guid: string; refused: boolean }
 
-/** Заявка из очереди в виде строки списка: номера ещё нет, вагон и рейс — из выбора при подаче. */
+/** Заявка из очереди в виде строки списка: номера ещё нет, вагон и маршрут рейса — из выбора при подаче. */
 export function outboxAsRequest(item: OutboxItem, authorName: string): QueuedRequest {
   return {
     id: item.id,
@@ -388,9 +392,10 @@ export function outboxAsRequest(item: OutboxItem, authorName: string): QueuedReq
     wagon: { id: item.draft.wagon, number: item.wagonNumber, wagonType: item.wagonType },
     locationType: null,
     place: null,
+    wagonTripRoute: null,
     wagonTrip: null,
     wagonSection: null,
-    trip: item.trip,
+    tripRoute: item.tripRoute,
     service: faultDefaults(item.draft.faultType).service,
     faultType: item.draft.faultType,
     severityType: item.draft.severityType,

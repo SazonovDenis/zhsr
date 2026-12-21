@@ -153,7 +153,7 @@ const props = withDefaults(
 const emit = defineEmits<{ stop: [seq: number]; 'update:tab': [tab: 'stops' | 'map'] }>()
 const subtitle = computed(
   () =>
-    `№ ${props.trip.trainNumber} • ${t('отправление {day} в {time}', { day: fmtDay(props.trip.planned), time: fmtTime(props.trip.planned) })}`,
+    `№ ${props.trip.routeNumber} • ${t('отправление {day} в {time}', { day: fmtDay(props.trip.planned), time: fmtTime(props.trip.planned) })}`,
 )
 // день ответа, если он не сегодня
 const heroDay = computed(() => (dayKey(heroTime.value) !== dayKey(props.now) ? fmtDay(heroTime.value) : ''))

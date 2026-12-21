@@ -3,6 +3,7 @@ import type { InjectionKey } from 'vue'
 import type { WagonRow } from '@/api/wagons'
 import type { Phrase } from '@/shared/trains/phrase'
 import type { WagonFit } from '../trips/wagonPick'
+import type { AttachPlan } from './attachSteps'
 
 /** Как вагон подходит для прицепки: к причинам выбора добавлена занятость в поезде. */
 export interface AttachFit extends WagonFit {
@@ -10,6 +11,10 @@ export interface AttachFit extends WagonFit {
   busy: string
   /** предупреждения вагона фразами без номера */
   notes: Phrase[]
+  /** блокеры: операцию выполнить нельзя — фразами без номера */
+  blockers: Phrase[]
+  /** блокеры, из-за которых вагон нельзя отметить (замок); «Нужны предварительные шаги» отметке не мешает */
+  locks: Phrase[]
 }
 
 /** Состояние выбора вагонов окна «Прицепить вагоны» для ячеек таблицы (provide/inject). */
@@ -23,6 +28,8 @@ export interface AttachPick {
   /** номер отмеченного вагона занят: в поезде или другим отмеченным */
   isBusyNum: (row: WagonRow) => boolean
   fit: (row: WagonRow) => AttachFit
+  /** операции вагона: формирующие перед прицепкой и прицепка */
+  planOf: (row: WagonRow) => AttachPlan
 }
 
 export const ATTACH_PICK: InjectionKey<AttachPick> = Symbol('attachPick')

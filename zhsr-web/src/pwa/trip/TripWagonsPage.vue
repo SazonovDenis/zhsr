@@ -45,10 +45,10 @@
 import { computed, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 
-import type { TrainCard } from '@/api/trains'
-import { fetchTrain } from '@/api/trains'
+import type { TripComposition } from '@/api/composition'
+import { fetchTripComposition } from '@/api/composition'
 import type { TripCrew } from '@/api/trips'
-import { fetchTripCrew } from '@/api/trips'
+import { fetchTripRouteCrew } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
@@ -62,14 +62,15 @@ import { loadCached } from '@/shared/offline/cache'
 import ReadinessChip from '@/shared/components/ReadinessChip.vue'
 import { ReadinessLevel } from '@/shared/constants/ReadinessLevel'
 import { CrewDuty, TripStatus } from '@/shared/constants/systemDicts'
+import { lastFactDt } from '@/shared/trains/trainJournal'
 import { placeGhosts, tripWagonMarks } from '@/shared/trains/tripWagonMarks'
 import { crewNorm, problemsText } from '@/shared/trips/crewNorm'
 import { userName } from '@/shared/user'
 import PwaPage from '../components/PwaPage.vue'
 
 /**
- * Состав поезда рейса на телефоне — по ссылке «Состав» в карточке бригады, всегда на сейчас (до отправления — состав на
- * отправление, у выполненного рейса — на прибытие). Строки WagonOption: номер, тип с позицией, справа — ответственные
+ * Состав маршрута рейса на телефоне — по ссылке «Состав» в карточке бригады, всегда на сейчас (до отправления — состав на
+ * отправление, у выполненного маршрута рейса — на прибытие). Строки WagonOption: номер, тип с позицией, справа — ответственные
  * из бригады. Вместе с настоящим — прошлое и будущее рейса (tripWagonMarks): пометки о прицепках и отцепках под
  * вагоном, ожидающие — серым; отцепленные и ожидающие прицепки вагоны — бледными строками без позиции на своих местах.
  * Под вагоном состава с невыполненной нормой проводников — плашка с нехваткой: «Не хватает 1 проводника» (жёлтая; в
@@ -77,7 +78,7 @@ import PwaPage from '../components/PwaPage.vue'
  * норме». Без связи —
  * сохранённая на телефоне копия.
  *
- * @prop id рейс
+ * @prop id маршрут рейса
  */
 const props = defineProps<{ id: string }>()
 
@@ -86,26 +87,30 @@ const busy = provideBusy()
 const crew = shallowRef<TripCrew | null>(null)
 const error = ref<ShownError | null>(null)
 
-const subtitle = computed(() => (crew.value ? `${crew.value.trip.trainNumber} • ${crew.value.trip.name}` : ''))
+const subtitle = computed(() =>
+  crew.value ? `${crew.value.tripRoute.routeNumber} • ${crew.value.tripRoute.name}` : '',
+)
 
-const card = shallowRef<TrainCard | null>(null)
+const card = shallowRef<TripComposition | null>(null)
 
-/** Вагоны, которые едут в поезде, по позиции. */
+/** Вагоны, которые едут в составе, по позиции. */
 const riding = computed(() => crew.value?.wagons.filter((w) => w.riding).sort((a, b) => a.seq - b.seq) ?? [])
 
 /**
- * Пометки о прицепках и отцепках рейса и вагоны вне состава. Состав — на сейчас; до отправления — на отправление рейса,
+ * Пометки о прицепках и отцепках маршрута рейса и вагоны вне состава. Состав — на сейчас; до отправления — на отправление,
  * у выполненного — на прибытие.
  */
 const past = computed(() => {
   const c = crew.value
   const train = card.value
-  if (!c || !train || c.trip.tripStatusType === TripStatus.CANCELLED) return null
-  const planned = c.trip.tripStatusType === TripStatus.PLANNED
+  const tr = c?.tripRoute
+  if (!c || !tr || !train || tr.tripStatusType === TripStatus.CANCELLED) return null
+  const planned = tr.tripStatusType === TripStatus.PLANNED
+  const last = lastFactDt(train, tr.id)
   let at = Date.now()
-  if (planned) at = Math.max(Date.parse(c.trip.plannedDt), train.lastFactDt ? Date.parse(train.lastFactDt) : 0)
-  else if (c.trip.tripStatusType === TripStatus.DONE) at = Date.parse(c.trip.arrivedDt!)
-  return tripWagonMarks(train, c.trip.id, { at, planView: planned, present: riding.value.map((w) => w.wagon) })
+  if (planned) at = Math.max(Date.parse(tr.plannedDt), last ? Date.parse(last) : 0)
+  else if (tr.tripStatusType === TripStatus.DONE) at = Date.parse(tr.arrivedDt!)
+  return tripWagonMarks(train, tr.id, { at, planView: planned, present: riding.value.map((w) => w.wagon) })
 })
 
 /** Уровень невыполненной нормы: без единого проводника в бригаде — неустранимая проблема. */
@@ -120,7 +125,7 @@ const items = computed(() => {
   if (!c) return []
   const norm = crewNorm(c).wagons
   const inside = new Map(riding.value.map((w) => [w.wagon, w]))
-  const wagons = new Map(card.value?.trainWagons.map((w) => [w.wagon, w]) ?? [])
+  const wagons = new Map(card.value?.compositionWagons.map((w) => [w.wagon, w]) ?? [])
   const lines = placeGhosts(
     riding.value.map((w) => w.wagon),
     past.value?.ghosts ?? [],
@@ -152,12 +157,13 @@ async function load() {
   try {
     await busy.run(async () => {
       const [cached] = await Promise.all([
-        loadCached(`crew:${props.id}`, () => fetchTripCrew(Number(props.id))),
+        loadCached(`crew:${props.id}`, () => fetchTripRouteCrew(Number(props.id))),
         dictManager.prepareDict('WagonType'),
       ])
-      const train = cached.data.trip.train
-      card.value = train ? (await loadCached(`trip-train:${props.id}`, () => fetchTrain(train.id))).data : null
-      crew.value = cached.data
+      const data = cached.data
+      const trip = data.tripRoute.trip
+      card.value = (await loadCached(`trip-composition:${trip}`, () => fetchTripComposition(trip))).data
+      crew.value = data
     })
   } catch (e) {
     error.value = shownError(e)

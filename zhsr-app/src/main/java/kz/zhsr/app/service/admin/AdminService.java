@@ -12,6 +12,7 @@ import kz.zhsr.app.dto.admin.AdminQuery;
 import kz.zhsr.app.dto.admin.AdminTable;
 import kz.zhsr.app.dto.route.MapPoint;
 import kz.zhsr.app.service.ApiException;
+import kz.zhsr.app.service.Msg;
 import kz.zhsr.app.service.DbErrors;
 import kz.zhsr.app.service.SqlQuery;
 import kz.zhsr.app.service.OurOrganization;
@@ -69,7 +70,7 @@ public class AdminService {
         AdminTable table = table(tableName);
         int size = query.sizeOrDefault();
         if (size > AdminQuery.MAX_SIZE) {
-            throw ApiException.badRequest("На странице - не больше " + AdminQuery.MAX_SIZE + " строк");
+            throw ApiException.badRequest("На странице - не больше {n} строк", "n", AdminQuery.MAX_SIZE);
         }
         String orderBy = sortColumn(table, query.sort());
 
@@ -178,7 +179,7 @@ public class AdminService {
         requireReader();
         String textColumn = AdminTables.textColumn(refTable);
         if (textColumn == null) {
-            throw ApiException.notFound("Нет вариантов для таблицы " + refTable);
+            throw ApiException.notFound("Нет вариантов для таблицы {table}", "table", refTable);
         }
         AdminTable table = AdminTables.find(refTable);
         boolean hasDisabled = table != null
@@ -217,7 +218,7 @@ public class AdminService {
     private static AdminTable table(String name) {
         AdminTable table = AdminTables.find(name);
         if (table == null) {
-            throw ApiException.notFound("Таблица " + name + " не редактируется в администрировании");
+            throw ApiException.notFound("Таблица {table} не редактируется в администрировании", "table", name);
         }
         return table;
     }
@@ -411,7 +412,7 @@ public class AdminService {
                 return AdminTables.REF.equals(c.type()) ? AdminSql.refSort(table, c) : c.name();
             }
         }
-        throw ApiException.badRequest("Сортировка по полю '" + sort + "' не поддерживается");
+        throw ApiException.badRequest("Сортировка по полю '{field}' не поддерживается", "field", sort);
     }
 
     /**
@@ -424,7 +425,7 @@ public class AdminService {
         for (AdminColumn c : table.columns()) {
             Object value = convert(c, body == null ? null : body.get(c.name()));
             if (value == null && c.required() && !c.name().equals(AdminTables.SORT_ORDER)) {
-                throw ApiException.badRequest("Заполните поле «" + c.title() + "»");
+                throw ApiException.badRequest("Заполните поле «{field}»", "field", Msg.of(c.title()));
             }
             values.put(c.name(), value);
         }
@@ -440,15 +441,15 @@ public class AdminService {
                 case AdminTables.TEXT -> {
                     String s = raw.toString().trim();
                     if (c.maxLength() != null && s.length() > c.maxLength()) {
-                        throw ApiException.badRequest("Поле «" + c.title() + "» - не длиннее " + c.maxLength()
-                                + " символов");
+                        throw ApiException.badRequest("Поле «{field}» - не длиннее {n} символов",
+                                "field", Msg.of(c.title()), "n", c.maxLength());
                     }
                     yield s;
                 }
                 case AdminTables.INT -> {
                     int n = raw instanceof Number num ? num.intValue() : Integer.parseInt(raw.toString().trim());
                     if (c.allowed() != null && !c.allowed().contains(n)) {
-                        throw ApiException.badRequest("Неверное значение поля «" + c.title() + "»");
+                        throw ApiException.badRequest("Неверное значение поля «{field}»", "field", Msg.of(c.title()));
                     }
                     yield n;
                 }
@@ -459,7 +460,7 @@ public class AdminService {
                 default -> throw new IllegalStateException("Неизвестный вид поля " + c.type());
             };
         } catch (NumberFormatException | DateTimeParseException e) {
-            throw ApiException.badRequest("Неверное значение поля «" + c.title() + "»");
+            throw ApiException.badRequest("Неверное значение поля «{field}»", "field", Msg.of(c.title()));
         }
     }
 

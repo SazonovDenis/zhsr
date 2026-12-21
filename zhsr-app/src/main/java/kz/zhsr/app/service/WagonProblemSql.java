@@ -9,37 +9,41 @@ final class WagonProblemSql {
     }
 
     /**
-     * Рейсы поездов в статусах states с началом, концом (фактическим или плановым), станциями отправления и прибытия,
-     * по плановому отправлению. Параметры trains, states.
+     * Маршруты рейса ids в статусах states с началом, концом (фактическим или плановым), станциями отправления и
+     * прибытия, по плановому отправлению. Параметры ids, states.
      */
-    static String trips() {
+    static String routes() {
         return """
-                select trip.id, trip.train, trip.route, trip.trip_status_type, coalesce(trip.departed_dt, trip.planned_dt) as beg,
-                       coalesce(trip.arrived_dt, trip.planned_dt + make_interval(mins => %s)) as fin,
+                select trip_route.id, trip_route.trip, trip_route.route, trip_route.trip_status_type,
+                       coalesce(trip_route.departed_dt, trip_route.planned_dt) as beg,
+                       coalesce(trip_route.arrived_dt, trip_route.planned_dt + make_interval(mins => %s)) as fin,
                        (select route_station.station from route_station
-                        where route_station.route = route.id and route_station.have_stop
+                        where route_station.route = trip_route.route and route_station.have_stop
                         order by route_station.seq
                         limit 1) as departure_station,
                        (select route_station.station from route_station
-                        where route_station.route = route.id and route_station.have_stop
+                        where route_station.route = trip_route.route and route_station.have_stop
                         order by route_station.seq desc
                         limit 1) as arrival_station
-                from trip
-                join route on route.id = trip.route
-                where trip.train = any(:trains) and trip.trip_status_type = any(:states)
-                order by trip.planned_dt, route.train_number
+                from trip_route
+                join route on route.id = trip_route.route
+                where trip_route.id = any(:ids) and trip_route.trip_status_type = any(:states)
+                order by trip_route.planned_dt, route.route_number
                 """.formatted(RouteSql.DURATION);
     }
 
-    /** Время последней прицепки фактом каждого вагона к каждому поезду. Параметры wagons, fact, attach. */
+    /** Время последней прицепки фактом каждого вагона к каждому маршруту рейса. Параметры wagons, fact, attach. */
     static String lastAttaches() {
         return """
-                select train_wagon_change_item.wagon, train_wagon_change.train, max(train_wagon_change.dt) as dt
-                from train_wagon_change
-                join train_wagon_change_item on train_wagon_change_item.train_wagon_change = train_wagon_change.id
-                where train_wagon_change_item.wagon = any(:wagons) and train_wagon_change.kind = :fact
-                  and train_wagon_change_item.change_type = :attach
-                group by train_wagon_change_item.wagon, train_wagon_change.train
+                select trip_route_wagon_change_item.wagon, trip_route_wagon_change.trip_route,
+                       max(trip_route_wagon_change.dt) as dt
+                from trip_route_wagon_change
+                join trip_route_wagon_change_item
+                  on trip_route_wagon_change_item.trip_route_wagon_change = trip_route_wagon_change.id
+                where trip_route_wagon_change_item.wagon = any(:wagons) and trip_route_wagon_change.kind = :fact
+                  and trip_route_wagon_change_item.change_type = :attach
+                  and trip_route_wagon_change.trip_route is not null
+                group by trip_route_wagon_change_item.wagon, trip_route_wagon_change.trip_route
                 """;
     }
 

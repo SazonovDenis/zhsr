@@ -9,6 +9,17 @@
     :error="error"
     @ok="save"
   >
+    <!-- маршрут рейса: в рейсе несколько неотменённых маршрутов — выбор; ответственные — у каждого свои -->
+    <div v-if="routeItems.length > 1" class="row items-center q-gutter-md q-mb-sm">
+      <FieldLabel>{{ t('Маршрут') }}</FieldLabel>
+      <CbSegment
+        :model-value="current"
+        single
+        required
+        :values="routeItems"
+        @update:model-value="setRoute($event as number)"
+      />
+    </div>
     <!-- план или факт; план — с планового отправления или прибытия (выбор момента), факт — с введённого времени -->
     <div class="row items-center q-gutter-md">
       <CbSegment :model-value="kind" single required :values="kinds" @update:model-value="setKind($event as Kind)" />
@@ -52,8 +63,8 @@
 import { date } from 'quasar'
 import { computed, ref, shallowRef } from 'vue'
 
-import type { TripCrew, TripResponsibles } from '@/api/trips'
-import { fetchTripCrew, fetchTripResponsibles, saveTripResponsibles } from '@/api/trips'
+import type { TripCrew, TripResponsibles, TripRouteItem } from '@/api/trips'
+import { fetchTripResponsibles, fetchTripRouteCrew, saveTripResponsibles } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
 import type { ChoiceItem } from '@/shared/components/choice/choice'
@@ -72,19 +83,20 @@ import { currentDraft, draftChanges, factTimeError } from '@/shared/trips/tripRe
 import TripResponsiblesBoard from './TripResponsiblesBoard.vue'
 
 /**
- * Диалог «Ответственные за вагоны» рейса (Ф-РЕЙ-08). Сверху — переключатель «План» / «Факт» и время изменения; у
- * плана между ними — переключатель «На рейс» / «После рейса» (как в панели рейса): план на рейс действует с планового
- * отправления, план после рейса — с планового прибытия, его время подставлено и не правится. Факт
- * записывается введённым временем (по умолчанию — сейчас): не в будущем и не раньше чем сутки назад — проверка при
- * сохранении. Доступность по статусу рейса: план на рейс — до отправления, план после рейса — до
- * прибытия, факт — в любом статусе. Ниже —
- * ответственные (TripResponsiblesBoard), wagon — вагон (wagon.id), выбранный при открытии; «Сохранить» записывает изменённые вагоны. after — открыть план после рейса.
+ * Диалог «Ответственные за вагоны» маршрута рейса (Ф-РЕЙ-08). Сверху — выбор маршрута рейса (tripRoutes — маршруты
+ * рейса; неотменённых больше одного — выбор), ниже — переключатель «План» / «Факт» и время изменения; у плана между ними
+ * — переключатель «На маршрут» / «После маршрута» (как в панели рейса): план на маршрут рейса действует с планового
+ * отправления, план после маршрута — с планового прибытия, его время подставлено и не правится. Факт записывается
+ * введённым временем (по умолчанию — сейчас): не в будущем и не раньше чем сутки назад — проверка при сохранении.
+ * Доступность по статусу маршрута рейса: план на маршрут — до отправления, план после маршрута — до прибытия, факт — в
+ * любом статусе. Ниже — ответственные (TripResponsiblesBoard), wagon — вагон (wagon.id), выбранный при открытии;
+ * «Сохранить» записывает изменённые вагоны. after — открыть план после маршрута.
  * Нет права — ответственные только для просмотра, причина над ними. Открывается через openDialog, результат — true.
  */
-const props = withDefaults(defineProps<{ tripId: number; after?: boolean; wagon?: number | null }>(), {
-  after: false,
-  wagon: null,
-})
+const props = withDefaults(
+  defineProps<{ tripRoute: number; tripRoutes?: TripRouteItem[]; after?: boolean; wagon?: number | null }>(),
+  { tripRoutes: () => [], after: false, wagon: null },
+)
 
 const show = defineModel<boolean>('show', { default: false })
 const emit = defineEmits<{ done: [saved: boolean] }>()
@@ -94,6 +106,14 @@ const busy = provideBusy()
 type Kind = 'plan' | 'fact'
 type Moment = 'departure' | 'arrival' | 'date'
 
+// выбранный маршрут рейса
+const current = ref(props.tripRoute)
+const routeItems = computed<ChoiceItem[]>(() =>
+  [...props.tripRoutes]
+    .filter((r) => r.tripStatusType !== TripStatus.CANCELLED)
+    .sort((a, b) => a.seq - b.seq)
+    .map((r) => ({ id: r.id, text: r.routeNumber })),
+)
 const crew = shallowRef<TripCrew | null>(null)
 const data = shallowRef<TripResponsibles | null>(null)
 const draft = ref<ResponsiblesDraft>({})
@@ -104,8 +124,8 @@ const factTime = ref<string | null>(date.formatDate(new Date(), 'YYYY-MM-DDTHH:m
 const running = ref(false)
 const error = ref<ShownError | null>(null)
 
-const status = computed(() => crew.value?.trip.tripStatusType)
-// план на рейс правится до отправления, план после рейса — до прибытия, факт — в любом статусе, кроме «отменён»
+const status = computed(() => crew.value?.tripRoute.tripStatusType)
+// план на маршрут рейса правится до отправления, план после него — до прибытия, факт — в любом статусе, кроме «отменён»
 const canDeparture = computed(() => status.value === TripStatus.PLANNED)
 const canArrival = computed(() => status.value === TripStatus.PLANNED || status.value === TripStatus.IN_PROGRESS)
 const canFact = computed(() => status.value !== undefined && status.value !== TripStatus.CANCELLED)
@@ -115,8 +135,8 @@ const kinds = computed<ChoiceItem[]>(() => [
   { id: 'fact', text: 'Факт', disabled: !canFact.value },
 ])
 const moments = computed<ChoiceItem[]>(() => [
-  { id: 'departure', text: 'На рейс', disabled: !canDeparture.value },
-  { id: 'arrival', text: 'После рейса', disabled: !canArrival.value },
+  { id: 'departure', text: 'На маршрут', disabled: !canDeparture.value },
+  { id: 'arrival', text: 'После маршрута', disabled: !canArrival.value },
 ])
 
 const LAYERS: Record<Moment, number> = {
@@ -129,7 +149,7 @@ const changes = computed(() => (data.value ? draftChanges(data.value, draft.valu
 
 /** Время в поле: у плана — плановое отправление или прибытие, у факта — введённое. */
 const shownTime = computed(() => {
-  const trip = crew.value?.trip
+  const trip = crew.value?.tripRoute
   if (kind.value === 'fact' || !trip) return factTime.value
   return date.formatDate(new Date(moment.value === 'arrival' ? trip.arrival : trip.plannedDt), 'YYYY-MM-DDTHH:mm')
 })
@@ -138,11 +158,11 @@ const shownTime = computed(() => {
 const planText = computed(() => {
   if (kind.value !== 'plan' || !crew.value) return ''
   return moment.value === 'arrival'
-    ? t('План после рейса — с планового прибытия {at}, из бригады и сотрудников станции прибытия', {
-        at: formatDateTime(crew.value.trip.arrival),
+    ? t('План после маршрута — с планового прибытия {at}, из бригады и сотрудников станции прибытия', {
+        at: formatDateTime(crew.value.tripRoute.arrival),
       })
-    : t('План на рейс — с планового отправления {at}, из бригады рейса', {
-        at: formatDateTime(crew.value.trip.plannedDt),
+    : t('План на маршрут — с планового отправления {at}, из бригады рейса', {
+        at: formatDateTime(crew.value.tripRoute.plannedDt),
       })
 })
 
@@ -164,7 +184,7 @@ async function loadLayer() {
   error.value = null
   data.value = null
   try {
-    const d = await busy.run(fetchTripResponsibles(props.tripId, layer.value))
+    const d = await busy.run(fetchTripResponsibles(current.value, layer.value))
     data.value = d
     draft.value = currentDraft(d)
   } catch (e) {
@@ -172,12 +192,15 @@ async function loadLayer() {
   }
 }
 
-// рейс — до выбора момента: от статуса зависит, что доступно
-void busy.run(async () => {
+// маршрут рейса — до выбора момента: от статуса зависит, что доступно
+async function loadRoute(after: boolean) {
   try {
-    const [c] = await Promise.all([fetchTripCrew(props.tripId), dictManager.prepareDicts('WagonType', 'CrewDuty')])
+    const [c] = await Promise.all([
+      fetchTripRouteCrew(current.value),
+      dictManager.prepareDicts('WagonType', 'CrewDuty'),
+    ])
     crew.value = c
-    if (props.after && canArrival.value) moment.value = 'arrival'
+    if (after && canArrival.value) moment.value = 'arrival'
     else if (canDeparture.value) moment.value = 'departure'
     else moment.value = canFact.value ? 'date' : 'arrival'
     kind.value = moment.value === 'date' ? 'fact' : 'plan'
@@ -185,7 +208,17 @@ void busy.run(async () => {
   } catch (e) {
     error.value = shownError(e)
   }
-})
+}
+void busy.run(loadRoute(props.after))
+
+/** Другой маршрут рейса: его статус и ответственные загружаются заново, несохранённые правки теряются. */
+function setRoute(id: number) {
+  if (id === current.value) return
+  current.value = id
+  crew.value = null
+  data.value = null
+  void busy.run(loadRoute(moment.value === 'arrival'))
+}
 
 async function save() {
   const d = data.value
@@ -207,7 +240,7 @@ async function save() {
   error.value = null
   try {
     const at = d.plan || !factTime.value ? null : isoDateTime(new Date(factTime.value))
-    await saveTripResponsibles(props.tripId, at, changes.value, layer.value)
+    await saveTripResponsibles(current.value, at, changes.value, layer.value)
     emit('done', true)
   } catch (e) {
     error.value = shownError(e)

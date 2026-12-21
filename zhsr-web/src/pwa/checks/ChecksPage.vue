@@ -69,7 +69,7 @@ import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
 import { formatDateTime } from '@/shared/format'
 import { wagonShortText } from '@/shared/requests/requestView'
-import { tripRefText } from '@/shared/trips/tripRefText'
+import { tripRouteRefText } from '@/shared/trips/tripRefText'
 import PeriodPicker from '@/shared/components/period/PeriodPicker.vue'
 import { currentUser, loadCurrentUser, userName } from '@/shared/user'
 import PwaPage from '../components/PwaPage.vue'
@@ -130,7 +130,7 @@ const canAdd = computed(() => anyCheckReason() === '')
 function checkSubject(r: CheckListRow): string {
   if (r.wagon) return wagonShortText(r.wagon)
   if (r.usr) return userName(r.usr)
-  return r.trip ? tripRefText(r.trip) : ''
+  return r.tripRoute ? tripRouteRefText(r.tripRoute) : ''
 }
 
 const rows = computed<Row[]>(() =>
@@ -146,7 +146,7 @@ const rows = computed<Row[]>(() =>
       usr: r.wagon ? null : r.usr,
       at: r.completedDt,
       author: r.createdByUsr,
-      trip: r.trip?.id ?? null,
+      trip: r.tripRoute?.trip ?? null,
       violations: r.violationCount,
     }))
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),

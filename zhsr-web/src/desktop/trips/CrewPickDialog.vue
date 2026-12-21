@@ -209,7 +209,6 @@ void busy.run(async () => {
           branch: null,
           section: null,
           trip: null,
-          train: null,
           recent: false,
           createdFrom: null,
           createdTo: null,

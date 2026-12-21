@@ -49,7 +49,7 @@ tables:
       id: {type: bigint, required: true}
       check_list_template: {type: bigint, required: true, references: check_list_template}
       wagon: {type: bigint, references: wagon}
-      trip: {type: bigint, references: trip}
+      trip_route: {type: bigint, references: trip_route}
       usr: {type: bigint, references: usr}
       created_by_usr: {type: bigint, required: true, references: usr}
       created_dt: {type: timestamptz, required: true}
@@ -156,9 +156,9 @@ tables:
   db_info:
     primary_key: [id]
     columns:
+      id: {type: bigint, required: true}
       db_guid: {type: varchar(100), required: true}
       demo: {type: boolean, required: true}
-      id: {type: bigint, required: true}
       organization: {type: bigint, references: organization}
 
   depot:
@@ -174,10 +174,10 @@ tables:
   dict_version:
     primary_key: [id]
     columns:
+      id: {type: bigint, required: true}
       name: {type: varchar(50), required: true}
       version: {type: bigint, required: true}
       changed_dt: {type: timestamptz, required: true}
-      id: {type: bigint, required: true}
 
   fault_group_type:
     primary_key: [id]
@@ -225,10 +225,10 @@ tables:
   offline_receipt:
     primary_key: [id]
     columns:
+      id: {type: bigint, required: true}
       client_guid: {type: varchar(36), required: true}
       repair_request: {type: bigint, references: repair_request}
       received_dt: {type: timestamptz, required: true}
-      id: {type: bigint, required: true}
 
   organization:
     primary_key: [id]
@@ -243,7 +243,7 @@ tables:
       id: {type: bigint, required: true}
       number: {type: varchar(20), required: true}
       wagon: {type: bigint, required: true, references: wagon}
-      trip: {type: bigint, references: trip}
+      trip_route: {type: bigint, references: trip_route}
       created_by_usr: {type: bigint, required: true, references: usr}
       created_dt: {type: timestamptz, required: true}
       received_dt: {type: timestamptz, required: true}
@@ -264,13 +264,13 @@ tables:
   repair_request_info:
     primary_key: [id]
     columns:
+      id: {type: bigint, required: true}
       repair_request: {type: bigint, required: true, references: repair_request}
       dbeg_status: {type: timestamptz, required: true}
       request_status_type: {type: bigint, required: true, references: request_status_type}
       service: {type: bigint, required: true, references: service}
       dbeg_executor: {type: timestamptz}
       executor_usr: {type: bigint, references: usr}
-      id: {type: bigint, required: true}
 
   repair_request_note:
     primary_key: [id]
@@ -322,7 +322,7 @@ tables:
     primary_key: [id]
     columns:
       id: {type: bigint, required: true}
-      train_number: {type: varchar(20), required: true}
+      route_number: {type: varchar(20), required: true}
       name: {type: varchar(255), required: true}
       conductor_hours: {type: 'numeric(6,2)'}
       lnp_hours: {type: 'numeric(6,2)'}
@@ -350,6 +350,15 @@ tables:
       id: {type: bigint, required: true}
       route: {type: bigint, required: true, references: route}
       wagon: {type: bigint, required: true, references: wagon}
+
+  route_wagon_norm:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      route: {type: bigint, required: true, references: route}
+      wagon_type: {type: bigint, required: true, references: wagon_type}
+      wagon_class: {type: integer, required: true}
+      quantity: {type: integer, required: true}
 
   section:
     primary_key: [id]
@@ -442,30 +451,18 @@ tables:
       error: {type: text}
       photos: {type: jsonb}
 
-  tg_trip_subscription:
+  tg_trip_route_subscription:
     primary_key: [id]
     columns:
       id: {type: bigint, required: true}
       tg_chat: {type: bigint, required: true, references: tg_chat}
-      trip: {type: bigint, required: true, references: trip}
+      trip_route: {type: bigint, required: true, references: trip_route}
       wagon: {type: bigint, references: wagon}
 
   train:
     primary_key: [id]
     columns:
       id: {type: bigint, required: true}
-      name: {type: varchar(50), required: true}
-      dbeg: {type: timestamptz, required: true}
-      dend: {type: timestamptz}
-
-  train_geo_location:
-    primary_key: [id]
-    columns:
-      id: {type: bigint, required: true}
-      train: {type: bigint, required: true, references: train}
-      dt: {type: timestamptz, required: true}
-      x: {type: 'numeric(9,6)', required: true}
-      y: {type: 'numeric(9,6)', required: true}
 
   train_wagon:
     primary_key: [id]
@@ -474,45 +471,8 @@ tables:
       train: {type: bigint, required: true, references: train}
       wagon: {type: bigint, required: true, references: wagon}
       kind: {type: integer, required: true}
-      seq: {type: integer, required: true}
       dbeg: {type: timestamptz, required: true}
       dend: {type: timestamptz}
-      num: {type: integer, required: true}
-
-  train_wagon_change:
-    primary_key: [id]
-    columns:
-      id: {type: bigint, required: true}
-      train: {type: bigint, required: true, references: train}
-      kind: {type: integer, required: true}
-      plan_status: {type: integer}
-      dt: {type: timestamptz, required: true}
-      station: {type: bigint, required: true, references: station}
-      trip: {type: bigint, references: trip}
-      route_station: {type: bigint, references: route_station}
-      plan: {type: bigint, references: train_wagon_change}
-      usr: {type: bigint, required: true, references: usr}
-      comment: {type: text}
-
-  train_wagon_change_effect:
-    primary_key: [id]
-    columns:
-      id: {type: bigint, required: true}
-      train_wagon_change_item: {type: bigint, required: true, references: train_wagon_change_item}
-      wagon_location: {type: bigint, references: wagon_location}
-      wagon_status: {type: bigint, references: wagon_status}
-      wagon_responsible: {type: bigint, references: wagon_responsible}
-      closed_wagon_responsible: {type: bigint, references: wagon_responsible}
-
-  train_wagon_change_item:
-    primary_key: [id]
-    columns:
-      id: {type: bigint, required: true}
-      train_wagon_change: {type: bigint, required: true, references: train_wagon_change}
-      wagon: {type: bigint, required: true, references: wagon}
-      change_type: {type: integer, required: true}
-      seq: {type: integer}
-      num: {type: integer}
 
   transfer_act:
     primary_key: [id]
@@ -606,16 +566,8 @@ tables:
     primary_key: [id]
     columns:
       id: {type: bigint, required: true}
-      route: {type: bigint, required: true, references: route}
-      train: {type: bigint, references: train}
       planned_dt: {type: timestamptz, required: true}
       trip_status_type: {type: bigint, required: true, references: trip_status_type}
-      departed_dt: {type: timestamptz}
-      departed_by_usr: {type: bigint, references: usr}
-      departure_marked_dt: {type: timestamptz}
-      arrived_dt: {type: timestamptz}
-      arrived_by_usr: {type: bigint, references: usr}
-      arrival_marked_dt: {type: timestamptz}
 
   trip_crew:
     primary_key: [id]
@@ -627,16 +579,88 @@ tables:
       dbeg: {type: timestamptz}
       dend: {type: timestamptz}
 
-  trip_ready:
+  trip_route:
     primary_key: [id]
     columns:
       id: {type: bigint, required: true}
       trip: {type: bigint, required: true, references: trip}
+      seq: {type: integer, required: true}
+      route: {type: bigint, required: true, references: route}
+      planned_dt: {type: timestamptz, required: true}
+      trip_status_type: {type: bigint, required: true, references: trip_status_type}
+      departed_dt: {type: timestamptz}
+      departed_by_usr: {type: bigint, references: usr}
+      departure_marked_dt: {type: timestamptz}
+      arrived_dt: {type: timestamptz}
+      arrived_by_usr: {type: bigint, references: usr}
+      arrival_marked_dt: {type: timestamptz}
+
+  trip_route_geo_location:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      trip_route: {type: bigint, required: true, references: trip_route}
+      dt: {type: timestamptz, required: true}
+      x: {type: 'numeric(9,6)', required: true}
+      y: {type: 'numeric(9,6)', required: true}
+
+  trip_route_ready:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      trip_route: {type: bigint, required: true, references: trip_route}
       role_type: {type: bigint, required: true, references: role_type}
       usr: {type: bigint, required: true, references: usr}
       ready: {type: boolean, required: true}
       dbeg: {type: timestamptz, required: true}
       dend: {type: timestamptz}
+
+  trip_route_wagon:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      trip_route: {type: bigint, required: true, references: trip_route}
+      wagon: {type: bigint, required: true, references: wagon}
+      kind: {type: integer, required: true}
+      seq: {type: integer, required: true}
+      num: {type: integer, required: true}
+      dbeg: {type: timestamptz, required: true}
+      dend: {type: timestamptz}
+
+  trip_route_wagon_change:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      trip_route: {type: bigint, references: trip_route}
+      route_station: {type: bigint, references: route_station}
+      station: {type: bigint, references: station}
+      kind: {type: integer, required: true}
+      plan_status: {type: integer}
+      dt: {type: timestamptz, required: true}
+      trip_route_wagon_change_plan: {type: bigint, references: trip_route_wagon_change}
+      usr: {type: bigint, required: true, references: usr}
+      comment: {type: text}
+
+  trip_route_wagon_change_effect:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      trip_route_wagon_change_item: {type: bigint, required: true, references: trip_route_wagon_change_item}
+      wagon_location: {type: bigint, references: wagon_location}
+      wagon_status: {type: bigint, references: wagon_status}
+      wagon_responsible: {type: bigint, references: wagon_responsible}
+      closed_wagon_responsible: {type: bigint, references: wagon_responsible}
+
+  trip_route_wagon_change_item:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      trip_route_wagon_change: {type: bigint, required: true, references: trip_route_wagon_change}
+      wagon: {type: bigint, required: true, references: wagon}
+      change_type: {type: integer, required: true}
+      seq: {type: integer}
+      num: {type: integer}
+      train: {type: bigint, references: train}
 
   trip_status_type:
     primary_key: [id]
@@ -657,7 +681,7 @@ tables:
       change_password: {type: boolean, required: true}
       created_dt: {type: timestamptz, required: true}
       lang: {type: varchar(2)}
-      organization: {type: bigint, references: organization}
+      organization: {type: bigint, required: true, references: organization}
 
   usr_category:
     primary_key: [id]
@@ -686,7 +710,7 @@ tables:
       dend: {type: timestamptz}
       location_type: {type: bigint, required: true, references: location_type}
       station: {type: bigint, references: station}
-      trip: {type: bigint, references: trip}
+      trip_route: {type: bigint, references: trip_route}
       depot: {type: bigint, references: depot}
       yard: {type: bigint, references: yard}
 
@@ -750,19 +774,19 @@ tables:
   wagon_info:
     primary_key: [id]
     columns:
+      id: {type: bigint, required: true}
       wagon: {type: bigint, required: true, references: wagon}
       dbeg_location: {type: timestamptz}
       location_type: {type: bigint, references: location_type}
       station: {type: bigint, references: station}
       depot: {type: bigint, references: depot}
       yard: {type: bigint, references: yard}
-      trip: {type: bigint, references: trip}
+      trip_route: {type: bigint, references: trip_route}
       dbeg_status: {type: timestamptz, required: true}
       wagon_status_type: {type: bigint, required: true, references: wagon_status_type}
       wagon_responsible: {type: bigint, references: wagon_responsible}
       run_km: {type: integer, required: true}
       wagon_relation: {type: bigint, references: wagon_relation}
-      id: {type: bigint, required: true}
 
   wagon_location:
     primary_key: [id]
@@ -775,7 +799,7 @@ tables:
       station: {type: bigint, references: station}
       depot: {type: bigint, references: depot}
       yard: {type: bigint, references: yard}
-      trip: {type: bigint, references: trip}
+      trip_route: {type: bigint, references: trip_route}
 
   wagon_relation:
     primary_key: [id]
@@ -794,7 +818,7 @@ tables:
       wagon: {type: bigint, required: true, references: wagon}
       kind: {type: integer, required: true}
       plan_status: {type: integer}
-      trip: {type: bigint, references: trip}
+      trip_route: {type: bigint, references: trip_route}
       trip_point: {type: integer}
       dbeg: {type: timestamptz, required: true}
       dend: {type: timestamptz}
@@ -814,8 +838,8 @@ tables:
     columns:
       id: {type: bigint, required: true}
       wagon: {type: bigint, required: true, references: wagon}
-      trip: {type: bigint, required: true, references: trip}
-      train_wagon_change: {type: bigint, required: true, references: train_wagon_change}
+      trip_route: {type: bigint, required: true, references: trip_route}
+      trip_route_wagon_change: {type: bigint, required: true, references: trip_route_wagon_change}
       km: {type: integer, required: true}
 
   wagon_status:

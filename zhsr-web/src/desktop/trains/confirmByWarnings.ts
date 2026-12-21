@@ -1,5 +1,5 @@
-import type { PlanProblem, TrainJournalId } from '@/api/trains'
-import { fetchJournalProblems } from '@/api/trains'
+import type { PlanProblem, CompositionJournalId } from '@/api/composition'
+import { fetchJournalProblems } from '@/api/composition'
 import { openDialog } from '@/shared/components/dialog/openDialog'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
@@ -12,7 +12,7 @@ import ChangeWarningsDialog from './ChangeWarningsDialog.vue'
  *
  * @return true — выполнять действие
  */
-export async function confirmCancelByWarnings(change: TrainJournalId): Promise<boolean> {
+export async function confirmCancelByWarnings(change: CompositionJournalId): Promise<boolean> {
   let rows: PlanProblem[] = []
   let error: ShownError | null = null
   try {

@@ -7,7 +7,7 @@
 </template>
 
 <script setup lang="ts">
-import type { TrainMomentWagon } from '@/api/trains'
+import type { CompositionMomentWagon } from '@/api/composition'
 import { t } from '@/boot/i18n'
 import DictBadge from '@/shared/components/DictBadge.vue'
 import type { CellProps } from '@/shared/components/table/types'
@@ -18,7 +18,7 @@ import { nowMinute, sinceText } from '@/shared/since'
  * Состояние вагона состава плашкой, с какого времени и сколько длится к моменту состава (momentAt, мс; null — сейчас).
  * Длится меньше минуты (например, на отправлении рейса, где состояние только началось) — без срока.
  */
-defineProps<CellProps<Pick<TrainMomentWagon, 'wagonStatusType' | 'dbegStatus'> & { momentAt: number | null }>>()
+defineProps<CellProps<Pick<CompositionMomentWagon, 'wagonStatusType' | 'dbegStatus'> & { momentAt: number | null }>>()
 
 /** «с 30.11 14:56, 10 час»; срок меньше минуты не пишется: «с 30.11 14:56». at — момент состава, мс. */
 function since(iso: string, at: number): string {

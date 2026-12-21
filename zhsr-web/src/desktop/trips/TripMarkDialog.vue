@@ -12,20 +12,21 @@
     <template v-if="fix" #actions-left>
       <SoftLink :text="depart ? 'Отменить отправление' : 'Отменить прибытие'" :disabled="running" @click="cancel" />
     </template>
+    <div v-if="tripName" class="q-mb-md">{{ t('Маршрут {trip}', { trip: tripName }) }}</div>
     <FormSection columns="max-content">
       <FormField :label="depart ? 'Фактическое отправление' : 'Фактическое прибытие'">
         <DatePicker v-model="time" with-time :date-text="depart ? 'Фактическое отправление' : 'Фактическое прибытие'" />
       </FormField>
     </FormSection>
-    <!-- ответственные за вагоны (Ф-РЕЙ-08): отправление — план на рейс, прибытие — план после рейса (у вагона без плана —
+    <!-- ответственные за вагоны (Ф-РЕЙ-08): отправление — план на маршрут рейса, прибытие — план после него (у вагона без плана —
          текущие); правки записываются вместо плана временем отметки. Во всю ширину окна -->
     <div v-if="!fix && responsibles" class="trip-mark__resp q-mt-md">
       <GroupTitle class="q-mb-xs">{{ t('Ответственные за вагоны') }}</GroupTitle>
       <TripResponsiblesBoard v-model="draft" :data="responsibles" />
     </div>
-    <!-- прибытие: плановые прицепки и отцепки рейса отмечаются или отменяются до завершения рейса -->
+    <!-- прибытие: плановые прицепки и отцепки маршрута рейса отмечаются или отменяются до его прибытия -->
     <div v-if="!depart && !fix && planned.length > 0" class="trip-mark__plans q-mt-md">
-      <GroupTitle>{{ t('Не отмечены прицепки и отцепки рейса') }}</GroupTitle>
+      <GroupTitle>{{ t('Не отмечены прицепки и отцепки маршрута рейса') }}</GroupTitle>
       <div v-for="c in planned" :key="changeKey(c)" class="trip-mark__plan">
         <span class="zs-mono">{{ changeNumbers(c) }}</span>
         <ChangeLine :change="c" @mark="markPlan" @cancel="cancelPlan" />
@@ -38,14 +39,14 @@
 import { date } from 'quasar'
 import { computed, ref, shallowRef } from 'vue'
 
-import type { TrainCard, TrainChange } from '@/api/trains'
-import { cancelChangePlan } from '@/api/trains'
+import type { CompositionChange, TripComposition } from '@/api/composition'
+import { cancelChangePlan } from '@/api/composition'
 import { confirmCancelByWarnings } from '../trains/confirmByWarnings'
 import type { TripCrew, TripResponsibles } from '@/api/trips'
 import {
   cancelArrival,
   cancelDeparture,
-  fetchTripCrew,
+  fetchTripRouteCrew,
   fetchTripResponsibles,
   markArrival,
   markDeparture,
@@ -73,16 +74,20 @@ import MarkChangeDialog from '../trains/MarkChangeDialog.vue'
 import TripResponsiblesBoard from './TripResponsiblesBoard.vue'
 
 /**
- * Диалог отметки отправления (Ф-РЕЙ-03) или прибытия (Ф-РЕЙ-04): фактическое время, по умолчанию — сейчас. fix —
+ * Диалог отметки отправления (Ф-РЕЙ-03) или прибытия (Ф-РЕЙ-04) маршрута рейса (tripName — его название над временем):
+ * фактическое время, по умолчанию — сейчас. fix —
  * время уже сделанной отметки: тогда диалог исправляет её время, а слева — отмена отметки (10 минут после отметки).
- * Отметка показывает ответственных за вагоны (Ф-РЕЙ-08): отправление — план ответственных на рейс, прибытие — план
- * после рейса, а у вагона без плана — текущих. Их можно поправить; отметка отрабатывает план, правки — вместо плана у
+ * Отметка показывает ответственных за вагоны (Ф-РЕЙ-08): отправление — план ответственных на маршрут рейса, прибытие — план
+ * после него, а у вагона без плана — текущих. Их можно поправить; отметка отрабатывает план, правки — вместо плана у
  * своих вагонов, временем отметки.
- * Прибытие: плановые прицепки и отцепки рейса показаны списком — рейс не завершается, пока каждую не отметят
+ * Прибытие: плановые прицепки и отцепки маршрута рейса показаны списком — маршрут рейса не прибывает, пока каждую не отметят
  * выполненной или не отменят.
- * Открывается через openDialog, результат — рейс после действия и сообщение о нём.
+ * Открывается через openDialog, результат — маршрут рейса после действия и сообщение о нём.
  */
-const props = withDefaults(defineProps<{ tripId: number; depart: boolean; fix?: string | null }>(), { fix: null })
+const props = withDefaults(
+  defineProps<{ tripRoute: number; tripName?: string; depart: boolean; fix?: string | null }>(),
+  { tripName: '', fix: null },
+)
 
 const show = defineModel<boolean>('show', { default: false })
 const emit = defineEmits<{ done: [result: { crew: TripCrew; message: string }] }>()
@@ -102,7 +107,7 @@ const responsibles = shallowRef<TripResponsibles | null>(null)
 const draft = ref<ResponsiblesDraft>({})
 if (!props.fix) {
   Promise.all([
-    fetchTripResponsibles(props.tripId, props.depart ? TripResponsibleLayer.TRIP : TripResponsibleLayer.ARRIVAL),
+    fetchTripResponsibles(props.tripRoute, props.depart ? TripResponsibleLayer.TRIP : TripResponsibleLayer.ARRIVAL),
     dictManager.prepareDicts('WagonType', 'CrewDuty'),
   ])
     .then(([d]) => {
@@ -112,25 +117,25 @@ if (!props.fix) {
     .catch((e: unknown) => (error.value = shownError(e)))
 }
 
-// прибытие: плановые прицепки и отцепки рейса; список свой, ошибка — в поле ошибки диалога
-const changes = shallowRef<TrainChange[]>([])
+// прибытие: плановые прицепки и отцепки маршрута рейса; список свой, ошибка — в поле ошибки диалога
+const changes = shallowRef<CompositionChange[]>([])
 const planned = computed(() => changes.value.filter(isWaiting))
 
 async function loadChanges() {
   try {
-    changes.value = (await fetchTripCrew(props.tripId)).changes
+    changes.value = (await fetchTripRouteCrew(props.tripRoute)).changes
   } catch (e) {
     error.value = shownError(e)
   }
 }
 if (!props.depart && !props.fix) void loadChanges()
 
-async function markPlan(change: TrainChange) {
-  const done = await openDialog<TrainCard>(MarkChangeDialog, { change, inProgress: true })
+async function markPlan(change: CompositionChange) {
+  const done = await openDialog<TripComposition>(MarkChangeDialog, { change, inProgress: true })
   if (done) await loadChanges()
 }
 
-async function cancelPlan(change: TrainChange) {
+async function cancelPlan(change: CompositionChange) {
   error.value = null
   if (!(await confirmCancelByWarnings(change))) return
   try {
@@ -147,7 +152,7 @@ async function save() {
     return
   }
   if (!props.depart && !props.fix && planned.value.length > 0) {
-    error.value = formError(t('Отметьте или отмените плановые прицепки и отцепки рейса'))
+    error.value = formError(t('Отметьте или отмените плановые прицепки и отцепки маршрута рейса'))
     return
   }
   error.value = null
@@ -156,13 +161,13 @@ async function save() {
     const value = isoDateTime(new Date(time.value))
     if (props.fix) {
       const retime = props.depart ? retimeDeparture : retimeArrival
-      emit('done', { crew: await retime(props.tripId, value), message: t('Время исправлено') })
+      emit('done', { crew: await retime(props.tripRoute, value), message: t('Время исправлено') })
     } else {
       const changes = responsibles.value ? draftChanges(responsibles.value, draft.value) : null
       if (props.depart) {
-        emit('done', { crew: await markDeparture(props.tripId, value, changes), message: t('Отправление отмечено') })
+        emit('done', { crew: await markDeparture(props.tripRoute, value, changes), message: t('Отправление отмечено') })
       } else {
-        emit('done', { crew: await markArrival(props.tripId, value, changes), message: t('Прибытие отмечено') })
+        emit('done', { crew: await markArrival(props.tripRoute, value, changes), message: t('Прибытие отмечено') })
       }
     }
   } catch (e) {
@@ -178,7 +183,7 @@ async function cancel() {
   try {
     const undo = props.depart ? cancelDeparture : cancelArrival
     const message = props.depart ? t('Отправление отменено') : t('Прибытие отменено')
-    emit('done', { crew: await undo(props.tripId), message })
+    emit('done', { crew: await undo(props.tripRoute), message })
   } catch (e) {
     error.value = shownError(e)
   } finally {

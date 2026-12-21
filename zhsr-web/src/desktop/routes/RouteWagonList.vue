@@ -2,7 +2,9 @@
   <div class="route-wagon-list">
     <GroupTitle class="q-mb-sm">
       <span>{{ t(title) }}</span>
-      <span v-if="picked.size > 0" class="zs-sub text-weight-regular">{{ t('Отмечено: {n}', { n: picked.size }) }}</span>
+      <span v-if="picked.size > 0" class="zs-sub text-weight-regular">{{
+        t('Отмечено: {n}', { n: picked.size })
+      }}</span>
     </GroupTitle>
     <!-- фильтры списка и кнопка переноса -->
     <FilterBar class="route-wagon-list__filter">
@@ -100,7 +102,7 @@ const columns = computed(() =>
       field: 'id',
       title: 'Назначен на маршруты',
       width: 'minmax(6rem, 0.8fr)',
-      format: (_id, row) => (props.routes.get(row.id) ?? []).map((r) => r.trainNumber).join(', ') || '—',
+      format: (_id, row) => (props.routes.get(row.id) ?? []).map((r) => r.routeNumber).join(', ') || '—',
     },
   ]),
 )

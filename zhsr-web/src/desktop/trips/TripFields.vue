@@ -1,50 +1,125 @@
 <template>
-  <SidePanelFields>
-    <span>{{ t('Маршрут') }}</span>
-    <span>
-      <SoftRouteLink
-        text="{number}"
-        :params="{ number: trip.trainNumber }"
-        :to="{ name: 'route-edit', params: { id: trip.route } }"
-      />
-      • {{ trip.name }}
-    </span>
-    <span>{{ t('Поезд') }}</span>
-    <span>
-      <span class="q-mr-sm">{{ trip.train ? trip.train.name : t('не назначен') }}</span>
-      <SoftLink
-        text="Формирование поезда"
-        :disabled="!!formReason"
-        :title="formReason || undefined"
-        @click="emit('form')"
-      />
-      <!-- вагоны поезда рейса по типам; пока не загружены — строки нет -->
-      <div v-if="wagonTypes" class="q-mt-xs">
-        <WagonTypeCounts :types="wagonTypes" full />
+  <!-- маршруты рейса по порядку: номер маршрута ссылкой на редактор маршрута, название, плановое отправление, статус,
+       вагоны состава по типам и отметки маршрута рейса -->
+  <div class="trip-fields">
+    <div
+      v-for="r in routes"
+      :key="r.item.id"
+      class="trip-fields__route q-pa-sm"
+      :class="{ 'trip-fields__route--selected': r.item.id === selected }"
+      @click="emit('select', r.item.id)"
+    >
+      <div class="row items-center no-wrap q-gutter-x-sm">
+        <span class="trip-fields__number" @click.stop>
+          <SoftRouteLink
+            text="{number}"
+            :params="{ number: r.item.routeNumber }"
+            :to="{ name: 'route-edit', params: { id: r.item.route } }"
+          />
+        </span>
+        <span class="trip-fields__name">{{ r.item.name }}</span>
+        <DictBadge :id="r.item.tripStatusType" dict="TripState" class="q-ml-auto" />
       </div>
-    </span>
-  </SidePanelFields>
+      <div class="zs-sub">{{ formatDateTime(r.item.departedDt ?? r.item.plannedDt) }}</div>
+      <!-- вагоны состава по типам; пока не загружены — строки нет -->
+      <WagonTypeCounts v-if="r.wagonTypes" :types="r.wagonTypes" full class="q-mt-xs" />
+      <div v-if="r.actions.length > 0" class="trip-fields__actions q-mt-xs" @click.stop>
+        <SoftLink
+          v-for="a in r.actions"
+          :key="a.label"
+          :text="a.label"
+          :disabled="!!a.reason"
+          :title="a.reason || undefined"
+          @click="a.run()"
+        />
+      </div>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
-import type { TrainRef } from '@/api/trains'
-import { t } from '@/boot/i18n'
+import { computed } from 'vue'
+
+import type { TripRouteItem } from '@/api/trips'
+import DictBadge from '@/shared/components/DictBadge.vue'
 import SoftLink from '@/shared/components/form/SoftLink.vue'
 import SoftRouteLink from '@/shared/components/form/SoftRouteLink.vue'
+import type { RowAction } from '@/shared/components/table/rowMenu'
 import WagonTypeCounts from '@/shared/components/WagonTypeCounts.vue'
-import SidePanelFields from '../frame/SidePanelFields.vue'
+import { TripStatus } from '@/shared/constants/systemDicts'
+import { formatDateTime } from '@/shared/format'
+import { isMarkExpired } from './tripActions'
 
 /**
- * Атрибуты рейса в панели списка рейсов: маршрут (номер поезда маршрута ссылкой на редактор маршрута, название
- * текстом) и поезд — обозначение, мягкая ссылка «Формирование поезда» (событие form) и под ними вагоны по типам.
+ * Маршруты рейса в панели рейса (Ф-РЕЙ-00) по порядку: номер маршрута ссылкой на редактор маршрута, название текстом,
+ * плановое (у отправленного — фактическое) отправление, статус, вагоны состава по типам и отметки маршрута рейса.
+ * Отметки — по статусу маршрута рейса: в плане — отправление и отмена маршрута, в пути — прибытие, исправление и отмена
+ * отправления, выполненный — исправление и отмена прибытия; исправление и отмена отметки видны 10 минут после неё.
+ * Клик по маршруту рейса выбирает его (событие select). Справочники TripState и WagonType готовит страница.
  *
- * @prop formReason почему поезд не формировать; пусто — можно
- * @prop wagonTypes тип каждого вагона поезда рейса по порядку; null — не загружены или поезда нет
+ * @prop wagonTypes тип каждого вагона состава маршрута рейса по его id; маршрута рейса нет — не загружены
+ * @prop actionsOf отметки маршрута рейса (useTripActions.routeActionsOf)
  */
-defineProps<{
-  trip: { route: number; trainNumber: string; name: string; train: TrainRef | null }
-  formReason: string
-  wagonTypes: number[] | null
+const props = defineProps<{
+  tripRoutes: TripRouteItem[]
+  selected: number | null
+  wagonTypes: Map<number, number[]>
+  actionsOf: (tr: TripRouteItem) => RowAction[]
 }>()
-const emit = defineEmits<{ form: [] }>()
+const emit = defineEmits<{ select: [tripRoute: number] }>()
+
+/** Отметки, которые показываются в статусе маршрута рейса. */
+const SHOWN: Record<number, string[]> = {
+  [TripStatus.PLANNED]: ['Отметить отправление', 'Отменить маршрут'],
+  [TripStatus.IN_PROGRESS]: ['Отметить прибытие', 'Исправить отправление', 'Отменить отправление'],
+  [TripStatus.DONE]: ['Исправить прибытие', 'Отменить прибытие'],
+}
+
+const routes = computed(() =>
+  [...props.tripRoutes]
+    .sort((a, b) => a.seq - b.seq)
+    .map((item) => {
+      const shown = SHOWN[item.tripStatusType] ?? []
+      const actions = props.actionsOf(item).filter((a) => shown.includes(a.label) && !isMarkExpired(a))
+      return { item, wagonTypes: props.wagonTypes.get(item.id) ?? null, actions }
+    }),
+)
 </script>
+
+<style scoped lang="scss">
+.trip-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+}
+
+.trip-fields__route {
+  border: 0.1rem solid $zs-border;
+  border-radius: 0.4rem;
+  cursor: pointer;
+
+  &--selected {
+    border-color: $zs-selected-border;
+    background: $zs-selected-bg;
+  }
+}
+
+.trip-fields__number {
+  flex: none;
+  font-weight: 600;
+}
+
+.trip-fields__name {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trip-fields__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.8rem;
+}
+</style>

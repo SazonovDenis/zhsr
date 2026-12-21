@@ -42,6 +42,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -208,11 +209,21 @@ public class RequestService {
             Set<Long> seen = new HashSet<>();
             List<StaffCandidate> res = db.loadSql(RequestSql.crewStaff(), Map.of("service", service, "trip", trip),
                     StaffCandidate.class).stream().filter(c -> seen.add(c.getUsr().getId())).toList();
-            // вагоны сотрудника - за которые он отвечает на рейс: первые два по номеру
-            Map<String, Object> params = TripLayerSql.params();
-            params.put("trip", trip);
-            Map<Long, List<DbRec>> wagons = UtDb.collectGroupBy_records(db.loadSql(TripLayerSql.tripWagons(), params),
-                    "usr");
+            // вагоны сотрудника - за которые он отвечает на маршрутах рейса: первые два по номеру
+            Map<Long, List<DbRec>> wagons = new HashMap<>();
+            for (DbRec route : db.loadList("trip_route", Map.of("trip", trip))) {
+                if (route.getLong("trip_status_type") == TripStatus.CANCELLED) {
+                    continue;
+                }
+                Map<String, Object> params = TripLayerSql.params();
+                params.put("tripRoute", route.getLong("id"));
+                for (DbRec r : db.loadSql(TripLayerSql.tripWagons(), params)) {
+                    List<DbRec> mine = wagons.computeIfAbsent(r.getLong("usr"), k -> new ArrayList<>());
+                    if (mine.stream().noneMatch(x -> x.getLong("wagon").equals(r.getLong("wagon")))) {
+                        mine.add(r);
+                    }
+                }
+            }
             for (StaffCandidate c : res) {
                 List<DbRec> mine = wagons.getOrDefault(c.getUsr().getId(), List.of());
                 c.setWagon(mine.isEmpty() ? null : new WagonRef(mine.get(0).getLong("wagon")));
@@ -321,13 +332,13 @@ public class RequestService {
      * @param photos  фото, уже лежащие в хранилище файлов
      * @return id заявки
      */
-    public long createSystem(long wagon, Long trip, long faultType, String description, long author,
+    public long createSystem(long wagon, Long tripRoute, long faultType, String description, long author,
                              OffsetDateTime created, List<StoredPhoto> photos) throws Exception {
         OffsetDateTime now = OffsetDateTime.now();
         DbRec fault = db.loadRec("fault_type", faultType, true);
         Map<String, Object> fields = new HashMap<>();
         fields.put("wagon", wagon);
-        fields.put("trip", trip);
+        fields.put("trip_route", tripRoute);
         fields.put("fault_type", faultType);
         fields.put("severity_type", fault.getLong("severity_type"));
         fields.put("description", description);
@@ -410,7 +421,7 @@ public class RequestService {
         rights.checkEdit(user, row, edited);
         // рейс и вагон не менялись - рейс мог закончиться за 10 минут исправления: его не перепроверяем
         boolean same = row.getWagon() != null && Objects.equals(row.getWagon().getId(), draft.wagon())
-                && row.getTrip() != null && Objects.equals(row.getTrip().getId(), draft.trip());
+                && row.getTripRoute() != null && Objects.equals(row.getTripRoute().getId(), draft.tripRoute());
         Map<String, Object> fields = draftFields(draft, edited, same);
         fields.put("id", id);
         db.updateRec("repair_request", fields);
@@ -682,10 +693,10 @@ public class RequestService {
         if (fault == null) {
             throw ApiException.badRequest("Выберите неисправность");
         }
-        if (draft.trip() != null) {
-            DbRec trip = db.loadRec("trip", draft.trip());
+        if (draft.tripRoute() != null) {
+            DbRec trip = db.loadRec("trip_route", draft.tripRoute());
             if (trip == null) {
-                throw ApiException.badRequest("Рейс не найден");
+                throw ApiException.badRequest("Маршрут рейса не найден");
             }
             // заявка в рейсе - только на вагон, который в составе рейса, выполнявшегося на время создания заявки (по
             // часам пользователя: заявка могла ждать связи): вагон рейса «план» или «выполнен» в рейсе не стоит, заявка
@@ -698,7 +709,7 @@ public class RequestService {
 
         Map<String, Object> res = new HashMap<>();
         res.put("wagon", wagon.getLong("id"));
-        res.put("trip", draft.trip());
+        res.put("trip_route", draft.tripRoute());
         res.put("fault_type", fault.getLong("id"));
         res.put("severity_type", severity);
         res.put("description", draft.description() == null ? "" : draft.description().trim());
@@ -706,8 +717,8 @@ public class RequestService {
     }
 
     /**
-     * Рейс выполнялся в момент at (отправление не позже, прибытия нет или оно позже) и вагон в этот момент был в его
-     * составе.
+     * Маршрут рейса выполнялся в момент at (отправление не позже, прибытия нет или оно позже) и вагон в этот момент был
+     * в его составе.
      */
     private boolean wagonInRunningTripAt(long wagon, DbRec trip, OffsetDateTime at) throws Exception {
         OffsetDateTime departed = trip.getDateTimeTZ("departed_dt");
@@ -715,7 +726,7 @@ public class RequestService {
         if (departed == null || departed.isAfter(at) || (arrived != null && !arrived.isAfter(at))) {
             return false;
         }
-        return db.loadSqlRec(RequestSql.wagonInTripAt(), Map.of("wagon", wagon, "trip", trip.getLong("id"),
+        return db.loadSqlRec(RequestSql.wagonInTripAt(), Map.of("wagon", wagon, "tripRoute", trip.getLong("id"),
                 "tripLocation", LocationType.TRIP, "at", at)) != null;
     }
 
@@ -724,7 +735,10 @@ public class RequestService {
      */
     private Long wagonTrip(long wagon) throws Exception {
         DbRec info = db.loadRec("wagon_info", Map.of("wagon", wagon));
-        return info != null && info.getLong("location_type") == LocationType.TRIP ? info.getLong("trip") : null;
+        if (info == null || info.getLong("location_type") != LocationType.TRIP) {
+            return null;
+        }
+        return db.loadRec("trip_route", info.getLong("trip_route"), true).getLong("trip");
     }
 
     /**

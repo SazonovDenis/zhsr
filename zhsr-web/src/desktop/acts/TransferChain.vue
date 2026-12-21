@@ -43,7 +43,7 @@ import { LocationType } from '@/shared/constants/systemDicts'
 import { dictManager } from '@/shared/dict/DictManager'
 import { formatDateTime } from '@/shared/format'
 import { useLoad } from '@/shared/loadable'
-import { tripRefDatedText } from '@/shared/trips/tripRefText'
+import { tripRouteRefDatedText } from '@/shared/trips/tripRefText'
 import { transferPlaceText } from '@/shared/transferPlace'
 import type { Phrase } from '@/shared/trains/phrase'
 import PhraseView from '@/shared/trains/PhraseView.vue'
@@ -86,31 +86,26 @@ function placeOf(step: TransferChainStep): string {
   return transferPlaceText(place)
 }
 
-/** Шаг цепочки фразой: названия мест, поездов и рейсов — жирным. */
+/** Шаг цепочки фразой: названия мест и маршрутов рейса — жирным. */
 function stepPhrase(step: TransferChainStep): Phrase {
-  const train = { bold: step.train?.name ?? '' }
+  const trip = { bold: step.tripRoute ? tripRouteRefDatedText(step.tripRoute) : '' }
   switch (step.cause) {
     case WagonLocationCause.CURRENT:
-      return step.trip
-        ? { key: 'Едет в рейсе {trip}', params: { trip: { bold: tripRefDatedText(step.trip) } } }
-        : { bold: placeOf(step) }
+      return step.tripRoute ? { key: 'Едет в маршруте {trip}', params: { trip } } : { bold: placeOf(step) }
     case WagonLocationCause.ATTACH:
       return {
-        key: 'Прицепка к поезду {train} на станции {station}',
-        params: { train, station: { bold: stationName(step.station) } },
+        key: 'Прицепка к маршруту {trip} на станции {station}',
+        params: { trip, station: { bold: stationName(step.station) } },
       }
     case WagonLocationCause.ARRIVAL:
       return {
-        key: 'Рейс {trip} прибывает на станцию {station}',
-        params: {
-          trip: { bold: step.trip ? tripRefDatedText(step.trip) : '' },
-          station: { bold: stationName(step.place) },
-        },
+        key: 'Маршрут {trip} прибывает на станцию {station}',
+        params: { trip, station: { bold: stationName(step.place) } },
       }
     case WagonLocationCause.DETACH:
       return {
-        key: 'Отцепка от поезда {train} на станции {station}',
-        params: { train, station: { bold: stationName(step.place) } },
+        key: 'Отцепка от маршрута {trip} на станции {station}',
+        params: { trip, station: { bold: stationName(step.place) } },
       }
     default:
       return { key: 'Передача: {place}', params: { place: { bold: placeOf(step) } } }

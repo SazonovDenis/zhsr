@@ -53,11 +53,7 @@
           class="zs-pwa-btn zs-soft-border"
           icon="send"
           :loading="telegram.loading.value"
-          :label="
-            telegram.state.value.subscribed
-              ? t('Отписаться от уведомлений')
-              : t('Уведомления в Telegram')
-          "
+          :label="telegram.state.value.subscribed ? t('Отписаться от уведомлений') : t('Уведомления в Telegram')"
           @click="onTelegram"
         />
         <q-btn
@@ -139,9 +135,9 @@ const roles = computed(
 )
 const services = computed(() => user.value?.services.map((s) => dictManager.getValue('Service', s)).join(', ') ?? '')
 
-/** Рейс: «002 • Алматы — Астана, отправление 29.10 06:00». */
+/** Рейс: «655 → 656 • Алматы — Астана, отправление 29.10 06:00»; название и отправление — текущего маршрута рейса. */
 function tripText(trip: UserTrip): string {
-  return `${trip.trainNumber} • ${trip.name}, ${t('отправление {at}', { at: formatDateTime(trip.departure) })}`
+  return `${trip.routeNumbers} • ${trip.name}, ${t('отправление {at}', { at: formatDateTime(trip.departure) })}`
 }
 
 // пользователь и справочники его данных (депо, станция) — в счёт ожидания страницы

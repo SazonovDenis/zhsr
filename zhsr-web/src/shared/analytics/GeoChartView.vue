@@ -83,7 +83,7 @@ import CbButton from '@/shared/components/choice/CbButton.vue'
 import PeriodPicker from '@/shared/components/period/PeriodPicker.vue'
 import StatusBadge from '@/shared/components/StatusBadge.vue'
 import SvgIcon from '@/shared/icons/SvgIcon.vue'
-import { TrainWagonKind } from '@/shared/constants/TrainWagonChange'
+import { TripRouteWagonKind } from '@/shared/constants/TripRouteWagonChange'
 import { dictManager } from '@/shared/dict/DictManager'
 import { isMobile } from '@/shared/device'
 import { dayStart, formatDateTime } from '@/shared/format'
@@ -158,7 +158,7 @@ function setRange(chart: GeoChart) {
   const current = Math.floor(minutes(Math.min(new Date(dayStart(toDay.value!, 1)).getTime(), now)) / STEP) * STEP
   const plans = chart.trips.flatMap((trip) => [
     ...(trip.arrivedDt ? [] : [tripTimes(trip, now).arrival]),
-    ...trip.changes.filter((c) => c.kind === TrainWagonKind.PLAN).map((c) => new Date(c.moment).getTime()),
+    ...trip.changes.filter((c) => c.kind === TripRouteWagonKind.PLAN).map((c) => new Date(c.moment).getTime()),
   ])
   maxMinute.value = Math.max(current, ...plans.map((x) => Math.ceil(minutes(x) / STEP) * STEP))
   minute.value = current

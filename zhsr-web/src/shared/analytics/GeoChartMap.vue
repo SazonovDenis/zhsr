@@ -13,9 +13,7 @@
       >
         <TrainArrow :bearing="a.spot?.bearing ?? 0" :state="arrowState(a)" />
         <span>{{ tripTitle(a.route, a.trip) }}</span>
-        <span>
-          {{ a.trip.train.name }}<template v-if="started(a)">, {{ delayText(a.spot!.delay) }}</template>
-        </span>
+        <span v-if="started(a)">{{ delayText(a.spot!.delay) }}</span>
       </div>
     </MapLegend>
     <!-- значки поездов: Vue рисует стрелку внутри метки Leaflet -->
@@ -617,11 +615,9 @@ function drawTrains(used: Set<string>) {
     const { trip, route, spot } = a
     if (!spot || isPale(trip.id)) continue
     showTrain(used, trip.id, spot.at, () =>
-      [
-        `${BOLD_BEG}${tripTitle(route, trip)}${BOLD_END}`,
-        trip.train.name,
-        ...(a.phase === 'prep' ? [] : [delayText(spot.delay)]),
-      ].join('\n'),
+      [`${BOLD_BEG}${tripTitle(route, trip)}${BOLD_END}`, ...(a.phase === 'prep' ? [] : [delayText(spot.delay)])].join(
+        '\n',
+      ),
     )
     // рейсы в пути — поверх законченных
     markers.get(`train:${trip.id}`)?.setZIndexOffset(a.phase === 'active' ? 10000 : 0)
@@ -633,7 +629,7 @@ function drawTrains(used: Set<string>) {
  * приложении (tripRefDatedText): поезд ходит регулярно, номер и маршрут не отличают один рейс от другого.
  */
 function tripTitle(route: GeoRoute, trip: GeoTrip): string {
-  return `${route.trainNumber} • ${route.name} • ${formatDateTime(trip.plannedDt)}`
+  return `${route.routeNumber} • ${route.name} • ${formatDateTime(trip.plannedDt)}`
 }
 
 function delayText(delay: number): string {

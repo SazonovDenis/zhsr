@@ -1,16 +1,16 @@
 package kz.zhsr.app.dto.wagon;
 
-import kz.zhsr.app.dto.ref.TripRef;
+import kz.zhsr.app.dto.ref.TripRouteRef;
 import lombok.Getter;
 import lombok.Setter;
 
 /**
- * Рейс поезда вагона: рейс в статусе «план» или «выполняется».
+ * Маршрут рейса вагона: маршрут рейса в статусе «план» или «выполняется», в составе которого вагон.
  */
 @Getter
 @Setter
 public class WagonTrip {
-    private TripRef trip;
-    /** состояние рейса (trip_status_type) */
+    private TripRouteRef tripRoute;
+    /** состояние маршрута рейса (trip_status_type) */
     private long tripStatusType;
 }

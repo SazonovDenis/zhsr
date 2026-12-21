@@ -48,7 +48,7 @@ public class WagonRow extends WagonOption {
     private LocalDate dend;
     /** поезд, в котором вагон сейчас; null - вагон не в поезде; второй проход */
     private TrainRef train;
-    /** рейсы в статусе «план» и «выполняется» поезда вагона, по плановому отправлению; второй проход */
+    /** маршруты рейса в статусе «план» и «выполняется», в составе которых вагон, по плановому отправлению; второй проход */
     private List<WagonTrip> trips = new ArrayList<>();
     /** акт, ожидающий приёма по вагону; null - нет; второй проход */
     private WagonPendingTransfer pendingTransfer;
@@ -56,4 +56,15 @@ public class WagonRow extends WagonOption {
     private WagonPlace locationAt;
     /** состояние на момент фильтра at по журналу (wagon_status_type); null - как у locationAt */
     private Long wagonStatusTypeAt;
+    /** с какого времени вагон в расположении locationAt; null - неизвестно */
+    private OffsetDateTime dbegLocationAt;
+    /** ответственные за вагон на момент фильтра at по журналу фактов, по ФИО; пусто - не назначены */
+    private List<UserRef> responsibleUsrsAt = new ArrayList<>();
+    /** с какого времени ответственные responsibleUsrsAt; null - не назначены */
+    private OffsetDateTime dbegResponsibleAt;
+    /**
+     * последний факт по вагону: самое позднее из последней фактической прицепки или отцепки и начала текущего
+     * расположения - раньше него план на вагон не делается; null - фактов нет
+     */
+    private OffsetDateTime lastFactDt;
 }

@@ -1,6 +1,6 @@
 package kz.zhsr.app.dto.analytics;
 
-import kz.zhsr.app.dto.ref.TripRef;
+import kz.zhsr.app.dto.ref.TripRouteRef;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -26,6 +26,6 @@ public class GeoLocation {
     private Double x;
     /** широта точки депо или парка отстоя: своя, а нет - участка; null - точки нет или вагон не в депо и парке */
     private Double y;
-    /** рейс, в котором вагон; null - вагон не в рейсе */
-    private TripRef trip;
+    /** маршрут рейса, в котором вагон; null - вагон не в рейсе */
+    private TripRouteRef tripRoute;
 }

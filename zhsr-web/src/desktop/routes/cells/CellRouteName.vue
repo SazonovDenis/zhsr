@@ -1,5 +1,5 @@
 <template>
-  <div class="cell-route-name">{{ row.trainNumber }} • {{ row.name }}</div>
+  <div class="cell-route-name">{{ row.routeNumber }} • {{ row.name }}</div>
   <div class="zs-sub">{{ path }}</div>
 </template>
 
@@ -10,7 +10,7 @@ import type { RouteRow } from '@/api/routes'
 import type { CellProps } from '@/shared/components/table/types'
 import { dictManager } from '@/shared/dict/DictManager'
 
-/** Маршрут: номер поезда, сообщение и остановки через стрелку. */
+/** Маршрут: номер маршрута, сообщение и остановки через стрелку. */
 const props = defineProps<CellProps<RouteRow>>()
 
 const path = computed(() => props.row.stops.map((station) => dictManager.getValue('Station', station)).join(' → '))

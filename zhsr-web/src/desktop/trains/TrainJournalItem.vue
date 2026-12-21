@@ -28,15 +28,18 @@
         <span v-if="deviation" class="journal-item__muted">{{ deviation }}</span>
         <!-- у плана с занятым номером — пояснение -->
         <span v-for="note in notes" :key="note" class="journal-item__overdue">{{ note }}</span>
-        <span>{{ t('Станция: {station}', { station: dictManager.getValue('Station', change.station) }) }}</span>
-        <!-- рейс — своей строкой под станцией: номер мягкой ссылкой (выбрать рейс) и дата; клик по ссылке не выбирает
-             запись -->
-        <span v-if="change.trip">
-          {{ t('Рейс:') }}
+        <span>{{ t('Станция: {station}', { station: dictManager.getValue('Station', changeStation(change)) }) }}</span>
+        <!-- маршрут рейса — своей строкой под станцией: номер мягкой ссылкой (выбрать маршрут рейса) и дата; клик по
+             ссылке не выбирает запись; у операции вне рейса строки нет -->
+        <span v-if="change.tripRoute">
+          {{ t('Маршрут:') }}
           <span @click.stop
-            ><SoftLink text="{n}" :params="{ n: change.trip.trainNumber }" @click="emit('trip', change.trip.id)"
+            ><SoftLink
+              text="{n}"
+              :params="{ n: change.tripRoute.routeNumber }"
+              @click="emit('trip', change.tripRoute.id)"
           /></span>
-          {{ t('от {date}', { date: formatDateTime(change.trip.plannedDt) }) }}
+          {{ t('от {date}', { date: formatDateTime(change.tripRoute.plannedDt) }) }}
         </span>
         <span v-if="change.comment" class="journal-item__muted">{{ change.comment }}</span>
       </span>
@@ -57,7 +60,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import type { TrainChange } from '@/api/trains'
+import type { CompositionChange } from '@/api/composition'
+import { changeStation } from '@/api/composition'
 import { t } from '@/boot/i18n'
 import { dictManager } from '@/shared/dict/DictManager'
 import { formatDateTime } from '@/shared/format'
@@ -67,15 +71,15 @@ import { deviationText, isWaiting, numNotes, seqNumLines } from '@/shared/trains
 import SoftLink from '@/shared/components/form/SoftLink.vue'
 
 /**
- * Запись журнала поезда: время, у просроченного плана «план просрочен», «Прицепка вагона 12345, №3» или «Отцепка вагона 12345» (слово вида — зелёным или
- * красным, остальное — обычным цветом), под ней отклонение от плана серым, затем где («Станция: Астана», в рейсе ниже
- * строкой — «Рейс: 655/656 от 22.12 12:45», номер — мягкой ссылкой, событие trip), основания серым. Без
+ * Запись журнала состава рейса: время, у просроченного плана «план просрочен», «Прицепка вагона 12345, №3» или «Отцепка вагона 12345» (слово вида — зелёным или
+ * красным, остальное — обычным цветом), под ней отклонение от плана серым, затем где («Станция: Астана», в маршруте рейса ниже
+ * строкой — «Маршрут: 655 от 22.12 12:45», номер — мягкой ссылкой, событие trip с id маршрута рейса), основания серым. Без
  * записи (change null) — строка «Текущее состояние» с текущим временем, которое идёт само. hideTime — время то же, что
  * у записи выше: не показывается. Клик выбирает запись, три точки и правая кнопка — меню действий. Справочник Station
  * готовит страница.
  */
 const props = defineProps<{
-  change: TrainChange | null
+  change: CompositionChange | null
   selected: boolean
   hasMenu?: boolean
   hideTime?: boolean

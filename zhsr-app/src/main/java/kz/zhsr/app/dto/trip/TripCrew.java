@@ -1,10 +1,9 @@
 package kz.zhsr.app.dto.trip;
 
-import kz.zhsr.app.dto.ref.TrainRef;
 import kz.zhsr.app.dto.ref.UserRef;
-import kz.zhsr.app.dto.train.TrainChange;
-import kz.zhsr.app.dto.train.TrainWagon;
-import kz.zhsr.app.dto.train.WagonProblem;
+import kz.zhsr.app.dto.composition.CompositionChange;
+import kz.zhsr.app.dto.composition.CompositionWagon;
+import kz.zhsr.app.dto.composition.WagonProblem;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -13,21 +12,23 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Рейс, вагоны поезда рейса по порядку, бригада и прицепки и отцепки рейса.
+ * Маршрут рейса: вагоны его состава по порядку, бригада рейса и операции с составом маршрута рейса.
  */
 @Getter
 @Setter
 public class TripCrew {
-    private Trip trip;
-    /** вагоны поезда рейса на время рейса: до отправления - ожидаемый состав, после - факт; по позиции */
+    private Route tripRoute;
+    /** вагоны состава маршрута рейса на время маршрута рейса: до отправления - ожидаемый состав, после - факт; по
+     * позиции */
     private List<Wagon> wagons = List.of();
-    /** неготовность вагонов рейса - тот же расчёт, что в готовности рейса (TripReadiness); у рейса в статусе
-     * «выполнен» и «отменён» пусто */
+    /** неготовность вагонов маршрута рейса - тот же расчёт, что в готовности рейса (TripReadiness); у маршрута рейса
+     * в статусе «выполнен» и «отменён» пусто */
     private List<WagonProblem> problems = List.of();
+    /** бригада рейса: одна на все маршруты рейса; вагоны сотрудника - этого маршрута рейса */
     private List<Member> crew = List.of();
     /** должности, которые рейсу не требуются (CrewDuty: начальник поезда или ПЭМ): строка бригады без сотрудника */
     private List<Long> notRequired = List.of();
-    /** текущие отметки готовности рейса ролями (trip_ready), по времени - вычисляемое */
+    /** текущие отметки готовности маршрута рейса ролями (trip_route_ready), по времени - вычисляемое */
     private List<TripReady> ready = List.of();
     /** вошедший сотрудник записан начальником поезда рейса: действующим или сменённым в рейсе */
     private boolean wasChief;
@@ -41,31 +42,33 @@ public class TripCrew {
     private List<String> crewTripChecks = List.of();
     /** проверки рейса целиком: пометка шаблона -> id последнего чек-листа без сотрудника; чек-листа нет - пометки нет */
     private Map<String, Long> tripCheckLists = Map.of();
-    /** прицепки и отцепки рейса: факты и ожидающие планы, по времени */
-    private List<TrainChange> changes = List.of();
-    /** ожидающие планы, которые надо отметить или отменить до отправления: на станции отправления рейса и вне рейса
-     * не позже отправления */
-    private List<TrainChange> pending = List.of();
-    /** отменённые планы рейса, по времени: их можно вернуть */
-    private List<TrainChange> cancelled = List.of();
-    /** отработанные (подтверждённые) планы рейса, по времени */
-    private List<TrainChange> done = List.of();
-    /** время последнего факта прицепки или отцепки поезда рейса: удалить можно только факт этого времени; null - фактов
-     * нет или поезд не назначен */
+    /** прицепки и отцепки маршрута рейса: факты и ожидающие планы, по времени */
+    private List<CompositionChange> changes = List.of();
+    /** ожидающие планы, которые надо отметить или отменить до отправления: на станции отправления маршрута рейса */
+    private List<CompositionChange> pending = List.of();
+    /** отменённые планы маршрута рейса, по времени: их можно вернуть */
+    private List<CompositionChange> cancelled = List.of();
+    /** отработанные (подтверждённые) планы маршрута рейса, по времени */
+    private List<CompositionChange> done = List.of();
+    /** время последнего факта прицепки или отцепки маршрута рейса: удалить можно только факт этого времени; null -
+     * фактов нет */
     private OffsetDateTime lastFactDt;
 
     /**
-     * Рейс.
+     * Маршрут рейса.
      */
     @Getter
     @Setter
-    public static class Trip {
+    public static class Route {
+        /** маршрут рейса (trip_route.id) */
         private long id;
+        /** рейс (trip.id) */
+        private long trip;
+        /** порядок в рейсе */
+        private int seq;
         /** маршрут (route) */
         private long route;
-        /** поезд рейса; null - поезд не назначен */
-        private TrainRef train;
-        private String trainNumber;
+        private String routeNumber;
         /** название маршрута */
         private String name;
         private long tripStatusType;
@@ -73,9 +76,9 @@ public class TripCrew {
         /** время в пути, мин */
         private int duration;
         private OffsetDateTime plannedDt;
-        /** null - рейс не отправлен */
+        /** null - маршрут рейса не отправлен */
         private OffsetDateTime departedDt;
-        /** null - рейс не прибыл */
+        /** null - маршрут рейса не прибыл */
         private OffsetDateTime arrivedDt;
         /** когда отмечено отправление; null - не отмечено */
         private OffsetDateTime departureMarkedDt;
@@ -93,25 +96,25 @@ public class TripCrew {
         private List<Long> stops = List.of();
         /** остановки маршрута по порядку - route_station.id, по порядку stops */
         private List<Long> routeStations = List.of();
-        /** время стоянки на остановках по расписанию рейса, по порядку stops */
+        /** время стоянки на остановках по расписанию маршрута рейса, по порядку stops */
         private List<OffsetDateTime> stopTimes = List.of();
     }
 
     /**
-     * Вагон поезда рейса: до отправления - по ожидаемому составу, после - по факту.
+     * Вагон состава маршрута рейса: до отправления - по ожидаемому составу, после - по факту.
      */
     @Getter
     @Setter
-    public static class Wagon extends TrainWagon {
-        /** позиция в поезде: на отправлении (у прицепляемого в пути - при прицепке) */
+    public static class Wagon extends CompositionWagon {
+        /** позиция в составе: на отправлении (у прицепляемого в пути - при прицепке) */
         private int seq;
-        /** номер вагона в поезде тогда же */
+        /** номер вагона в составе тогда же */
         private int num;
-        /** вагон едет в поезде рейса: в рейсе в статусе «план» - на отправлении, «выполняется» - сейчас,
+        /** вагон едет в составе маршрута рейса: в статусе «план» - на отправлении, «выполняется» - сейчас,
          * «выполнен» - на прибытии; иначе отцеплен или прицепляется в пути */
         private boolean riding;
-        /** прицепки и отцепки вагона в этом рейсе: факты и ожидающие планы, по времени - вычисляемое */
-        private List<TrainChange> changes = List.of();
+        /** прицепки и отцепки вагона на этом маршруте рейса: факты и ожидающие планы, по времени - вычисляемое */
+        private List<CompositionChange> changes = List.of();
     }
 
     /**
@@ -123,8 +126,9 @@ public class TripCrew {
         private UserRef usr;
         private long crewDutyType;
         private boolean senior;
-        /** номера вагонов, за которые сотрудник отвечает на рейс (журнал ответственных: до отправления - план на рейс,
-         * в пути - факт, после прибытия - факт на момент прибытия), у вагонов, которые едут в поезде - вычисляемое */
+        /** номера вагонов, за которые сотрудник отвечает на маршрут рейса (журнал ответственных: до отправления - план
+         * на маршрут рейса, в пути - факт, после прибытия - факт на момент прибытия), у вагонов, которые едут в составе
+         * - вычисляемое */
         private List<String> wagons = List.of();
         /** проверки сотрудника по рейсу: пометка шаблона (CheckTemplateCode.MEDICAL, BRIEFING) -> id последнего
          * чек-листа; чек-листа нет - пометки нет - вычисляемое */

@@ -29,8 +29,8 @@
           />
         </span>
         <span v-else>{{ checkSubjectText(detail) || '—' }}</span>
-        <span>{{ t('Рейс') }}</span>
-        <span>{{ detail.trip ? tripRefDatedText(detail.trip) : '—' }}</span>
+        <span>{{ t('Маршрут рейса') }}</span>
+        <span>{{ detail.tripRoute ? tripRouteRefDatedText(detail.tripRoute) : '—' }}</span>
         <span>{{ t('Проверяющий') }}</span>
         <span><UserName :user="detail.createdByUsr" /></span>
         <span>{{ t('Окончена') }}</span>
@@ -132,7 +132,7 @@ import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
 import { dictManager } from '@/shared/dict/DictManager'
 import { formatDateTime } from '@/shared/format'
-import { tripRefDatedText } from '@/shared/trips/tripRefText'
+import { tripRouteRefDatedText } from '@/shared/trips/tripRefText'
 import { useNow } from '@/shared/trips/tripTimes'
 import { loadCurrentUser } from '@/shared/user'
 import SidePanel from '../frame/SidePanel.vue'

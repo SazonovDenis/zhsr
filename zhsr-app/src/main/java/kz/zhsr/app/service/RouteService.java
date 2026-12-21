@@ -7,6 +7,7 @@ import kz.kis.kisdbtools.repository.DbRecMapper;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
 import kz.zhsr.app.constants.RouteKind;
+import kz.zhsr.app.constants.WagonClass;
 import kz.zhsr.app.dto.route.LegStation;
 import kz.zhsr.app.dto.route.NextStation;
 import kz.zhsr.app.dto.route.RecalcStops;
@@ -16,6 +17,8 @@ import kz.zhsr.app.dto.route.RouteLeg;
 import kz.zhsr.app.dto.route.RoutePoint;
 import kz.zhsr.app.dto.route.RouteSave;
 import kz.zhsr.app.dto.route.RouteStop;
+import kz.zhsr.app.dto.route.RouteWagonNorm;
+import kz.zhsr.app.dto.route.RouteWagonNormSave;
 import kz.zhsr.app.dto.route.RouteWagonSave;
 import kz.zhsr.app.dto.route.RouteWagonType;
 import kz.zhsr.app.dto.route.WagonRoutes;
@@ -80,7 +83,45 @@ public class RouteService {
         route.setWagonTypes(db.loadSql(RouteSql.wagonTypes(), Map.of("route", id)).stream()
                 .map(r -> new RouteWagonType(r.getLong("wagon_type"), r.getInt("count")))
                 .toList());
+        route.setWagonNorms(db.loadSql(RouteSql.wagonNorms(), Map.of("route", id), RouteWagonNorm.class));
         return route;
+    }
+
+    /**
+     * Сохранить нормы вагонов маршрута (PUT /routes/{id}/wagon-norms): администратор или планировщик вагонов. Набор норм
+     * заменяется на переданный.
+     *
+     * @throws ApiException 400 - не задан тип или класс вагона, число не больше нуля, тип и класс повторяются;
+     *                      404 - маршрута или типа вагона нет
+     */
+    @Transactional
+    public Route saveWagonNorms(long id, RouteWagonNormSave body) throws Exception {
+        checkEditor();
+        if (db.loadRec("route", id) == null) {
+            throw ApiException.notFound("Маршрут не найден");
+        }
+        List<RouteWagonNorm> norms = body.norms() == null ? List.of() : body.norms();
+        Set<String> seen = new HashSet<>();
+        for (RouteWagonNorm norm : norms) {
+            if (norm.getWagonClass() != WagonClass.ORDINARY && norm.getWagonClass() != WagonClass.PREMIUM) {
+                throw ApiException.badRequest("Выберите класс вагона");
+            }
+            if (norm.getQuantity() <= 0) {
+                throw ApiException.badRequest("Число вагонов в норме - больше нуля");
+            }
+            if (db.loadRec("wagon_type", norm.getWagonType()) == null) {
+                throw ApiException.notFound("Тип вагона не найден");
+            }
+            if (!seen.add(norm.getWagonType() + ":" + norm.getWagonClass())) {
+                throw ApiException.badRequest("Норма на тип и класс вагона задана дважды");
+            }
+        }
+        db.deleteRec("route_wagon_norm", Map.of("route", id));
+        for (RouteWagonNorm norm : norms) {
+            db.insertRec("route_wagon_norm", Map.of("route", id, "wagon_type", norm.getWagonType(),
+                    "wagon_class", norm.getWagonClass(), "quantity", norm.getQuantity()));
+        }
+        return route(id);
     }
 
     /**
@@ -119,7 +160,7 @@ public class RouteService {
         Map<Long, List<WagonRoutes.RouteTrain>> byWagon = new LinkedHashMap<>();
         for (DbRec r : db.loadSql(RouteSql.wagonRoutes(), Map.of("wagons", wagons))) {
             byWagon.computeIfAbsent(r.getLong("wagon"), k -> new ArrayList<>())
-                    .add(new WagonRoutes.RouteTrain(r.getLong("route"), r.getString("train_number")));
+                    .add(new WagonRoutes.RouteTrain(r.getLong("route"), r.getString("route_number")));
         }
         return byWagon.entrySet().stream().map(e -> new WagonRoutes(e.getKey(), e.getValue())).toList();
     }
@@ -144,19 +185,19 @@ public class RouteService {
     /**
      * Создать маршрут без остановок (Ф-МАР-01): остановки вводятся в редакторе. Вид перевозки - пассажирская.
      *
-     * @throws ApiException 400 - не заполнены номер поезда, сообщение, вид или дата начала
+     * @throws ApiException 400 - не заполнены номер маршрута, сообщение, вид или дата начала
      */
     @Transactional
     public Route create(RouteDraft draft) throws Exception {
         checkEditor();
-        String train = trim(draft.trainNumber());
+        String train = trim(draft.routeNumber());
         String name = trim(draft.name());
         if (train.isEmpty() || name.isEmpty() || draft.routeKind() == null || draft.dbeg() == null) {
-            throw ApiException.badRequest("Заполните номер поезда, сообщение, вид маршрута и дату ввода");
+            throw ApiException.badRequest("Заполните номер маршрута, сообщение, вид маршрута и дату ввода");
         }
         checkKind(draft.routeKind());
         Map<String, Object> rec = new HashMap<>();
-        rec.put("train_number", train);
+        rec.put("route_number", train);
         rec.put("name", name);
         rec.put("route_kind", draft.routeKind());
         rec.put("transport_type", TransportType.PASSENGER);
@@ -191,9 +232,9 @@ public class RouteService {
             return route(id);
         }
 
-        String train = trim(body.trainNumber());
+        String train = trim(body.routeNumber());
         if (train.isEmpty()) {
-            throw ApiException.badRequest("Укажите номер поезда");
+            throw ApiException.badRequest("Укажите номер маршрута");
         }
         if (body.routeKind() == null || body.dbeg() == null) {
             throw ApiException.badRequest("Укажите вид маршрута и дату ввода");
@@ -201,7 +242,7 @@ public class RouteService {
         checkKind(body.routeKind());
         for (Double h : new Double[]{body.conductorHours(), body.lnpHours(), body.pemHours()}) {
             if (h != null && (h < 0 || h > MAX_HOURS)) {
-                throw ApiException.badRequest("Нормы часов - неотрицательные числа не больше " + MAX_HOURS);
+                throw ApiException.badRequest("Нормы часов - неотрицательные числа не больше {max}", "max", MAX_HOURS);
             }
         }
         List<RoutePoint> points = buildPath(body.points());
@@ -212,7 +253,7 @@ public class RouteService {
         }
         Map<String, Object> rec = new HashMap<>();
         rec.put("id", id);
-        rec.put("train_number", train);
+        rec.put("route_number", train);
         rec.put("name", name);
         rec.put("route_kind", body.routeKind());
         rec.put("dbeg", body.dbeg());
@@ -350,6 +391,79 @@ public class RouteService {
                 .filter(rs -> rs.getBoolean("have_stop"))
                 .map(rs -> rs.getLong("station"))
                 .toList();
+    }
+
+    /**
+     * Время остановок маршрута от отправления с начальной станции, мин, по порядку остановок ({@link #stops}): у
+     * начальной - 0, у остальных - прибытие по расписанию. Время суток станций складывается с переходом через
+     * полночь; станции следования участвуют только в этом переходе.
+     *
+     * @param stations станции маршрута по порядку (route_station): arrival_min, departure_min, have_stop
+     */
+    public static List<Integer> stopMinutes(List<DbRec> stations) {
+        List<Integer> res = new ArrayList<>();
+        int acc = 0;
+        Integer prev = null;
+        for (DbRec rs : stations) {
+            Integer arrMin = rs.get("arrival_min") == null ? null : rs.getInt("arrival_min");
+            Integer depMin = rs.get("departure_min") == null ? null : rs.getInt("departure_min");
+            boolean stop = rs.getBoolean("have_stop");
+            if (prev == null) {
+                if (stop) {
+                    res.add(0);
+                }
+                prev = depMin != null ? depMin : arrMin;
+                continue;
+            }
+            Integer arr = arrMin != null ? arrMin : depMin;
+            if (arr == null) {
+                continue;
+            }
+            acc += Math.floorMod(arr - prev, 1440);
+            if (stop) {
+                res.add(acc);
+            }
+            if (depMin != null) {
+                acc += Math.floorMod(depMin - arr, 1440);
+                prev = depMin;
+            } else {
+                prev = arr;
+            }
+        }
+        return res;
+    }
+
+    /**
+     * Время стоянки на каждой станции маршрута от отправления с начальной станции, мин, по порядку станций (и станций
+     * следования): отправление со станции, без него - прибытие; у начальной - 0. Время суток складывается с переходом
+     * через полночь; у станции без времени - время предыдущей станции.
+     *
+     * @param stations станции маршрута по порядку (route_station): arrival_min, departure_min
+     */
+    public static List<Integer> stationMinutes(List<DbRec> stations) {
+        List<Integer> res = new ArrayList<>();
+        int acc = 0;
+        Integer prev = null;
+        for (DbRec rs : stations) {
+            Integer arrMin = rs.get("arrival_min") == null ? null : rs.getInt("arrival_min");
+            Integer depMin = rs.get("departure_min") == null ? null : rs.getInt("departure_min");
+            if (prev == null) {
+                res.add(0);
+                prev = depMin != null ? depMin : arrMin;
+                continue;
+            }
+            Integer arr = arrMin != null ? arrMin : depMin;
+            if (arr != null) {
+                acc += Math.floorMod(arr - prev, 1440);
+                prev = arr;
+            }
+            if (depMin != null && arr != null) {
+                acc += Math.floorMod(depMin - arr, 1440);
+                prev = depMin;
+            }
+            res.add(acc);
+        }
+        return res;
     }
 
     /**
@@ -508,7 +622,7 @@ public class RouteService {
      * Атрибуты и остановки маршрута не изменились - изменилась разве что дата окончания.
      */
     private static boolean sameRoute(Route r, RouteSave body) {
-        return Objects.equals(trim(body.trainNumber()), r.getTrainNumber())
+        return Objects.equals(trim(body.routeNumber()), r.getRouteNumber())
                 && Objects.equals(trim(body.name()), r.getName())
                 && Objects.equals(body.routeKind(), r.getRouteKind())
                 && Objects.equals(body.dbeg(), r.getDbeg())

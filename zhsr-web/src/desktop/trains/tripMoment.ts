@@ -1,21 +1,22 @@
 import type { InjectionKey } from 'vue'
 
-import type { TrainChange, WagonProblem } from '@/api/trains'
+import type { CompositionChange, WagonProblem } from '@/api/composition'
 import type { CrewMember } from '@/api/trips'
 import type { IconName } from '@/shared/icons/icons'
 
-/** Рейс поезда, выбранный на экране поезда: состав показывается на его отправление. */
+/** Маршрут рейса, выбранный на экране состава: состав показывается на его отправление. */
 export interface TripMoment {
+  /** маршрут рейса — trip_route.id */
   id: number
-  /** рейс словами: «002 • Алматы — Астана • 22.11 10:00» */
+  /** маршрут рейса словами: «655 • Алматы — Астана • 22.11 10:00» */
   text: string
-  /** номер поезда маршрута: «655/656» */
+  /** номер маршрута: «655» */
   number: string
   /** момент состава, ISO: фактическое отправление, если было, иначе плановое */
   at: string
-  /** рейс отправлен: состав на отправление — по факту; иначе — ожидаемый по плану */
+  /** маршрут рейса отправлен: состав на отправление — по факту; иначе — ожидаемый по плану */
   fact: boolean
-  /** статус рейса — константы TripStatus */
+  /** статус маршрута рейса — константы TripStatus */
   tripStatusType: number
   /** плановое отправление, ISO */
   plannedDt: string
@@ -23,9 +24,9 @@ export interface TripMoment {
   departureRouteStation: number | null
   /** станция отправления — id справочника Station; null — у маршрута нет остановок */
   departureStation: number | null
-  /** неготовность вагонов рейса — расчёт сервера по планам */
+  /** неготовность вагонов маршрута рейса — расчёт сервера по планам */
   problems: WagonProblem[]
-  /** бригада рейса */
+  /** бригада рейса; вагоны сотрудника — этого маршрута рейса */
   crew: CrewMember[]
 }
 
@@ -82,12 +83,12 @@ export interface WagonReadiness {
 /** Готовность вагона состава по ключу строки — для ячейки (provide/inject). */
 export const TRIP_READINESS: InjectionKey<(key: number) => WagonReadiness | undefined> = Symbol('tripReadiness')
 
-/** Выделенный вагон состава для панели поезда: готовность и планы. */
+/** Выделенный вагон состава для панели рейса: готовность и планы. */
 export interface MomentWagonDetails {
-  /** готовность с заголовком; null — рейс не выбран */
+  /** готовность с заголовком; null — маршрут рейса не выбран */
   readiness: ({ title: string } & WagonReadiness) | null
   /** планы вагона — те же, что в колонке планов; пусто — подраздела нет */
-  plans: TrainChange[]
+  plans: CompositionChange[]
   /** заголовок планов — на русском */
   plansTitle: string
   /** выбранная запись журнала (changeKey) */
@@ -99,7 +100,7 @@ export interface MomentWagonDetails {
 export interface MomentPlans {
   /** выбрать запись плана журнала (changeKey) */
   select: (key: string) => void
-  /** выбрать рейс поезда */
+  /** выбрать маршрут рейса — trip_route.id */
   pickTrip: (id: number) => void
 }
 

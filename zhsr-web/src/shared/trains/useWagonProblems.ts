@@ -1,8 +1,8 @@
 import type { Ref } from 'vue'
 import { ref, shallowRef, watch } from 'vue'
 
-import type { JournalAction, PlanProblem, TrainJournalId, WagonProblemQuery } from '@/api/trains'
-import { fetchJournalProblems, fetchWagonProblems } from '@/api/trains'
+import type { JournalAction, PlanProblem, CompositionJournalId, WagonProblemQuery } from '@/api/composition'
+import { fetchJournalProblems, fetchWagonProblems } from '@/api/composition'
 import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
@@ -68,7 +68,7 @@ export function useWagonProblems(query: () => WagonProblemQuery | null) {
  * Предупреждения окна отмены плана или удаления факта. query — запись журнала и действие; null — окно закрыто или
  * действие недоступно. error — ошибка загрузки: окно показывает её у себя.
  */
-export function useJournalProblems(query: () => { change: TrainJournalId; action: JournalAction } | null) {
+export function useJournalProblems(query: () => { change: CompositionJournalId; action: JournalAction } | null) {
   return useProblemRows(
     () => {
       const q = query()

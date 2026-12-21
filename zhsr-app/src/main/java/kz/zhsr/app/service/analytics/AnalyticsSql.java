@@ -11,19 +11,19 @@ final class AnalyticsSql {
     }
 
     /**
-     * Участие в отправленных рейсах: usr, crew_duty_type, departed_dt и часы рейса по обязанности (route.lnp_hours
-     * для ЛНП, route.conductor_hours для проводника). Параметры: from - начало периода по departed_dt, lnp,
-     * conductor - обязанности CrewDuty.
+     * Участие в отправленных маршрутах рейса: строка на маршрут рейса - usr, crew_duty_type, departed_dt и часы
+     * маршрута по обязанности (route.lnp_hours для ЛНП, route.conductor_hours для проводника); бригада рейса едет всеми
+     * его маршрутами. Параметры: from - начало периода по departed_dt, lnp, conductor - обязанности CrewDuty.
      */
     static String crewHours() {
         return """
-                select trip_crew.usr, trip_crew.crew_duty_type, trip.departed_dt,
+                select trip_crew.usr, trip_crew.crew_duty_type, trip_route.departed_dt,
                        case when trip_crew.crew_duty_type = :lnp then route.lnp_hours
                             else route.conductor_hours end as hours
                 from trip_crew
-                join trip on trip.id = trip_crew.trip
-                join route on route.id = trip.route
-                where trip.departed_dt >= :from and trip_crew.usr is not null
+                join trip_route on trip_route.trip = trip_crew.trip
+                join route on route.id = trip_route.route
+                where trip_route.departed_dt >= :from and trip_crew.usr is not null
                   and trip_crew.crew_duty_type in (:lnp, :conductor)""";
     }
 
@@ -33,8 +33,8 @@ final class AnalyticsSql {
     }
 
     /**
-     * Вагоны в эксплуатации на момент at: wagon, depot (депо приписки, wagon_relation), last_check_dt, last_equip_dt, last_trip_dt. Рейс вагона - отправленный рейс
-     * поезда, в котором вагон числился по факту между отправлением и прибытием (прибытия нет - по момент at). Нулевые
+     * Вагоны в эксплуатации на момент at: wagon, depot (депо приписки, wagon_relation), last_check_dt, last_equip_dt, last_trip_dt. Рейс вагона - отправленный маршрут
+     * рейса, в составе которого вагон числился по факту между отправлением и прибытием (прибытия нет - по момент at). Нулевые
      * описи передачи без имущества (transfer_check_list) в last_equip_dt не учитываются.
      * Параметры: fact - слой «факт» участия, equip - пометка шаблонов описей (check_list_template.code), at - момент;
      * позднее него ничего не учитывается, day - дата момента at.
@@ -53,13 +53,14 @@ final class AnalyticsSql {
                           and """ + TagSql.has("check_list_template.code", "equip") + """
                           and not exists (select 1 from transfer_check_list
                                           where transfer_check_list.check_list = check_list.id)) as last_equip_dt,
-                       (select max(trip.departed_dt) from train_wagon
-                        join trip on trip.train = train_wagon.train
-                        where train_wagon.wagon = wagon.id and train_wagon.kind = :fact
-                          and trip.departed_dt <= :at
-                          and train_wagon.dbeg <= :at
-                          and (trip.arrived_dt is null or train_wagon.dbeg <= trip.arrived_dt)
-                          and (train_wagon.dend is null or train_wagon.dend > trip.departed_dt)) as last_trip_dt
+                       (select max(trip_route.departed_dt) from trip_route_wagon
+                        join trip_route on trip_route.id = trip_route_wagon.trip_route
+                        where trip_route_wagon.wagon = wagon.id and trip_route_wagon.kind = :fact
+                          and trip_route.departed_dt <= :at
+                          and trip_route_wagon.dbeg <= :at
+                          and (trip_route.arrived_dt is null or trip_route_wagon.dbeg <= trip_route.arrived_dt)
+                          and (trip_route_wagon.dend is null or trip_route_wagon.dend > trip_route.departed_dt))
+                           as last_trip_dt
                 from wagon_info
                 join wagon on wagon.id = wagon_info.wagon
                 left join wagon_relation on wagon_relation.wagon = wagon.id and wagon_relation.dend is null

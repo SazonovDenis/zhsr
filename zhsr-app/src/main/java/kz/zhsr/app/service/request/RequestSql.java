@@ -17,7 +17,7 @@ import java.util.Map;
  * Db. Логики здесь нет - только сборка запроса.
  * <p>
  * Номер вагона, имена сотрудников и названия рейсов в строку заявки не выбираются: колонки называются так же, как
- * колонки заявки (number, trip, created_by_usr), - их догружает сервис методами Db.
+ * колонки заявки (number, trip_route, created_by_usr), - их догружает сервис методами Db.
  */
 final class RequestSql {
 
@@ -59,7 +59,7 @@ final class RequestSql {
     private static final String VISIBLE = """
             (:admin
              or (repair_request_info.service = any(:services)
-                 and ((wagon_info.location_type = :tripLocation and wagon_info.trip = :myTrip)
+                 and ((wagon_info.location_type = :tripLocation and wagon_info.trip_route in (select trip_route.id from trip_route where trip_route.trip = :myTrip))
                       or (wagon_info.location_type <> :tripLocation
                           and coalesce(station.section, depot.section, yard.section) = :mySection))))""";
 
@@ -74,7 +74,7 @@ final class RequestSql {
      */
     private static final String ACCEPTABLE = """
             (:admin
-             or (wagon_info.location_type = :tripLocation and wagon_info.trip = :myTrip
+             or (wagon_info.location_type = :tripLocation and wagon_info.trip_route in (select trip_route.id from trip_route where trip_route.trip = :myTrip)
                  and (:myLnp or wagon.id = any(:myWagons)))
              or (wagon_info.location_type <> :tripLocation and :acceptor
                  and coalesce(station.section, depot.section, yard.section) = :mySection))""";
@@ -97,7 +97,7 @@ final class RequestSql {
      * myWagons, tripLocation - как у {@link #ACCEPTABLE}.
      */
     private static final String CREW = """
-            (wagon_info.location_type = :tripLocation and wagon_info.trip = :myTrip
+            (wagon_info.location_type = :tripLocation and wagon_info.trip_route in (select trip_route.id from trip_route where trip_route.trip = :myTrip)
              and (:myLnp or wagon.id = any(:myWagons)))""";
 
     /**
@@ -133,11 +133,12 @@ final class RequestSql {
     /**
      * Строка заявки: поля заявки, текущие статус, служба и исполнитель (repair_request_info), где вагон сейчас и
      * число фото. Где вагон: place - станция, депо или парк отстоя; wagon_section - участок места (станции,
-     * станция депо или парка отстоя); wagon_trip - рейс, если вагон в рейсе. Параметр tripLocation -
+     * станция депо или парка отстоя); wagon_trip_route и wagon_trip - маршрут рейса и рейс, если вагон в рейсе.
+     * Параметр tripLocation -
      * LocationType.TRIP.
      */
     private static final String SELECT = """
-            select repair_request.id, repair_request.number, repair_request.wagon, repair_request.trip,
+            select repair_request.id, repair_request.number, repair_request.wagon, repair_request.trip_route,
                    repair_request.created_by_usr, repair_request.created_dt, repair_request.received_dt,
                    repair_request.fault_type, repair_request.severity_type, repair_request.description,
                    repair_request_info.request_status_type, repair_request_info.dbeg_status,
@@ -146,7 +147,11 @@ final class RequestSql {
                    wagon_info.location_type,
                    coalesce(wagon_info.station, wagon_info.depot, wagon_info.yard) as place,
                    coalesce(station.section, depot.section, yard.section) as wagon_section,
-                   case when wagon_info.location_type = :tripLocation then wagon_info.trip end as wagon_trip,
+                   case when wagon_info.location_type = :tripLocation then wagon_info.trip_route end
+                       as wagon_trip_route,
+                   case when wagon_info.location_type = :tripLocation
+                        then (select trip_route.trip from trip_route where trip_route.id = wagon_info.trip_route)
+                   end as wagon_trip,
                    (select count(*) from repair_request_photo
                     where repair_request_photo.repair_request = repair_request.id) as photo_count
             """ + FROM;
@@ -203,7 +208,8 @@ final class RequestSql {
             where.param("done", RequestStatus.DONE);
         }
         if (filter.trip() != null) {
-            where.add("repair_request.trip = :trip", "trip", filter.trip());
+            where.add("repair_request.trip_route in (select trip_route.id from trip_route where trip_route.trip = :trip)",
+                    "trip", filter.trip());
         }
         if (filter.wagon() != null) {
             where.add("repair_request.wagon = :wagon", "wagon", filter.wagon());
@@ -316,14 +322,14 @@ final class RequestSql {
     }
 
     /**
-     * Вагон в рейсе на момент: запись журнала расположений о том, что вагон в составе рейса, действовавшая в этот
-     * момент; нет записи - вагон в рейсе не был. Параметры: wagon, trip, tripLocation, at.
+     * Вагон в маршруте рейса на момент: запись журнала расположений о том, что вагон в составе маршрута рейса,
+     * действовавшая в этот момент; нет записи - вагон в нём не был. Параметры: wagon, tripRoute, tripLocation, at.
      */
     static String wagonInTripAt() {
         return """
                 select wagon_location.id
                 from wagon_location
-                where wagon_location.wagon = :wagon and wagon_location.trip = :trip
+                where wagon_location.wagon = :wagon and wagon_location.trip_route = :tripRoute
                   and wagon_location.location_type = :tripLocation
                   and wagon_location.dbeg <= :at and (wagon_location.dend is null or wagon_location.dend > :at)
                 limit 1

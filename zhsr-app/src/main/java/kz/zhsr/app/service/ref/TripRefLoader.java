@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Рейс: номер поезда и название маршрута.
+ * Рейс: номера маршрутов рейса и плановое отправление.
  */
 @Component
 class TripRefLoader extends RefLoader<TripRef> {
@@ -33,18 +33,16 @@ class TripRefLoader extends RefLoader<TripRef> {
 
     @Override
     protected void fill(TripRef ref, DbRec rec) {
-        ref.setTrainNumber(rec.getString("train_number"));
-        ref.setName(rec.getString("name"));
+        ref.setRouteNumbers(rec.getString("route_numbers"));
         ref.setPlannedDt(rec.getDateTimeTZ("planned_dt"));
     }
 
     private static String trips() {
         return """
-                select trip.id, route.train_number, route.name, trip.planned_dt
+                select trip.id, trip.planned_dt, %s as route_numbers
                 from trip
-                join route on route.id = trip.route
                 where trip.id = any(:ids)
-                """;
+                """.formatted(TripRefSql.ROUTE_NUMBERS);
     }
 
 }

@@ -1,7 +1,6 @@
 import type { TableSort } from '@/shared/components/table/types'
 import type { CheckTemplateRef } from './checks'
 import type { UserRef } from './requests'
-import type { TrainRef } from './trains'
 import { LocationType } from '@/shared/constants/systemDicts'
 import { http } from './http'
 
@@ -19,10 +18,10 @@ export interface WagonOption {
   wagonClass: number
   /** вид расположения — id справочника LocationKind (константы LocationType) */
   locationType: number | null
-  /** место расположения по виду: id справочника Station, Depot, Yard или id рейса */
+  /** место расположения по виду: id справочника Station, Depot, Yard или id маршрута рейса */
   place: number | null
-  /** рейс, в составе которого вагон; null — вагон не в рейсе */
-  trip: TripRef | null
+  /** маршрут рейса, в составе которого вагон; null — вагон не в рейсе */
+  tripRoute: TripRouteRef | null
 }
 
 /** Строка таблицы вагонов: вариант выбора вагона и поля таблицы. */
@@ -57,7 +56,7 @@ export interface WagonRow extends WagonOption {
   dend: string | null
   /** поезд, в котором вагон сейчас; null — вагон не в поезде */
   train: TrainRef | null
-  /** рейсы поезда вагона в состоянии «план» и «выполняется», по плановому отправлению */
+  /** маршруты рейса вагона в состоянии «план» и «выполняется», по плановому отправлению */
   trips: WagonTrip[]
   /** акт, ожидающий приёма по вагону; null — нет */
   pendingTransfer: WagonPendingTransfer | null
@@ -65,12 +64,20 @@ export interface WagonRow extends WagonOption {
   locationAt?: WagonPlace | null
   /** состояние на момент фильтра at — id справочника WagonState; null — как у locationAt */
   wagonStatusTypeAt?: number | null
+  /** с какого времени вагон в расположении locationAt, ISO; null — неизвестно */
+  dbegLocationAt?: string | null
+  /** ответственные за вагон на момент фильтра at по журналу фактов, по ФИО; пусто — не назначены */
+  responsibleUsrsAt?: UserRef[]
+  /** с какого времени ответственные responsibleUsrsAt, ISO; null — не назначены */
+  dbegResponsibleAt?: string | null
+  /** последний факт по вагону (прицепка, отцепка, смена расположения), ISO: раньше него план не делается; null — нет */
+  lastFactDt?: string | null
 }
 
-/** Рейс, в составе которого вагон: «план» или «выполняется». */
+/** Маршрут рейса, в составе которого вагон: «план» или «выполняется». */
 export interface WagonTrip {
-  trip: TripRef
-  /** состояние рейса — id справочника TripState */
+  tripRoute: TripRouteRef
+  /** состояние маршрута рейса — id справочника TripState */
   tripStatusType: number
 }
 
@@ -92,7 +99,7 @@ export interface WagonFilter {
   station: number | null
   /** участок — id справочника Section: вагон на станции участка, в депо или парке отстоя при ней; не задано — без отбора */
   section?: number | null
-  /** рейс — id рейса (api/trips.ts) */
+  /** рейс — id рейса (api/trips.ts): вагоны всех его маршрутов рейса */
   trip: number | null
   /** маршрут — id маршрута: только вагоны, отданные в использование в этот маршрут; не задано — без отбора */
   route?: number | null
@@ -108,6 +115,11 @@ export interface WagonFilter {
   at?: string | null
   /** true при заданном at: станция, виды и состояния отбираются, а «на момент» считается с учётом ожидающего плана поездов */
   plan?: boolean
+  /**
+   * маршрут рейса, к которому подбирают вагоны, вместе со станцией или участком: к вагонам на станции добавляются
+   * вагоны других маршрутов рейса, маршрут которых проходит станцию любой станцией, а период пересекается с его периодом
+   */
+  tripRoute?: number | null
 }
 
 /**
@@ -195,12 +207,38 @@ const wagonBody = (draft: WagonDraft) => ({
 /** Рейс в данных. */
 export interface TripRef {
   id: number
-  /** номер поезда маршрута */
-  trainNumber: string
+  /** номера маршрутов рейса по порядку через стрелку: «655 → 656» */
+  routeNumbers: string
+  /** плановое отправление рейса */
+  plannedDt: string
+}
+
+/** Маршрут рейса в данных. */
+export interface TripRouteRef {
+  id: number
+  /** рейс — trip.id */
+  trip: number
+  /** порядок в рейсе, с 1 */
+  seq: number
+  /** номер маршрута */
+  routeNumber: string
   /** название маршрута */
   name: string
   /** плановое отправление */
   plannedDt: string
+  /** номера маршрутов рейса по порядку через стрелку: «655 → 656» */
+  routeNumbers: string
+}
+
+/** Поезд в данных: обозначения нет, его называют вагонами — первым, последним и их числом сейчас по факту. */
+export interface TrainRef {
+  id: number
+  /** число вагонов поезда сейчас по факту; 0 — поезд закрыт */
+  count: number
+  /** номер первого вагона; null — вагонов нет */
+  firstNumber: string | null
+  /** номер последнего вагона; null — вагонов нет */
+  lastNumber: string | null
 }
 
 /** Вагон для выбора в заявке на ремонт: вагон, тип, рейс и где вагон сейчас. */
@@ -210,8 +248,8 @@ export interface RequestWagon {
   number: string
   /** тип вагона — id справочника WagonType */
   wagonType: number
-  /** рейс, в составе которого вагон едет сейчас; null — вагон не в рейсе */
-  trip: TripRef | null
+  /** маршрут рейса, в составе которого вагон едет сейчас; null — вагон не в рейсе */
+  tripRoute: TripRouteRef | null
   /** вид расположения — id справочника LocationKind */
   locationType: number | null
   /** место расположения — id справочника по виду расположения (Station, Depot, Yard); в рейсе — null */
@@ -264,7 +302,7 @@ export function requestWagon(w: WagonOption): RequestWagon {
     id: w.id,
     number: w.number,
     wagonType: w.wagonType,
-    trip: w.trip,
+    tripRoute: w.tripRoute,
     locationType: w.locationType,
     place: inTrip ? null : w.place,
     station: w.locationType === LocationType.STATION ? w.place : null,
@@ -290,10 +328,10 @@ export const JournalBasis = {
 export interface WagonPlace {
   /** вид расположения — id справочника LocationKind */
   locationType: number
-  /** место по виду: id справочника Station, Depot, Yard или id рейса */
+  /** место по виду: id справочника Station, Depot, Yard или id маршрута рейса */
   place: number
-  /** рейс, в составе которого вагон; null — вагон не в рейсе */
-  trip: TripRef | null
+  /** маршрут рейса, в составе которого вагон; null — вагон не в рейсе */
+  tripRoute: TripRouteRef | null
 }
 
 /**
@@ -325,8 +363,8 @@ export interface WagonJournalRow {
   basisType: number
   /** номер акта передачи; иначе null */
   actNumber: string | null
-  /** рейс отправления, прибытия, отцепки или прицепки; иначе null */
-  basisTrip: TripRef | null
+  /** маршрут рейса отправления, прибытия, отцепки или прицепки; иначе null */
+  basisTripRoute: TripRouteRef | null
   /** кто провёл документ; null — документа нет */
   byUsr: UserRef | null
   /** основания, примечания из документа: прицепки, отцепки, ручной правки; null — нет */
@@ -337,7 +375,7 @@ export interface WagonJournalRow {
   checkListTemplate: CheckTemplateRef | null
   /** число нарушений чек-листа или описи — у основания CHECK */
   violationCount: number | null
-  /** основание-документ: прицепка или отцепка в рейсе (DETACH, ATTACH) — id train_wagon_change, акт передачи
+  /** основание-документ: прицепка или отцепка в рейсе (DETACH, ATTACH) — id trip_route_wagon_change, акт передачи
    * (TRANSFER) — id акта; иначе null */
   act: number | null
   /** текущий сотрудник может отменить основание: акт (Ф-АКТ-06), прицепку или отцепку (Ф-АКТ-01) */

@@ -17,7 +17,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import type { PlanProblem } from '@/api/trains'
+import type { PlanProblem } from '@/api/composition'
 import { t } from '@/boot/i18n'
 import type { Phrase } from './phrase'
 import PhraseView from './PhraseView.vue'

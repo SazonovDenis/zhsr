@@ -3,14 +3,14 @@ import { t } from '@/boot/i18n'
 import { textOf } from '@/shared/checks/texts'
 import { defineColumns } from '@/shared/components/table/types'
 import { formatDateTime } from '@/shared/format'
-import { tripRefText } from '@/shared/trips/tripRefText'
+import { tripRouteRefText } from '@/shared/trips/tripRefText'
 import { userName } from '@/shared/user'
 
-/** Объект проверки строкой: «вагон 49385», сотрудник или рейс. */
+/** Объект проверки строкой: «вагон 49385», сотрудник или маршрут рейса. */
 export function checkSubjectText(row: CheckListRow): string {
   if (row.wagon) return t('вагон {n}', { n: row.wagon.number })
   if (row.usr) return userName(row.usr)
-  return row.trip ? tripRefText(row.trip) : ''
+  return row.tripRoute ? tripRouteRefText(row.tripRoute) : ''
 }
 
 /** Название проверки: шаблон; опись, обнулившая имущество при передаче без имущества, — «… • при передаче». */

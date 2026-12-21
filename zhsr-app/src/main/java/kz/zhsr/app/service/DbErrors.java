@@ -22,19 +22,24 @@ public final class DbErrors {
             return e;
         }
         ServerErrorMessage msg = pg.getServerErrorMessage();
-        String constraint = msg == null || msg.getConstraint() == null ? "" : " (" + msg.getConstraint() + ")";
+        String constraint = msg == null || msg.getConstraint() == null ? null : msg.getConstraint();
         return switch (pg.getSQLState()) {
-            case "23505" -> ApiException.conflict("Запись с таким значением уже есть" + constraint);
+            case "23505" -> ApiException.conflict(withName("Запись с таким значением уже есть", constraint));
             // на удаляемую запись ссылаются - заготовленное сообщение по имени ключа (FkMessages); иначе ссылка ведёт
             // на несуществующую запись
             case "23503" -> FkUtils.isReferenced(e)
                     ? ApiException.conflict(FkMessages.of(FkUtils.fkName(e)))
-                    : ApiException.conflict("Ссылка ведёт на несуществующую запись" + constraint);
-            case "23514", "23P01" -> ApiException.badRequest("Значение не проходит проверку" + constraint);
-            case "23502" -> ApiException.badRequest("Не заполнено обязательное поле"
-                    + (msg == null || msg.getColumn() == null ? "" : " (" + msg.getColumn() + ")"));
+                    : ApiException.conflict(withName("Ссылка ведёт на несуществующую запись", constraint));
+            case "23514", "23P01" -> ApiException.badRequest(withName("Значение не проходит проверку", constraint));
+            case "23502" -> ApiException.badRequest(withName("Не заполнено обязательное поле",
+                    msg == null ? null : msg.getColumn()));
             default -> e;
         };
+    }
+
+    /** Сообщение с именем ограничения или колонки в скобках: «… ({name})»; имени нет - без скобок. */
+    private static Msg withName(String text, String name) {
+        return name == null ? Msg.of(text) : Msg.of(text + " ({name})", "name", name);
     }
 
     private static PSQLException find(Throwable e) {

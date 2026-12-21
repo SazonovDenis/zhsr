@@ -17,6 +17,10 @@
       :timeline="data"
       :reserve="reserve"
       :pick="wagonPick"
+      :hide-wagon="hideWagon"
+      :current-trip-route="currentTripRoute"
+      :operation-at="operationAt"
+      :arrival-at="arrivalAt"
       class="wt-panel__view"
       :class="{ 'wt-panel__view--busy': busy }"
     >
@@ -50,12 +54,20 @@ import WagonTimeline from './WagonTimeline.vue'
  * @prop period  показывать выбор периода
  * @prop wagonPick отметка вагонов в колонке «Вагон»; не задана — отметок нет. Слот wagon (wagon — id вагона): свой контрол в колонке «Вагон»
  * @prop reserve операция, которой в данных ещё нет, но окно её готовит: тексты блока и подписи, под них резервируется место
+ * @prop hideWagon без колонки вагона (номер, тип, модель)
  */
 const props = defineProps<{
   query: TimelineQuery
   period?: boolean
   reserve?: { segment: string; caption: string; at?: string } | undefined
   wagonPick?: TimelinePick | undefined
+  hideWagon?: boolean
+  /** маршрут рейса окна: в расписании обведён рамкой цвета рейса */
+  currentTripRoute?: number | null | undefined
+  /** время операции окна, ISO: выноска «Время операции» в таймлайне */
+  operationAt?: string | null | undefined
+  /** прибытие маршрута рейса на станцию операции, ISO: выноска «Время рейса на станции» в таймлайне */
+  arrivalAt?: string | null | undefined
 }>()
 
 const data = shallowRef<Timeline | null>(null)
@@ -88,8 +100,8 @@ const presets = computed<PeriodPreset[]>(() => [
   {
     value: 'nearest',
     // выбраны ближайшие события - подписаны датами периода, иначе названием
-    label: props.query.trip
-      ? 'Выбранный рейс'
+    label: props.query.tripRoute
+      ? 'Выбранный маршрут'
       : !custom.value && auto.value
         ? `${dayText(auto.value.from)} – ${dayText(auto.value.to)}`
         : 'Ближайшие события',

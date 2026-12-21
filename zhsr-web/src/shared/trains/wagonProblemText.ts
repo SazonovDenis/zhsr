@@ -1,13 +1,13 @@
 import { date } from 'quasar'
 
-import type { PlanProblem, WagonProblem } from '@/api/trains'
+import type { PlanProblem, WagonProblem } from '@/api/composition'
 import { t } from '@/boot/i18n'
 import { WagonLocationCause } from '@/shared/constants/WagonLocationCause'
 import { WagonProblemType } from '@/shared/constants/WagonProblemType'
 import { LocationType } from '@/shared/constants/systemDicts'
 import { dictManager } from '@/shared/dict/DictManager'
-import { formatDateTime } from '@/shared/format'
-import { tripRefDatedText } from '@/shared/trips/tripRefText'
+import { formatClock, formatDateTime, formatDay } from '@/shared/format'
+import { tripRouteRefDatedText, tripRouteRefText } from '@/shared/trips/tripRefText'
 import { placeText } from '@/shared/wagonPlace'
 import type { Phrase } from './phrase'
 
@@ -28,20 +28,32 @@ export function wagonProblemText(p: WagonProblem): string {
 
 /**
  * Предупреждение перед сохранением без номера вагона: «будет на станции …, а нужен будет на станции … 26.11 в 09:35,
- * для рейса 655/656.» — где окажется вагон, где, когда и для чего вагон нужен. Станции — жирным, рейс — ссылкой. Время
- * отправления рейса — после номера, только если отличается от времени, когда нужен вагон. Справочники — как у
- * wagonProblemText.
+ * для маршрута 655 • Астана-1 — Аркалык.» — где окажется вагон, где, когда и для чего вагон нужен. Станции — жирным,
+ * маршрут рейса — ссылкой с номером и названием. Время отправления маршрута рейса — после названия, только если
+ * отличается от времени, когда нужен вагон. Справочники — как у wagonProblemText.
+ *
+ * @param links маршрут рейса ссылкой; false — выделен жирным, без ссылки, и у каждого маршрута рейса — плановое
+ *   отправление (информационные панели окон прицепки и отцепки)
  */
-export function planProblemPhrase(row: PlanProblem, p: WagonProblem): Phrase {
+export function planProblemPhrase(row: PlanProblem, p: WagonProblem, links = true): Phrase {
+  const tripLink = (tripRoute: TripRouteLike): Phrase =>
+    links ? tripRouteLink(tripRoute) : { bold: tripRouteRefDatedText(tripRoute) }
   const station = (id: number | null): Phrase => ({
     key: 'на станции {station}',
     params: { station: { bold: dictManager.getValue('Station', id) } },
   })
   const dayTime = (dt: string): Phrase => ({
     key: '{date} в {time}',
-    params: { date: { bold: date.formatDate(dt, 'DD.MM') }, time: { bold: date.formatDate(dt, 'HH:mm') } },
+    params: { date: { bold: formatDay(new Date(dt)) }, time: { bold: formatClock(new Date(dt)) } },
   })
-  if (p.wagonProblemType === WagonProblemType.TAKEN) return takenPhrase(row, p, dayTime(p.needDt))
+  if (p.wagonProblemType === WagonProblemType.TAKEN) {
+    // время, когда вагон нужен, уже названо: без даты отправления у маршрута рейса, если она та же
+    const takenLink = (tripRoute: TripRouteLike): Phrase =>
+      !links && date.getDateDiff(tripRoute.plannedDt, p.needDt, 'minutes') === 0
+        ? { bold: tripRouteRefText(tripRoute) }
+        : tripLink(tripRoute)
+    return takenPhrase(row, p, dayTime(p.needDt), takenLink)
+  }
   const busy = p.wagonProblemType === WagonProblemType.BUSY
   const inStation =
     p.wagonProblemType === WagonProblemType.PLACE
@@ -60,9 +72,18 @@ export function planProblemPhrase(row: PlanProblem, p: WagonProblem): Phrase {
             },
           }
       : t('отцепка не запланирована')
-    where = { key: 'в поезде {train} ({detach})', params: { train: { bold: p.train!.name }, detach } }
+    where = {
+      key: 'в составе маршрута {trip} ({detach})',
+      params: { trip: tripLink(p.tripRoute!), detach },
+    }
   } else if (inStation) {
-    where = p.station === null ? t('в рейсе') : station(p.station)
+    // вагон в рейсе — каком: маршрут рейса, в котором он едет
+    where =
+      p.station !== null
+        ? station(p.station)
+        : p.locationType === LocationType.TRIP && p.causeTripRoute
+          ? { key: 'в рейсе по маршруту {trip}', params: { trip: tripLink(p.causeTripRoute) } }
+          : t('в рейсе')
   } else {
     where = {
       key: p.locationType === LocationType.DEPOT ? 'в депо: {place}' : 'в парке отстоя: {place}',
@@ -86,21 +107,19 @@ export function planProblemPhrase(row: PlanProblem, p: WagonProblem): Phrase {
       },
     }
   }
-  const train = row.train!
-  let purpose: Phrase
-  if (row.trip) {
-    const link = { trip: row.trip.id, train: train.id, text: row.trip.trainNumber }
-    const sameTime = date.getDateDiff(row.trip.plannedDt, p.needDt, 'minutes') === 0
-    purpose = {
-      key: 'для рейса {trip}',
-      params: {
-        trip: sameTime
+  const tripRoute = row.tripRoute!
+  const link = tripLink(tripRoute)
+  const sameTime = date.getDateDiff(tripRoute.plannedDt, p.needDt, 'minutes') === 0
+  const purpose: Phrase = {
+    key: 'для маршрута {trip}',
+    params: {
+      // дата уже в самом маршруте рейса (без ссылок) или совпадает со временем, когда нужен вагон
+      trip:
+        sameTime || !links
           ? link
-          : { key: '{number} от {when}', params: { number: link, when: dayTime(row.trip.plannedDt) } },
-      },
-    }
-  } else if (busy) purpose = t('для прицепки вне рейса')
-  else purpose = { key: 'для прицепки к поезду {train} вне рейса', params: { train: { bold: train.name } } }
+          : { key: '{number} от {when}', params: { number: link, when: dayTime(tripRoute.plannedDt) } },
+    },
+  }
   // вагон окажется не там из-за передачи: конфликт передачи с этим планом
   const afterTransfer = p.causeType === WagonLocationCause.TRANSFER
   return {
@@ -110,21 +129,31 @@ export function planProblemPhrase(row: PlanProblem, p: WagonProblem): Phrase {
     params: {
       transfer: p.causeDt ? dayTime(p.causeDt) : '',
       where,
-      target: busy ? { key: 'в поезде {train}', params: { train: { bold: train.name } } } : station(p.needStation),
+      target: busy ? { key: 'в составе маршрута {trip}', params: { trip: link } } : station(p.needStation),
       when: dayTime(p.needDt),
       purpose,
     },
   }
 }
 
+type TripRouteLike = { id: number; trip: number; routeNumber: string; name: string; plannedDt: string }
+
+/** Ссылка на маршрут рейса во фразе: «655 • Астана-1 — Аркалык». */
+function tripRouteLink(tripRoute: TripRouteLike): Phrase {
+  return { trip: tripRoute.trip, tripRoute: tripRoute.id, text: tripRouteRefText(tripRoute) }
+}
+
 /** Встречная проблема фразой: план строки row забирает вагон у другого плана. */
-function takenPhrase(row: PlanProblem, p: WagonProblem, when: Phrase): Phrase {
-  const target: Phrase = p.trip
-    ? { key: 'рейсу {trip}', params: { trip: { trip: p.trip.id, train: p.train!.id, text: p.trip.trainNumber } } }
-    : p.train
-      ? { key: 'прицепке к поезду {train}', params: { train: { bold: p.train.name } } }
-      : t('передаче')
-  const cause = row.trip ? t('этот рейс') : t('этот план')
+function takenPhrase(
+  row: PlanProblem,
+  p: WagonProblem,
+  when: Phrase,
+  tripLink: (tripRoute: TripRouteLike) => Phrase,
+): Phrase {
+  const target: Phrase = p.tripRoute
+    ? { key: 'маршруту {trip}', params: { trip: tripLink(p.tripRoute) } }
+    : t('передаче')
+  const cause = row.tripRoute ? t('этот маршрут') : t('этот план')
   return p.locationType === null
     ? { key: 'нужен {target} {when}, а {cause} занимает вагон.', params: { target, when, cause } }
     : {
@@ -135,8 +164,7 @@ function takenPhrase(row: PlanProblem, p: WagonProblem, when: Phrase): Phrase {
 
 /** Где вагон нужен другому плану. */
 function takenNeedText(p: WagonProblem): string {
-  if (p.needStation !== null)
-    return t('на станции {place}', { place: dictManager.getValue('Station', p.needStation) })
+  if (p.needStation !== null) return t('на станции {place}', { place: dictManager.getValue('Station', p.needStation) })
   const place = placeText(p.needLocationType, p.needPlace)
   if (p.needLocationType === LocationType.DEPOT) return t('в депо {place}', { place })
   if (p.needLocationType === LocationType.YARD) return t('в парке отстоя {place}', { place })
@@ -148,19 +176,15 @@ function takenWhereText(p: WagonProblem): string {
   return p.locationType === LocationType.TRIP ? t('в рейсе') : wagonStandText(p)
 }
 
-/** Встречная проблема рейса двумя строками: кому ещё нужен вагон и куда этот рейс уводит вагон. */
+/** Встречная проблема маршрута рейса двумя строками: кому ещё нужен вагон и куда этот маршрут уводит вагон. */
 function takenLines(p: WagonProblem): string[] {
-  const target = p.trip
-    ? t('рейсу {trip}', { trip: tripRefDatedText(p.trip) })
-    : p.train
-      ? t('прицепке к поезду {train}', { train: p.train.name })
-      : t('передаче')
+  const target = p.tripRoute ? t('маршруту {trip}', { trip: tripRouteRefDatedText(p.tripRoute) }) : t('передаче')
   const when = formatDateTime(p.needDt)
   return p.locationType === null
-    ? [t('Вагон нужен и {target} с {when}', { target, when }), t('Этот рейс занимает вагон')]
+    ? [t('Вагон нужен и {target} с {when}', { target, when }), t('Этот маршрут занимает вагон')]
     : [
         t('Вагон нужен и {target} с {when} {needed}', { target, when, needed: takenNeedText(p) }),
-        t('Этот рейс увозит вагон: вагон окажется {where}', { where: takenWhereText(p) }),
+        t('Этот маршрут увозит вагон: вагон окажется {where}', { where: takenWhereText(p) }),
       ]
 }
 
@@ -169,13 +193,13 @@ function rivalLines(p: WagonProblem): string[] {
   const where = takenWhereText(p)
   const rival =
     p.causeType === WagonLocationCause.ARRIVAL
-      ? t('Вагон нужен и рейсу {trip}: тот рейс увозит вагон, вагон окажется {where}', {
-          trip: tripRefDatedText(p.causeTrip!),
+      ? t('Вагон нужен и маршруту {trip}: тот маршрут увозит вагон, вагон окажется {where}', {
+          trip: tripRouteRefDatedText(p.causeTripRoute!),
           where,
         })
       : p.causeType === WagonLocationCause.DETACH
-        ? t('Вагон участвует и в отцепке от поезда {train} {when}: вагон окажется {where}', {
-            train: p.causeTrain!.name,
+        ? t('Вагон участвует и в отцепке от маршрута {trip} {when}: вагон окажется {where}', {
+            trip: p.causeTripRoute ? tripRouteRefDatedText(p.causeTripRoute) : '',
             when: formatDateTime(p.causeDt),
             where,
           })
@@ -197,7 +221,7 @@ function rivalLines(p: WagonProblem): string[] {
 
 /**
  * Неготовность по расположению развёрнуто: где вагон окажется, когда и за счёт чего, затем где и когда он нужен; вагон,
- * который стоит на месте, — одной строкой «Находится …, а нужен …». Занятость в другом поезде — одной строкой
+ * который стоит на месте, — одной строкой «Находится …, а нужен …». Занятость в другом маршруте рейса — одной строкой
  * wagonProblemDetail. Справочники — как у wagonProblemText.
  */
 export function wagonProblemLines(p: WagonProblem): string[] {
@@ -230,35 +254,35 @@ function wagonStandText(p: WagonProblem): string {
 function wagonCauseText(p: WagonProblem): string {
   const station = (id: number | null) => (id === null ? t('не задана') : dictManager.getValue('Station', id))
   const time = p.causeDt ? formatDateTime(p.causeDt) : ''
-  const trip = p.causeTrip ? tripRefDatedText(p.causeTrip) : ''
+  const trip = p.causeTripRoute ? tripRouteRefDatedText(p.causeTripRoute) : ''
   if (p.causeType === WagonLocationCause.ARRIVAL)
-    return t('Окажется на станции {station}: {time} по плану туда прибывает рейс {trip}', {
+    return t('Окажется на станции {station}: {time} по плану туда прибывает маршрут {trip}', {
       station: station(p.station),
       time,
       trip,
     })
   if (p.causeType === WagonLocationCause.DETACH)
-    return t('Окажется на станции {station}: на {time} запланирована отцепка от поезда {train}', {
+    return t('Окажется на станции {station}: на {time} запланирована отцепка от маршрута {trip}', {
       station: station(p.station),
       time,
-      train: p.causeTrain!.name,
+      trip,
     })
   if (p.causeType === WagonLocationCause.TRANSFER)
     return t('Окажется {where}: на {time} запланирована передача', { where: wagonStandText(p), time })
   if (p.locationType === LocationType.TRIP)
     return p.causeDt
-      ? t('Окажется в рейсе: сейчас едет в рейсе {trip}, по плану прибытие {time} на станцию {station}', {
+      ? t('Окажется в рейсе: сейчас едет по маршруту {trip}, по плану прибытие {time} на станцию {station}', {
           trip,
           time,
           station: station(p.causeStation),
         })
-      : t('Окажется в рейсе: сейчас едет в рейсе {trip}', { trip })
+      : t('Окажется в рейсе: сейчас едет по маршруту {trip}', { trip })
   return ''
 }
 
 /**
- * Занятость вагона в другом поезде тремя частями: «На период рейса вагон будет занят в поезде Сборный-2», рейс этого
- * поезда (null — рейса нет) и «с 08.12 15:21 до 14.12 07:13». Рейс — отдельно, чтобы показать его ссылкой.
+ * Занятость вагона в другом маршруте рейса тремя частями: «На период рейса вагон будет занят в составе маршрута»,
+ * маршрут рейса и «с 08.12 15:21 до 14.12 07:13». Маршрут рейса — отдельно, чтобы показать его ссылкой.
  */
 export function wagonBusyParts(p: WagonProblem): {
   prefix: string
@@ -266,19 +290,22 @@ export function wagonBusyParts(p: WagonProblem): {
   tripText: string | null
   tail: string
 } {
-  const prefix = t(p.fact ? 'На период рейса вагон занят в поезде' : 'На период рейса вагон будет занят в поезде')
+  const prefix = t(
+    p.fact ? 'На период рейса вагон занят в составе маршрута' : 'На период рейса вагон будет занят в составе маршрута',
+  )
   const from = formatDateTime(p.dbeg)
   const tail = p.dend
     ? t('с {from} до {to}', { from, to: formatDateTime(p.dend) })
     : t('с {from}, отцепка не запланирована', { from })
-  return { prefix, head: `${prefix} ${p.train!.name}`, tripText: p.trip ? tripRefDatedText(p.trip) : null, tail }
+  const tripText = p.tripRoute ? tripRouteRefDatedText(p.tripRoute) : null
+  return { prefix, head: tripText ? `${prefix} ${tripText}` : prefix, tripText, tail }
 }
 
 /** Подробности неготовности без номера вагона — для ячейки в строке вагона. Справочники — как у wagonProblemText. */
 export function wagonProblemDetail(p: WagonProblem): string {
   if (p.wagonProblemType === WagonProblemType.BUSY) {
-    const { head, tripText, tail } = wagonBusyParts(p)
-    return tripText ? `${head} (${t('рейс {trip}', { trip: tripText })}) ${tail}` : `${head} ${tail}`
+    const { head, tail } = wagonBusyParts(p)
+    return `${head} ${tail}`
   }
   if (p.wagonProblemType === WagonProblemType.TAKEN) return takenLines(p).join('. ')
   if (p.competition) return rivalLines(p).join('. ')

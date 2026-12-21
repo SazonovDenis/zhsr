@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- Уведомления в Telegram: уникальность, внешние ключи, проверки, индексы -->
+
+    <!-- tg_chat -->
+    <changeSet id="07-telegram-indexes-uq_tg_chat_chat_id" author="zhsr">
+        <addUniqueConstraint tableName="tg_chat" columnNames="chat_id" constraintName="uq_tg_chat_chat_id"/>
+    </changeSet>
+
+    <changeSet id="07-telegram-indexes-fk_tg_chat_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="tg_chat" baseColumnNames="usr" constraintName="fk_tg_chat_usr"
+                                 referencedTableName="usr" referencedColumnNames="id"/>
+    </changeSet>
+
+    <!-- у сотрудника не больше одного действующего чата: подписка на другом телефоне отключает прежний чат -->
+    <changeSet id="07-telegram-indexes-ux_tg_chat_usr" author="zhsr">
+        <sql>create unique index ux_tg_chat_usr on tg_chat (usr) where usr is not null and not disabled</sql>
+    </changeSet>
+
+    <!-- tg_link_token -->
+    <changeSet id="07-telegram-indexes-uq_tg_link_token_token" author="zhsr">
+        <addUniqueConstraint tableName="tg_link_token" columnNames="token" constraintName="uq_tg_link_token_token"/>
+    </changeSet>
+
+    <changeSet id="07-telegram-indexes-fk_tg_link_token_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="tg_link_token" baseColumnNames="usr"
+                                 constraintName="fk_tg_link_token_usr" referencedTableName="usr"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <!-- tg_message -->
+    <changeSet id="07-telegram-indexes-fk_tg_message_tg_chat" author="zhsr">
+        <addForeignKeyConstraint baseTableName="tg_message" baseColumnNames="tg_chat"
+                                 constraintName="fk_tg_message_tg_chat" referencedTableName="tg_chat"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="07-telegram-indexes-uq_tg_message_tg_chat_dedup_key" author="zhsr">
+        <addUniqueConstraint tableName="tg_message" columnNames="tg_chat, dedup_key"
+                             constraintName="uq_tg_message_tg_chat_dedup_key"/>
+    </changeSet>
+
+    <changeSet id="07-telegram-indexes-ck_tg_message_result" author="zhsr">
+        <sql>
+            alter table tg_message add constraint ck_tg_message_result check (sent_dt is null or failed_dt is null)
+        </sql>
+    </changeSet>
+
+    <!-- ожидающие отправки: рассыльщик выбирает их по next_try_dt -->
+    <changeSet id="07-telegram-indexes-ix_tg_message_next_try_dt" author="zhsr">
+        <sql>
+            create index ix_tg_message_next_try_dt on tg_message (next_try_dt) where sent_dt is null and failed_dt is null
+        </sql>
+    </changeSet>
+
+    <!-- tg_trip_route_subscription -->
+    <changeSet id="07-telegram-indexes-fk_tg_trip_route_subscription_trip_route" author="zhsr">
+        <addForeignKeyConstraint baseTableName="tg_trip_route_subscription" baseColumnNames="trip_route"
+                                 constraintName="fk_tg_trip_route_subscription_trip_route"
+                                 referencedTableName="trip_route" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="07-telegram-indexes-fk_tg_trip_route_subscription_tg_chat" author="zhsr">
+        <addForeignKeyConstraint baseTableName="tg_trip_route_subscription" baseColumnNames="tg_chat"
+                                 constraintName="fk_tg_trip_route_subscription_tg_chat" referencedTableName="tg_chat"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="07-telegram-indexes-fk_tg_trip_route_subscription_wagon" author="zhsr">
+        <addForeignKeyConstraint baseTableName="tg_trip_route_subscription" baseColumnNames="wagon"
+                                 constraintName="fk_tg_trip_route_subscription_wagon" referencedTableName="wagon"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="07-telegram-indexes-uq_tg_trip_route_subscription_tg_chat_trip_route" author="zhsr">
+        <addUniqueConstraint tableName="tg_trip_route_subscription" columnNames="tg_chat, trip_route"
+                             constraintName="uq_tg_trip_route_subscription_tg_chat_trip_route"/>
+    </changeSet>
+
+    <!-- подписчики рейса: рассыльщик ищет их по рейсу, когда рейс отправился -->
+    <changeSet id="07-telegram-indexes-ix_tg_trip_route_subscription_trip_route" author="zhsr">
+        <createIndex tableName="tg_trip_route_subscription" indexName="ix_tg_trip_route_subscription_trip_route">
+            <column name="trip_route"/>
+        </createIndex>
+    </changeSet>
+
+</databaseChangeLog>

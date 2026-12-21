@@ -151,7 +151,7 @@ const rowMenu: RowMenuItem<RouteRow>[] = [
       void confirmDelete(
         'Удаление маршрута',
         'Удалить маршрут № {number} {name}?',
-        { number: r.trainNumber, name: r.name },
+        { number: r.routeNumber, name: r.name },
         () => deleteRoute(r.id),
       ).then((ok) => {
         if (ok) void load()

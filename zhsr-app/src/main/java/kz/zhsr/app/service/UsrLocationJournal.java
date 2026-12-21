@@ -31,21 +31,21 @@ public class UsrLocationJournal {
      *
      * @param locationType LocationType.STATION или LocationType.TRIP
      * @param station      станция, если locationType - станция; иначе null
-     * @param trip         рейс, если locationType - рейс; иначе null
+     * @param tripRoute    маршрут рейса, если locationType - рейс; иначе null
      */
-    public void move(List<Long> usrs, OffsetDateTime time, long locationType, Long station, Long trip)
+    public void move(List<Long> usrs, OffsetDateTime time, long locationType, Long station, Long tripRoute)
             throws Exception {
         if (usrs.isEmpty()) {
             return;
         }
         db.execSql(UsrLocationSql.closeCurrent(), Map.of("usrs", usrs, "time", time));
         for (Long usr : usrs) {
-            insert(usr, time, locationType, station, null, null, trip);
+            insert(usr, time, locationType, station, null, null, tripRoute);
         }
     }
 
     /**
-     * Перевести сотрудников в расположение после прибытия рейса на станцию station временем time: у сотрудника с
+     * Перевести сотрудников в расположение после прибытия маршрута рейса на станцию station временем time: у сотрудника с
      * принадлежностью депо или парк отстоя, которые в том же узле (участке), что и станция, - это депо или парк; у
      * остальных (принадлежность станция, участок, филиал, депо и парк другого узла) - станция.
      */
@@ -69,7 +69,7 @@ public class UsrLocationJournal {
     }
 
     private void insert(long usr, OffsetDateTime time, long locationType, Long station, Long depot, Long yard,
-                        Long trip) throws Exception {
+                        Long tripRoute) throws Exception {
         Map<String, Object> rec = new HashMap<>();
         rec.put("usr", usr);
         rec.put("dbeg", time);
@@ -77,7 +77,7 @@ public class UsrLocationJournal {
         rec.put("station", station);
         rec.put("depot", depot);
         rec.put("yard", yard);
-        rec.put("trip", trip);
+        rec.put("trip_route", tripRoute);
         db.insertRec("usr_location", rec);
     }
 

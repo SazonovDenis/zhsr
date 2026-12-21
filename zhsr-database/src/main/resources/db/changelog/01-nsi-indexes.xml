@@ -6,13 +6,50 @@
                             http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
         objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
 
-    <!-- НСИ: уникальность кодов и номеров, внешние ключи -->
+    <!-- НСИ: уникальность кодов и номеров, внешние ключи, проверки, индексы -->
 
-    <!-- для запрета пересечения периодов: usr_depot, usr_category, журналы -->
-    <changeSet id="01-nsi-indexes-btree_gist" author="zhsr">
+    <!-- для запрета пересечения периодов: usr_relation, wagon_relation, журналы -->
+    <changeSet id="01-nsi-indexes-extension-btree_gist" author="zhsr">
         <sql>create extension if not exists btree_gist</sql>
     </changeSet>
 
+    <!-- у сотрудника периоды категорий одного слоя не пересекаются (категории разных слоёв - независимы) -->
+    <changeSet id="01-nsi-indexes-function-tr_usr_category_overlap" author="zhsr">
+        <sql splitStatements="false">
+            create function tr_usr_category_overlap() returns trigger language plpgsql as $$
+                begin
+                    if exists (select 1 from usr_category
+                               join category_type on category_type.id = usr_category.category_type
+                               where usr_category.usr = new.usr and usr_category.id &lt;&gt; new.id
+                                 and category_type.kind = (select kind from category_type where id = new.category_type)
+                                 and tstzrange(usr_category.dbeg, usr_category.dend) &amp;&amp; tstzrange(new.dbeg, new.dend)) then
+                        raise exception 'ex_usr_category_overlap: периоды категорий сотрудника одного слоя пересекаются'
+                            using errcode = '23P01', constraint = 'ex_usr_category_overlap';
+                    end if;
+                    return new;
+                end $$;
+                create trigger tr_usr_category_overlap before insert or update on usr_category
+                    for each row execute function tr_usr_category_overlap()
+        </sql>
+    </changeSet>
+
+    <!-- слой категории, на которую есть привязки, не меняется -->
+    <changeSet id="01-nsi-indexes-function-tr_category_type_kind" author="zhsr">
+        <sql splitStatements="false">
+            create function tr_category_type_kind() returns trigger language plpgsql as $$
+                begin
+                    if new.kind &lt;&gt; old.kind and exists (select 1 from usr_category where category_type = new.id) then
+                        raise exception 'ck_category_type_kind: у категории есть привязки сотрудников, слой не меняется'
+                            using errcode = '23514', constraint = 'ck_category_type_kind';
+                    end if;
+                    return new;
+                end $$;
+                create trigger tr_category_type_kind before update on category_type
+                    for each row execute function tr_category_type_kind()
+        </sql>
+    </changeSet>
+
+    <!-- usr -->
     <changeSet id="01-nsi-indexes-uq_usr_login" author="zhsr">
         <addUniqueConstraint tableName="usr" columnNames="login" constraintName="uq_usr_login"/>
     </changeSet>
@@ -22,47 +59,49 @@
         <sql>alter table usr add constraint ck_usr_phone check (phone ~ '^\+7[0-9]{10}$')</sql>
     </changeSet>
 
-    <changeSet id="01-nsi-indexes-uq_transport_type_code" author="zhsr">
-        <addUniqueConstraint tableName="transport_type" columnNames="code" constraintName="uq_transport_type_code"/>
+    <changeSet id="01-nsi-indexes-fk_usr_organization" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr" baseColumnNames="organization" constraintName="fk_usr_organization"
+                                 referencedTableName="organization" referencedColumnNames="id"/>
     </changeSet>
 
-    <changeSet id="01-nsi-indexes-uq_location_type_code" author="zhsr">
-        <addUniqueConstraint tableName="location_type" columnNames="code" constraintName="uq_location_type_code"/>
+    <changeSet id="01-nsi-indexes-ix_usr_organization" author="zhsr">
+        <createIndex tableName="usr" indexName="ix_usr_organization">
+            <column name="organization"/>
+        </createIndex>
     </changeSet>
 
-    <changeSet id="01-nsi-indexes-uq_trip_status_type_code" author="zhsr">
-        <addUniqueConstraint tableName="trip_status_type" columnNames="code" constraintName="uq_trip_status_type_code"/>
+    <changeSet id="01-nsi-indexes-ck_usr_login_password" author="zhsr">
+        <sql>
+            alter table usr add constraint ck_usr_login_password check ((login is null) = (password_hash is null))
+        </sql>
     </changeSet>
 
-    <changeSet id="01-nsi-indexes-uq_crew_duty_type_code" author="zhsr">
-        <addUniqueConstraint tableName="crew_duty_type" columnNames="code" constraintName="uq_crew_duty_type_code"/>
-    </changeSet>
-
-    <changeSet id="01-nsi-indexes-uq_act_status_type_code" author="zhsr">
-        <addUniqueConstraint tableName="act_status_type" columnNames="code" constraintName="uq_act_status_type_code"/>
-    </changeSet>
-
-    <changeSet id="01-nsi-indexes-uq_work_type_code" author="zhsr">
-        <addUniqueConstraint tableName="work_type" columnNames="code" constraintName="uq_work_type_code"/>
-    </changeSet>
-
-    <changeSet id="01-nsi-indexes-uq_wagon_status_type_code" author="zhsr">
-        <addUniqueConstraint tableName="wagon_status_type" columnNames="code" constraintName="uq_wagon_status_type_code"/>
-    </changeSet>
-
+    <!-- station -->
     <changeSet id="01-nsi-indexes-uq_station_code" author="zhsr">
         <addUniqueConstraint tableName="station" columnNames="code" constraintName="uq_station_code"/>
     </changeSet>
 
-    <!-- stage -->
+    <changeSet id="01-nsi-indexes-fk_station_section" author="zhsr">
+        <addForeignKeyConstraint baseTableName="station" baseColumnNames="section" constraintName="fk_station_section"
+                                 referencedTableName="section" referencedColumnNames="id"/>
+    </changeSet>
 
+    <changeSet id="01-nsi-indexes-ix_station_section" author="zhsr">
+        <createIndex tableName="station" indexName="ix_station_section">
+            <column name="section"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- stage -->
     <changeSet id="01-nsi-indexes-uq_stage_from_station_to_station" author="zhsr">
-        <addUniqueConstraint tableName="stage" columnNames="from_station, to_station" constraintName="uq_stage_from_station_to_station"/>
+        <addUniqueConstraint tableName="stage" columnNames="from_station, to_station"
+                             constraintName="uq_stage_from_station_to_station"/>
     </changeSet>
 
     <changeSet id="01-nsi-indexes-fk_stage_from_station" author="zhsr">
-        <addForeignKeyConstraint baseTableName="stage" baseColumnNames="from_station" constraintName="fk_stage_from_station"
-                                 referencedTableName="station" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="stage" baseColumnNames="from_station"
+                                 constraintName="fk_stage_from_station" referencedTableName="station"
+                                 referencedColumnNames="id"/>
     </changeSet>
 
     <changeSet id="01-nsi-indexes-fk_stage_to_station" author="zhsr">
@@ -85,49 +124,90 @@
         <sql>alter table stage add constraint ck_stage_km check (km &gt; 0)</sql>
     </changeSet>
 
+    <!-- stage_point -->
     <changeSet id="01-nsi-indexes-uq_stage_point_stage_seq" author="zhsr">
         <addUniqueConstraint tableName="stage_point" columnNames="stage, seq" constraintName="uq_stage_point_stage_seq"/>
     </changeSet>
 
     <changeSet id="01-nsi-indexes-fk_stage_point_stage" author="zhsr">
-        <addForeignKeyConstraint baseTableName="stage_point" baseColumnNames="stage" constraintName="fk_stage_point_stage"
-                                 referencedTableName="stage" referencedColumnNames="id" onDelete="CASCADE"/>
+        <addForeignKeyConstraint baseTableName="stage_point" baseColumnNames="stage"
+                                 constraintName="fk_stage_point_stage" referencedTableName="stage"
+                                 referencedColumnNames="id" onDelete="CASCADE"/>
     </changeSet>
 
-    <!-- deferrable: станции ссылаются на точки перегонов, а точки - через перегоны на станции; данные загружаются
-         одной транзакцией (prepare/db-reset), ссылка проверяется при её завершении -->
-    <changeSet id="01-nsi-indexes-fk_station_stage_point" author="zhsr">
-        <addForeignKeyConstraint baseTableName="station" baseColumnNames="stage_point" constraintName="fk_station_stage_point"
-                                 referencedTableName="stage_point" referencedColumnNames="id"
-                                 deferrable="true" initiallyDeferred="true"/>
-    </changeSet>
-
+    <!-- depot -->
     <changeSet id="01-nsi-indexes-uq_depot_code" author="zhsr">
         <addUniqueConstraint tableName="depot" columnNames="code" constraintName="uq_depot_code"/>
     </changeSet>
 
-    <changeSet id="01-nsi-indexes-fk_depot_station" author="zhsr">
-        <addForeignKeyConstraint baseTableName="depot" baseColumnNames="station" constraintName="fk_depot_station"
-                                 referencedTableName="station" referencedColumnNames="id"/>
+    <changeSet id="01-nsi-indexes-fk_depot_section" author="zhsr">
+        <addForeignKeyConstraint baseTableName="depot" baseColumnNames="section" constraintName="fk_depot_section"
+                                 referencedTableName="section" referencedColumnNames="id"/>
     </changeSet>
 
+    <changeSet id="01-nsi-indexes-ix_depot_section" author="zhsr">
+        <createIndex tableName="depot" indexName="ix_depot_section">
+            <column name="section"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- yard -->
     <changeSet id="01-nsi-indexes-uq_yard_code" author="zhsr">
         <addUniqueConstraint tableName="yard" columnNames="code" constraintName="uq_yard_code"/>
     </changeSet>
 
-    <changeSet id="01-nsi-indexes-fk_yard_station" author="zhsr">
-        <addForeignKeyConstraint baseTableName="yard" baseColumnNames="station" constraintName="fk_yard_station"
-                                 referencedTableName="station" referencedColumnNames="id"/>
+    <changeSet id="01-nsi-indexes-fk_yard_section" author="zhsr">
+        <addForeignKeyConstraint baseTableName="yard" baseColumnNames="section" constraintName="fk_yard_section"
+                                 referencedTableName="section" referencedColumnNames="id"/>
     </changeSet>
 
+    <changeSet id="01-nsi-indexes-ix_yard_section" author="zhsr">
+        <createIndex tableName="yard" indexName="ix_yard_section">
+            <column name="section"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- transport_type -->
+    <changeSet id="01-nsi-indexes-uq_transport_type_code" author="zhsr">
+        <addUniqueConstraint tableName="transport_type" columnNames="code" constraintName="uq_transport_type_code"/>
+    </changeSet>
+
+    <!-- location_type -->
+    <changeSet id="01-nsi-indexes-uq_location_type_code" author="zhsr">
+        <addUniqueConstraint tableName="location_type" columnNames="code" constraintName="uq_location_type_code"/>
+    </changeSet>
+
+    <!-- trip_status_type -->
+    <changeSet id="01-nsi-indexes-uq_trip_status_type_code" author="zhsr">
+        <addUniqueConstraint tableName="trip_status_type" columnNames="code" constraintName="uq_trip_status_type_code"/>
+    </changeSet>
+
+    <!-- crew_duty_type -->
+    <changeSet id="01-nsi-indexes-uq_crew_duty_type_code" author="zhsr">
+        <addUniqueConstraint tableName="crew_duty_type" columnNames="code" constraintName="uq_crew_duty_type_code"/>
+    </changeSet>
+
+    <!-- work_type -->
+    <changeSet id="01-nsi-indexes-uq_work_type_code" author="zhsr">
+        <addUniqueConstraint tableName="work_type" columnNames="code" constraintName="uq_work_type_code"/>
+    </changeSet>
+
+    <!-- wagon_status_type -->
+    <changeSet id="01-nsi-indexes-uq_wagon_status_type_code" author="zhsr">
+        <addUniqueConstraint tableName="wagon_status_type" columnNames="code" constraintName="uq_wagon_status_type_code"/>
+    </changeSet>
+
+    <!-- wagon_type -->
     <changeSet id="01-nsi-indexes-uq_wagon_type_code" author="zhsr">
         <addUniqueConstraint tableName="wagon_type" columnNames="code" constraintName="uq_wagon_type_code"/>
     </changeSet>
 
+    <!-- model_type -->
     <changeSet id="01-nsi-indexes-uq_model_type_code" author="zhsr">
         <addUniqueConstraint tableName="model_type" columnNames="code" constraintName="uq_model_type_code"/>
     </changeSet>
 
+    <!-- wagon -->
     <changeSet id="01-nsi-indexes-uq_wagon_number" author="zhsr">
         <addUniqueConstraint tableName="wagon" columnNames="number" constraintName="uq_wagon_number"/>
     </changeSet>
@@ -140,11 +220,6 @@
         <sql>alter table wagon add constraint ck_wagon_initial_run_km check (initial_run_km &gt;= 0)</sql>
     </changeSet>
 
-    <changeSet id="01-nsi-indexes-fk_wagon_depot" author="zhsr">
-        <addForeignKeyConstraint baseTableName="wagon" baseColumnNames="depot" constraintName="fk_wagon_depot"
-                                 referencedTableName="depot" referencedColumnNames="id"/>
-    </changeSet>
-
     <changeSet id="01-nsi-indexes-fk_wagon_wagon_type" author="zhsr">
         <addForeignKeyConstraint baseTableName="wagon" baseColumnNames="wagon_type" constraintName="fk_wagon_wagon_type"
                                  referencedTableName="wagon_type" referencedColumnNames="id"/>
@@ -155,87 +230,119 @@
                                  referencedTableName="model_type" referencedColumnNames="id"/>
     </changeSet>
 
-    <changeSet id="01-nsi-indexes-uq_route_train_number" author="zhsr">
-        <addUniqueConstraint tableName="route" columnNames="train_number" constraintName="uq_route_train_number"/>
-    </changeSet>
-
+    <!-- route -->
     <changeSet id="01-nsi-indexes-ck_route_period" author="zhsr">
         <sql>alter table route add constraint ck_route_period check (dend is null or dend &gt;= dbeg)</sql>
     </changeSet>
 
     <changeSet id="01-nsi-indexes-fk_route_transport_type" author="zhsr">
-        <addForeignKeyConstraint baseTableName="route" baseColumnNames="transport_type" constraintName="fk_route_transport_type"
-                                 referencedTableName="transport_type" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="route" baseColumnNames="transport_type"
+                                 constraintName="fk_route_transport_type" referencedTableName="transport_type"
+                                 referencedColumnNames="id"/>
     </changeSet>
 
+    <changeSet id="01-nsi-indexes-uq_route_route_number" author="zhsr">
+        <addUniqueConstraint tableName="route" columnNames="route_number" constraintName="uq_route_route_number"/>
+    </changeSet>
+
+    <!-- route_station -->
     <changeSet id="01-nsi-indexes-uq_route_station_route_seq" author="zhsr">
-        <addUniqueConstraint tableName="route_station" columnNames="route, seq" constraintName="uq_route_station_route_seq"/>
+        <addUniqueConstraint tableName="route_station" columnNames="route, seq"
+                             constraintName="uq_route_station_route_seq"/>
     </changeSet>
 
     <!-- остановки маршрута удаляются вместе с маршрутом -->
     <!-- время станции маршрута: хотя бы одно из двух; неотрицательное; отправление не раньше прибытия -->
     <changeSet id="01-nsi-indexes-ck_route_station_time" author="zhsr">
-        <sql>alter table route_station add constraint ck_route_station_time check ((arrival_min is not null or departure_min is not null) and arrival_min &gt;= 0 and departure_min &gt;= 0 and departure_min &gt;= arrival_min)</sql>
+        <sql>
+            alter table route_station add constraint ck_route_station_time check ((arrival_min is not null or departure_min is not null) and arrival_min &gt;= 0 and departure_min &gt;= 0 and departure_min &gt;= arrival_min)
+        </sql>
     </changeSet>
 
     <changeSet id="01-nsi-indexes-fk_route_station_route" author="zhsr">
-        <addForeignKeyConstraint baseTableName="route_station" baseColumnNames="route" constraintName="fk_route_station_route"
-                                 referencedTableName="route" referencedColumnNames="id" onDelete="CASCADE"/>
+        <addForeignKeyConstraint baseTableName="route_station" baseColumnNames="route"
+                                 constraintName="fk_route_station_route" referencedTableName="route"
+                                 referencedColumnNames="id" onDelete="CASCADE"/>
     </changeSet>
 
     <changeSet id="01-nsi-indexes-fk_route_station_station" author="zhsr">
-        <addForeignKeyConstraint baseTableName="route_station" baseColumnNames="station" constraintName="fk_route_station_station"
-                                 referencedTableName="station" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="route_station" baseColumnNames="station"
+                                 constraintName="fk_route_station_station" referencedTableName="station"
+                                 referencedColumnNames="id"/>
     </changeSet>
 
+    <!-- request_status_type -->
     <changeSet id="01-nsi-indexes-uq_request_status_type_code" author="zhsr">
-        <addUniqueConstraint tableName="request_status_type" columnNames="code" constraintName="uq_request_status_type_code"/>
+        <addUniqueConstraint tableName="request_status_type" columnNames="code"
+                             constraintName="uq_request_status_type_code"/>
     </changeSet>
 
+    <!-- severity_type -->
     <changeSet id="01-nsi-indexes-uq_severity_type_code" author="zhsr">
         <addUniqueConstraint tableName="severity_type" columnNames="code" constraintName="uq_severity_type_code"/>
     </changeSet>
 
+    <!-- service -->
     <changeSet id="01-nsi-indexes-uq_service_code" author="zhsr">
         <addUniqueConstraint tableName="service" columnNames="code" constraintName="uq_service_code"/>
     </changeSet>
 
+    <!-- fault_group_type -->
     <changeSet id="01-nsi-indexes-uq_fault_group_type_code" author="zhsr">
         <addUniqueConstraint tableName="fault_group_type" columnNames="code" constraintName="uq_fault_group_type_code"/>
     </changeSet>
 
+    <!-- fault_type -->
     <changeSet id="01-nsi-indexes-uq_fault_type_code" author="zhsr">
         <addUniqueConstraint tableName="fault_type" columnNames="code" constraintName="uq_fault_type_code"/>
     </changeSet>
 
     <changeSet id="01-nsi-indexes-fk_fault_type_fault_group_type" author="zhsr">
-        <addForeignKeyConstraint baseTableName="fault_type" baseColumnNames="fault_group_type" constraintName="fk_fault_type_fault_group_type"
-                                 referencedTableName="fault_group_type" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="fault_type" baseColumnNames="fault_group_type"
+                                 constraintName="fk_fault_type_fault_group_type" referencedTableName="fault_group_type"
+                                 referencedColumnNames="id"/>
     </changeSet>
 
     <changeSet id="01-nsi-indexes-fk_fault_type_severity_type" author="zhsr">
-        <addForeignKeyConstraint baseTableName="fault_type" baseColumnNames="severity_type" constraintName="fk_fault_type_severity_type"
-                                 referencedTableName="severity_type" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="fault_type" baseColumnNames="severity_type"
+                                 constraintName="fk_fault_type_severity_type" referencedTableName="severity_type"
+                                 referencedColumnNames="id"/>
     </changeSet>
 
     <changeSet id="01-nsi-indexes-fk_fault_type_service" author="zhsr">
-        <addForeignKeyConstraint baseTableName="fault_type" baseColumnNames="service" constraintName="fk_fault_type_service"
-                                 referencedTableName="service" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="fault_type" baseColumnNames="service"
+                                 constraintName="fk_fault_type_service" referencedTableName="service"
+                                 referencedColumnNames="id"/>
     </changeSet>
 
+    <!-- fault_type_favorite -->
+    <!-- fault_type_favorite: неисправность в избранном - один раз; удаляется вместе с неисправностью -->
+    <changeSet id="01-nsi-indexes-uq_fault_type_favorite_fault_type" author="zhsr">
+        <addUniqueConstraint tableName="fault_type_favorite" columnNames="fault_type"
+                             constraintName="uq_fault_type_favorite_fault_type"/>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-fk_fault_type_favorite_fault_type" author="zhsr">
+        <addForeignKeyConstraint baseTableName="fault_type_favorite" baseColumnNames="fault_type"
+                                 constraintName="fk_fault_type_favorite_fault_type" referencedTableName="fault_type"
+                                 referencedColumnNames="id" onDelete="CASCADE"/>
+    </changeSet>
+
+    <!-- role_type -->
     <changeSet id="01-nsi-indexes-uq_role_type_code" author="zhsr">
         <addUniqueConstraint tableName="role_type" columnNames="code" constraintName="uq_role_type_code"/>
     </changeSet>
 
     <changeSet id="01-nsi-indexes-fk_role_type_service" author="zhsr">
-        <addForeignKeyConstraint baseTableName="role_type" baseColumnNames="service" constraintName="fk_role_type_service"
-                                 referencedTableName="service" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="role_type" baseColumnNames="service"
+                                 constraintName="fk_role_type_service" referencedTableName="service"
+                                 referencedColumnNames="id"/>
     </changeSet>
 
     <!-- usr_role -->
-
     <changeSet id="01-nsi-indexes-uq_usr_role_usr_role_type" author="zhsr">
-        <addUniqueConstraint tableName="usr_role" columnNames="usr, role_type" constraintName="uq_usr_role_usr_role_type"/>
+        <addUniqueConstraint tableName="usr_role" columnNames="usr, role_type"
+                             constraintName="uq_usr_role_usr_role_type"/>
     </changeSet>
 
     <changeSet id="01-nsi-indexes-fk_usr_role_usr" author="zhsr">
@@ -244,73 +351,300 @@
     </changeSet>
 
     <changeSet id="01-nsi-indexes-fk_usr_role_role_type" author="zhsr">
-        <addForeignKeyConstraint baseTableName="usr_role" baseColumnNames="role_type" constraintName="fk_usr_role_role_type"
-                                 referencedTableName="role_type" referencedColumnNames="id"/>
-    </changeSet>
-
-    <!-- usr_depot -->
-
-    <changeSet id="01-nsi-indexes-fk_usr_depot_usr" author="zhsr">
-        <addForeignKeyConstraint baseTableName="usr_depot" baseColumnNames="usr" constraintName="fk_usr_depot_usr"
-                                 referencedTableName="usr" referencedColumnNames="id"/>
-    </changeSet>
-
-    <changeSet id="01-nsi-indexes-fk_usr_depot_depot" author="zhsr">
-        <addForeignKeyConstraint baseTableName="usr_depot" baseColumnNames="depot" constraintName="fk_usr_depot_depot"
-                                 referencedTableName="depot" referencedColumnNames="id"/>
-    </changeSet>
-
-    <changeSet id="01-nsi-indexes-ix_usr_depot_depot" author="zhsr">
-        <createIndex tableName="usr_depot" indexName="ix_usr_depot_depot">
-            <column name="depot"/>
-        </createIndex>
-    </changeSet>
-
-    <changeSet id="01-nsi-indexes-ck_usr_depot_period" author="zhsr">
-        <sql>alter table usr_depot add constraint ck_usr_depot_period check (dend is null or dend &gt; dbeg)</sql>
-    </changeSet>
-
-    <!-- сотрудник в каждый момент работает не больше чем в одном депо -->
-    <changeSet id="01-nsi-indexes-ex_usr_depot_overlap" author="zhsr">
-        <sql>alter table usr_depot add constraint ex_usr_depot_overlap exclude using gist (usr with =, tstzrange(dbeg, dend) with &amp;&amp;)</sql>
-    </changeSet>
-
-    <!-- category_type -->
-
-    <changeSet id="01-nsi-indexes-uq_category_type_code" author="zhsr">
-        <addUniqueConstraint tableName="category_type" columnNames="code" constraintName="uq_category_type_code"/>
+        <addForeignKeyConstraint baseTableName="usr_role" baseColumnNames="role_type"
+                                 constraintName="fk_usr_role_role_type" referencedTableName="role_type"
+                                 referencedColumnNames="id"/>
     </changeSet>
 
     <!-- usr_category -->
-
     <changeSet id="01-nsi-indexes-fk_usr_category_usr" author="zhsr">
         <addForeignKeyConstraint baseTableName="usr_category" baseColumnNames="usr" constraintName="fk_usr_category_usr"
                                  referencedTableName="usr" referencedColumnNames="id"/>
-    </changeSet>
-
-    <changeSet id="01-nsi-indexes-fk_usr_category_category_type" author="zhsr">
-        <addForeignKeyConstraint baseTableName="usr_category" baseColumnNames="category_type" constraintName="fk_usr_category_category_type"
-                                 referencedTableName="category_type" referencedColumnNames="id"/>
     </changeSet>
 
     <changeSet id="01-nsi-indexes-ck_usr_category_period" author="zhsr">
         <sql>alter table usr_category add constraint ck_usr_category_period check (dend is null or dend &gt; dbeg)</sql>
     </changeSet>
 
-    <!-- у сотрудника в каждый момент не больше одной категории -->
-    <changeSet id="01-nsi-indexes-ex_usr_category_overlap" author="zhsr">
-        <sql>alter table usr_category add constraint ex_usr_category_overlap exclude using gist (usr with =, tstzrange(dbeg, dend) with &amp;&amp;)</sql>
+    <changeSet id="01-nsi-indexes-ix_usr_category_category_type" author="zhsr">
+        <createIndex tableName="usr_category" indexName="ix_usr_category_category_type">
+            <column name="category_type"/>
+        </createIndex>
     </changeSet>
 
-    <!-- fault_type_favorite: неисправность в избранном - один раз; удаляется вместе с неисправностью -->
-
-    <changeSet id="01-nsi-indexes-uq_fault_type_favorite_fault_type" author="zhsr">
-        <addUniqueConstraint tableName="fault_type_favorite" columnNames="fault_type" constraintName="uq_fault_type_favorite_fault_type"/>
+    <changeSet id="01-nsi-indexes-fk_usr_category_category_type" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr_category" baseColumnNames="category_type"
+                                 constraintName="fk_usr_category_category_type" referencedTableName="category_type"
+                                 referencedColumnNames="id"/>
     </changeSet>
 
-    <changeSet id="01-nsi-indexes-fk_fault_type_favorite_fault_type" author="zhsr">
-        <addForeignKeyConstraint baseTableName="fault_type_favorite" baseColumnNames="fault_type" constraintName="fk_fault_type_favorite_fault_type"
-                                 referencedTableName="fault_type" referencedColumnNames="id" onDelete="CASCADE"/>
+    <!-- dict_version -->
+    <changeSet id="01-nsi-indexes-uq_dict_version_name" author="zhsr">
+        <addUniqueConstraint tableName="dict_version" columnNames="name" constraintName="uq_dict_version_name"/>
+    </changeSet>
+
+    <!-- db_info -->
+    <changeSet id="01-nsi-indexes-uq_db_info_db_guid" author="zhsr">
+        <addUniqueConstraint tableName="db_info" columnNames="db_guid" constraintName="uq_db_info_db_guid"/>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-fk_db_info_organization" author="zhsr">
+        <addForeignKeyConstraint baseTableName="db_info" baseColumnNames="organization"
+                                 constraintName="fk_db_info_organization" referencedTableName="organization"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <!-- station_point -->
+    <changeSet id="01-nsi-indexes-uq_station_point_station" author="zhsr">
+        <addUniqueConstraint tableName="station_point" columnNames="station" constraintName="uq_station_point_station"/>
+    </changeSet>
+
+    <!-- точка удаляется вместе со станцией -->
+    <changeSet id="01-nsi-indexes-fk_station_point_station" author="zhsr">
+        <addForeignKeyConstraint baseTableName="station_point" baseColumnNames="station"
+                                 constraintName="fk_station_point_station" referencedTableName="station"
+                                 referencedColumnNames="id" onDelete="CASCADE"/>
+    </changeSet>
+
+    <!-- section -->
+    <changeSet id="01-nsi-indexes-uq_section_code" author="zhsr">
+        <addUniqueConstraint tableName="section" columnNames="code" constraintName="uq_section_code"/>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-ck_section_point" author="zhsr">
+        <sql>alter table section add constraint ck_section_point check ((x is null) = (y is null))</sql>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-fk_section_branch" author="zhsr">
+        <addForeignKeyConstraint baseTableName="section" baseColumnNames="branch" constraintName="fk_section_branch"
+                                 referencedTableName="branch" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-ix_section_branch" author="zhsr">
+        <createIndex tableName="section" indexName="ix_section_branch">
+            <column name="branch"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- usr_relation -->
+    <changeSet id="01-nsi-indexes-fk_usr_relation_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr_relation" baseColumnNames="usr" constraintName="fk_usr_relation_usr"
+                                 referencedTableName="usr" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-fk_usr_relation_depot" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr_relation" baseColumnNames="depot"
+                                 constraintName="fk_usr_relation_depot" referencedTableName="depot"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-fk_usr_relation_section" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr_relation" baseColumnNames="section"
+                                 constraintName="fk_usr_relation_section" referencedTableName="section"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-ix_usr_relation_depot" author="zhsr">
+        <createIndex tableName="usr_relation" indexName="ix_usr_relation_depot">
+            <column name="depot"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-ix_usr_relation_section" author="zhsr">
+        <createIndex tableName="usr_relation" indexName="ix_usr_relation_section">
+            <column name="section"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-ck_usr_relation_period" author="zhsr">
+        <sql>alter table usr_relation add constraint ck_usr_relation_period check (dend is null or dend &gt; dbeg)</sql>
+    </changeSet>
+
+    <!-- у сотрудника одна текущая запись -->
+    <changeSet id="01-nsi-indexes-ux_usr_relation_current" author="zhsr">
+        <sql>create unique index ux_usr_relation_current on usr_relation (usr) where dend is null</sql>
+    </changeSet>
+
+    <!-- периоды сотрудника не пересекаются -->
+    <changeSet id="01-nsi-indexes-ex_usr_relation_overlap" author="zhsr">
+        <sql>
+            alter table usr_relation add constraint ex_usr_relation_overlap exclude using gist (usr with =, tstzrange(dbeg, dend) with &amp;&amp;)
+        </sql>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-fk_usr_relation_branch" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr_relation" baseColumnNames="branch"
+                                 constraintName="fk_usr_relation_branch" referencedTableName="branch"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-ix_usr_relation_branch" author="zhsr">
+        <createIndex tableName="usr_relation" indexName="ix_usr_relation_branch">
+            <column name="branch"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-fk_usr_relation_station" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr_relation" baseColumnNames="station"
+                                 constraintName="fk_usr_relation_station" referencedTableName="station"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-fk_usr_relation_yard" author="zhsr">
+        <addForeignKeyConstraint baseTableName="usr_relation" baseColumnNames="yard"
+                                 constraintName="fk_usr_relation_yard" referencedTableName="yard"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-ix_usr_relation_station" author="zhsr">
+        <createIndex tableName="usr_relation" indexName="ix_usr_relation_station">
+            <column name="station"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-ix_usr_relation_yard" author="zhsr">
+        <createIndex tableName="usr_relation" indexName="ix_usr_relation_yard">
+            <column name="yard"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-ck_usr_relation_one" author="zhsr">
+        <sql>
+            alter table usr_relation add constraint ck_usr_relation_one
+                check (num_nonnulls(depot, branch, section, station, yard) = 1)
+        </sql>
+    </changeSet>
+
+    <!-- wagon_relation -->
+    <changeSet id="01-nsi-indexes-fk_wagon_relation_wagon" author="zhsr">
+        <addForeignKeyConstraint baseTableName="wagon_relation" baseColumnNames="wagon"
+                                 constraintName="fk_wagon_relation_wagon" referencedTableName="wagon"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-fk_wagon_relation_depot" author="zhsr">
+        <addForeignKeyConstraint baseTableName="wagon_relation" baseColumnNames="depot"
+                                 constraintName="fk_wagon_relation_depot" referencedTableName="depot"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-fk_wagon_relation_section" author="zhsr">
+        <addForeignKeyConstraint baseTableName="wagon_relation" baseColumnNames="section"
+                                 constraintName="fk_wagon_relation_section" referencedTableName="section"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-ix_wagon_relation_depot" author="zhsr">
+        <createIndex tableName="wagon_relation" indexName="ix_wagon_relation_depot">
+            <column name="depot"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-ix_wagon_relation_section" author="zhsr">
+        <createIndex tableName="wagon_relation" indexName="ix_wagon_relation_section">
+            <column name="section"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-ck_wagon_relation_period" author="zhsr">
+        <sql>
+            alter table wagon_relation add constraint ck_wagon_relation_period check (dend is null or dend &gt; dbeg)
+        </sql>
+    </changeSet>
+
+    <!-- принадлежность: ровно одно из депо и участка -->
+    <changeSet id="01-nsi-indexes-ck_wagon_relation_one" author="zhsr">
+        <sql>
+            alter table wagon_relation add constraint ck_wagon_relation_one check (num_nonnulls(depot, section) = 1)
+        </sql>
+    </changeSet>
+
+    <!-- у вагона одна текущая запись -->
+    <changeSet id="01-nsi-indexes-ux_wagon_relation_current" author="zhsr">
+        <sql>create unique index ux_wagon_relation_current on wagon_relation (wagon) where dend is null</sql>
+    </changeSet>
+
+    <!-- периоды вагона не пересекаются -->
+    <changeSet id="01-nsi-indexes-ex_wagon_relation_overlap" author="zhsr">
+        <sql>
+            alter table wagon_relation add constraint ex_wagon_relation_overlap exclude using gist (wagon with =, tstzrange(dbeg, dend) with &amp;&amp;)
+        </sql>
+    </changeSet>
+
+    <!-- route_wagon -->
+    <changeSet id="01-nsi-indexes-uq_route_wagon_route_wagon" author="zhsr">
+        <addUniqueConstraint tableName="route_wagon" columnNames="route, wagon"
+                             constraintName="uq_route_wagon_route_wagon"/>
+    </changeSet>
+
+    <!-- вагоны назначения удаляются вместе с маршрутом -->
+    <changeSet id="01-nsi-indexes-fk_route_wagon_route" author="zhsr">
+        <addForeignKeyConstraint baseTableName="route_wagon" baseColumnNames="route"
+                                 constraintName="fk_route_wagon_route" referencedTableName="route"
+                                 referencedColumnNames="id" onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-fk_route_wagon_wagon" author="zhsr">
+        <addForeignKeyConstraint baseTableName="route_wagon" baseColumnNames="wagon"
+                                 constraintName="fk_route_wagon_wagon" referencedTableName="wagon"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-ix_route_wagon_wagon" author="zhsr">
+        <createIndex tableName="route_wagon" indexName="ix_route_wagon_wagon">
+            <column name="wagon"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- organization -->
+    <changeSet id="01-nsi-indexes-uq_organization_code" author="zhsr">
+        <addUniqueConstraint tableName="organization" columnNames="code" constraintName="uq_organization_code"/>
+    </changeSet>
+
+    <!-- branch -->
+    <changeSet id="01-nsi-indexes-uq_branch_code" author="zhsr">
+        <addUniqueConstraint tableName="branch" columnNames="code" constraintName="uq_branch_code"/>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-fk_branch_organization" author="zhsr">
+        <addForeignKeyConstraint baseTableName="branch" baseColumnNames="organization"
+                                 constraintName="fk_branch_organization" referencedTableName="organization"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-ix_branch_organization" author="zhsr">
+        <createIndex tableName="branch" indexName="ix_branch_organization">
+            <column name="organization"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- transfer_status_type -->
+    <changeSet id="01-nsi-indexes-uq_transfer_status_type_code" author="zhsr">
+        <addUniqueConstraint tableName="transfer_status_type" columnNames="code"
+                             constraintName="uq_transfer_status_type_code"/>
+    </changeSet>
+
+    <!-- route_wagon_norm -->
+    <changeSet id="01-nsi-indexes-uq_route_wagon_norm_route_wagon_type_wagon_class" author="zhsr">
+        <addUniqueConstraint tableName="route_wagon_norm" columnNames="route, wagon_type, wagon_class"
+                             constraintName="uq_route_wagon_norm_route_wagon_type_wagon_class"/>
+    </changeSet>
+
+    <!-- норма удаляется вместе с маршрутом -->
+    <changeSet id="01-nsi-indexes-fk_route_wagon_norm_route" author="zhsr">
+        <addForeignKeyConstraint baseTableName="route_wagon_norm" baseColumnNames="route"
+                                 constraintName="fk_route_wagon_norm_route" referencedTableName="route"
+                                 referencedColumnNames="id" onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-fk_route_wagon_norm_wagon_type" author="zhsr">
+        <addForeignKeyConstraint baseTableName="route_wagon_norm" baseColumnNames="wagon_type"
+                                 constraintName="fk_route_wagon_norm_wagon_type" referencedTableName="wagon_type"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="01-nsi-indexes-ck_route_wagon_norm_quantity" author="zhsr">
+        <sql>alter table route_wagon_norm add constraint ck_route_wagon_norm_quantity check (quantity &gt; 0)</sql>
     </changeSet>
 
 </databaseChangeLog>

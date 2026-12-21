@@ -1,27 +1,32 @@
 <template>
   <SidePanel
     :empty="trip ? '' : 'Выберите рейс в списке'"
-    :title="trip?.name ?? ''"
+    :title="trip?.routeNumbers ?? ''"
     :edit-reason="trip && editAction ? editAction.reason : null"
     @close="emit('close')"
     @edit="editAction?.run()"
   >
     <template v-if="trip">
-      <TripFields
-        :trip="trip"
-        :form-reason="formAction?.reason ?? ''"
-        :wagon-types="wagonTypes"
-        @form="formAction?.run()"
-      />
-      <!-- готовность рейса с точки зрения ролей — под атрибутами, с заголовком, как у бригады; плашки — клик —
-           подтверждение отметки или отмены -->
-      <div v-if="crew" class="trip-panel__section">
+      <div class="trip-panel__section q-mb-md">
+        <TripFields
+          :trip-routes="trip.tripRoutes"
+          :selected="selected"
+          :wagon-types="wagonTypes"
+          :actions-of="(tr) => routeActionsOf(trip!, tr)"
+          @select="pick(String($event))"
+        />
+      </div>
+      <!-- готовность выбранного маршрута рейса с точки зрения ролей — под маршрутами, с заголовком, как у бригады;
+           плашки — клик — подтверждение отметки или отмены -->
+      <div v-if="routeCrew" class="trip-panel__section q-mb-md">
         <GroupTitle>
-          <span>{{ t('Отметка готовности') }}</span>
+          <span>{{ t('Отметка готовности маршрута {number}', { number: routeCrew.tripRoute.routeNumber }) }}</span>
         </GroupTitle>
-        <TripReadyMarks :ready="crew.ready" :reason-of="readyReason" @pick="pickReady" />
+        <TripReadyMarks :ready="routeCrew.ready" :reason-of="readyReason" @pick="pickReady" />
       </div>
       <ErrorBox v-if="error" :error="error" :retry="load" class="q-mt-md" />
+      <!-- экран состава: готовность и планы выделенного вагона -->
+      <slot name="details" />
 
       <!-- бригада, проверки бригады, ответственные — одной группой: промежуток между ними меньше, чем у панели -->
       <div class="trip-panel__sections">
@@ -41,7 +46,9 @@
             <div class="trip-panel__list trip-panel__list--crew">
               <template v-for="m in crewLines" :key="m.key">
                 <span :class="{ 'trip-panel__muted': !m.usr }">
-                  <UserName v-if="m.usr" :user="m.usr" /><template v-else>{{ m.notRequired ? t('не требуется') : t('не назначен') }}</template>
+                  <UserName v-if="m.usr" :user="m.usr" /><template v-else>{{
+                    m.notRequired ? t('не требуется') : t('не назначен')
+                  }}</template>
                 </span>
                 <!-- должность и «Изменить» (ЛНП и ПЭМ) одним блоком, с переносом -->
                 <span>
@@ -69,14 +76,15 @@
           :crew-trip-checks="crew.crewTripChecks"
           :trip-check-lists="crew.tripCheckLists"
           :crew="crew.crew"
-          :trip-status-type="crew.trip.tripStatusType"
+          :trip-status-type="trip.tripStatusType"
           class="trip-panel__section"
         />
 
-        <!-- ответственные за вагоны: на рейс или после рейса; «Изменить» — диалог ответственных -->
-        <div class="trip-panel__section">
+        <!-- ответственные за вагоны выбранного маршрута рейса: на маршрут или после маршрута; «Изменить» — диалог
+             ответственных -->
+        <div v-if="routeCrew" class="trip-panel__section">
           <GroupTitle>
-            <span>{{ t('Ответственные по вагонам') }}</span>
+            <span>{{ t('Ответственные: маршрут {number}', { number: routeCrew.tripRoute.routeNumber }) }}</span>
             <SoftLink
               text="Изменить"
               :disabled="!!respReason"
@@ -84,7 +92,7 @@
               @click="editResponsibles"
             />
           </GroupTitle>
-          <!-- переключатель «На рейс» / «После рейса» — строкой ниже подписи, в той же строке — «с …» -->
+          <!-- переключатель «На маршрут» / «После маршрута» — строкой ниже подписи, в той же строке — «с …» -->
           <div class="row items-center q-gutter-x-md">
             <CbSegment v-model="layer" single required :values="layers" />
             <span v-if="resp" class="trip-panel__muted">{{ respCaption }}</span>
@@ -98,10 +106,12 @@
                 <span>{{ t('вагон {n}', { n: r.number }) }}</span>
               </template>
             </div>
-            <div v-if="respLines.length === 0" class="trip-panel__muted">{{ t('В поезде рейса нет вагонов') }}</div>
+            <div v-if="respLines.length === 0" class="trip-panel__muted">{{ t('В составе маршрута нет вагонов') }}</div>
           </template>
         </div>
       </div>
+      <!-- экран состава: карта маршрута рейса -->
+      <slot name="bottom" />
     </template>
   </SidePanel>
 </template>
@@ -109,8 +119,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 
-import type { CrewMember, TripCrew, TripResponsibles, TripRow } from '@/api/trips'
-import { fetchTripCrew, fetchTripResponsibles } from '@/api/trips'
+import type { CrewMember, TripCard, TripCrew, TripResponsibles, TripRow } from '@/api/trips'
+import { fetchTripCard, fetchTripResponsibles } from '@/api/trips'
 import type { UserRef } from '@/api/requests'
 import { t } from '@/boot/i18n'
 import type { ChoiceItem } from '@/shared/components/choice/choice'
@@ -127,12 +137,12 @@ import { crewDutyText } from '@/shared/wagons/responsible'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
 import { formatDateTime } from '@/shared/format'
-import { tripRefDatedText } from '@/shared/trips/tripRefText'
+import { tripRefDatedText, tripRouteRefText } from '@/shared/trips/tripRefText'
 import { currentUser, hasRole, loadCurrentUser } from '@/shared/user'
 import SidePanel from '../frame/SidePanel.vue'
 import CrewDutiesDialog from './CrewDutiesDialog.vue'
 import CrewPickDialog from './CrewPickDialog.vue'
-import { useTripActions } from './tripActions'
+import { nextRoute, routesInProgress, useTripActions } from './tripActions'
 import TripCrewChecks from '../trains/TripCrewChecks.vue'
 import TripFields from './TripFields.vue'
 import TripReadyDialog from './TripReadyDialog.vue'
@@ -141,61 +151,102 @@ import TripResponsiblesDialog from './TripResponsiblesDialog.vue'
 import { readyRoleReason } from '@/shared/trips/tripReady'
 
 /**
- * Правая панель списка рейсов: заголовок — маршрут, атрибуты рейса (TripFields), карандаш «Редактировать» после заголовка; у поезда —
- * ссылка «Формирование поезда». Под атрибутами — плашки готовности рейса ролями (TripReadyMarks): клик —
- * подтверждение отметки или отмены (TripReadyDialog). Ниже — «Поездная бригада» — сотрудники с должностью; «Изменить» —
- * диалог «Поездная бригада» (CrewPickDialog). Затем «Ответственные по вагонам»: подпись и «Изменить», строкой ниже —
- * переключатель «На рейс» / «После рейса» и в той же строке подпись «с …», под ними строки «ФИО — вагон N», номера
- * вагонов — колонкой; «Изменить» — диалог ответственных (TripResponsiblesDialog). Готовность к отправлению — колонкой таблицы. Событие changed — рейс изменился.
+ * Правая панель списка рейсов (Ф-РЕЙ-00): заголовок — номера маршрутов рейса, карандаш «Редактировать» после
+ * заголовка; под ним — маршруты рейса по порядку с отметками (TripFields). Затем плашки готовности выбранного
+ * маршрута рейса ролями (TripReadyMarks): клик — подтверждение отметки или отмены (TripReadyDialog). Ниже — «Поездная бригада» рейса — сотрудники с должностью;
+ * «Изменить» — диалог «Поездная бригада» (CrewPickDialog). Затем ответственные выбранного маршрута рейса: подпись и
+ * «Изменить», строкой ниже — переключатель «На маршрут» / «После маршрута» и подпись «с …», под ними строки «ФИО — вагон
+ * N»; «Изменить» — диалог ответственных (TripResponsiblesDialog). Событие changed — рейс изменился.
  */
-const props = defineProps<{ trip: TripRow | null }>()
+const props = withDefaults(
+  defineProps<{
+    trip: TripRow | null
+    /** выбранный маршрут рейса задаёт владелец (экран состава); undefined — панель выбирает сама */
+    tripRoute?: number | null | undefined
+  }>(),
+  { tripRoute: undefined },
+)
 
-const emit = defineEmits<{ close: []; changed: [] }>()
+const emit = defineEmits<{ close: []; changed: []; pick: [tripRoute: number] }>()
 
-const { actionsOf } = useTripActions(() => emit('changed'))
+const { actionsOf, routeActionsOf } = useTripActions(() => emit('changed'))
 
 const EDIT = 'Редактировать'
-const FORM = 'Формирование поезда'
 const actions = computed(() => (props.trip ? actionsOf(props.trip) : []))
-const formAction = computed(() => actions.value.find((a) => a.label === FORM))
-/** Типы вагонов, которые едут в поезде рейса; без поезда и пока рейс не загружен — null. */
-const wagonTypes = computed(() =>
-  props.trip?.train && crew.value ? crew.value.wagons.filter((w) => w.riding).map((w) => w.wagonType) : null,
-)
 const editAction = computed(() => actions.value.find((a) => a.label === EDIT))
 
-const crew = shallowRef<TripCrew | null>(null)
+const card = shallowRef<TripCard | null>(null)
 const resp = shallowRef<TripResponsibles | null>(null)
 const error = ref<ShownError | null>(null)
+
+/** Выбранный маршрут рейса: в пути, иначе следующий, иначе первый. */
+const selected = ref<number | null>(null)
+function defaultRoute(trip: TripRow): number | null {
+  return (
+    (routesInProgress(trip)[0] ?? nextRoute(trip) ?? [...trip.tripRoutes].sort((a, b) => a.seq - b.seq)[0])?.id ?? null
+  )
+}
+
+/** Бригада рейса и общие данные — у любого маршрута рейса карточки одинаковы. */
+const crew = computed<TripCrew | null>(() => card.value?.tripRoutes[0] ?? null)
+/** Выбранный маршрут рейса в карточке: готовность, вагоны. */
+const routeCrew = computed<TripCrew | null>(
+  () => card.value?.tripRoutes.find((c) => c.tripRoute.id === selected.value) ?? null,
+)
+/** Типы едущих вагонов каждого маршрута рейса. */
+const wagonTypes = computed(
+  () =>
+    new Map(
+      (card.value?.tripRoutes ?? []).map((c) => [
+        c.tripRoute.id,
+        c.wagons.filter((w) => w.riding).map((w) => w.wagonType),
+      ]),
+    ),
+)
 
 type Layer = 'trip' | 'after'
 const layer = ref<Layer>('trip')
 const layers: ChoiceItem[] = [
-  { id: 'trip', text: 'На рейс' },
-  { id: 'after', text: 'После рейса' },
+  { id: 'trip', text: 'На маршрут' },
+  { id: 'after', text: 'После маршрута' },
 ]
 
+function pick(key: string) {
+  selected.value = Number(key)
+  emit('pick', Number(key))
+}
+watch(
+  () => props.tripRoute,
+  (id) => {
+    if (id !== undefined && id !== null) selected.value = id
+  },
+  { immediate: true },
+)
+
 async function loadResp() {
-  const trip = props.trip
-  if (!trip) return
+  const tripRoute = selected.value
+  if (tripRoute === null) {
+    resp.value = null
+    return
+  }
   const d = await fetchTripResponsibles(
-    trip.id,
+    tripRoute,
     layer.value === 'after' ? TripResponsibleLayer.AFTER : TripResponsibleLayer.TRIP,
   )
-  if (props.trip?.id === trip.id) resp.value = d
+  if (selected.value === tripRoute) resp.value = d
 }
 
-async function loadCrew() {
+async function loadCard() {
   const trip = props.trip
   if (!trip) return
-  const c = await fetchTripCrew(trip.id)
-  if (props.trip?.id === trip.id) crew.value = c
+  const c = await fetchTripCard(trip.id)
+  if (props.trip?.id === trip.id) card.value = c
 }
 
 async function load() {
   error.value = null
   try {
-    await Promise.all([loadCrew(), loadResp(), dictManager.prepareDicts('Station', 'WagonType', 'Role')])
+    await Promise.all([loadCard(), loadResp(), dictManager.prepareDicts('Station', 'WagonType', 'Role', 'TripState')])
   } catch (e) {
     error.value = shownError(e)
   }
@@ -206,14 +257,15 @@ watch(
   () => props.trip,
   (trip, old) => {
     if (trip?.id !== old?.id) {
-      crew.value = null
+      card.value = null
       resp.value = null
-    }
+      selected.value = props.tripRoute ?? (trip ? defaultRoute(trip) : null)
+    } else if (trip && !trip.tripRoutes.some((r) => r.id === selected.value)) selected.value = defaultRoute(trip)
     void load()
   },
   { immediate: true },
 )
-watch(layer, async () => {
+watch([layer, selected], async () => {
   error.value = null
   resp.value = null
   try {
@@ -226,7 +278,7 @@ watch(layer, async () => {
 /** Подпись после переключателя: «с …» — с начала самых поздних показанных ответственных; ответственных нет — без даты. */
 const respCaption = computed(() => {
   const starts = (resp.value?.wagons ?? []).map((w) => w.dbeg).filter((d): d is string => !!d)
-  if (starts.length === 0) return t(layer.value === 'after' ? 'Плана после рейса нет' : 'не назначены')
+  if (starts.length === 0) return t(layer.value === 'after' ? 'Плана после маршрута нет' : 'не назначены')
   const last = starts.reduce((a, b) => (new Date(b) > new Date(a) ? b : a))
   return t('с {at}', { at: formatDateTime(last) })
 })
@@ -256,7 +308,8 @@ const dutyText = (m: CrewMember) => crewDutyText(m.crewDutyType, m.senior)
  * ссылки «Изменить» напротив ФИО.
  */
 const crewLines = computed(() => {
-  const res: { key: string; usr: UserRef | null; notRequired: boolean; duty: string; crewDutyType: number | null }[] = []
+  const res: { key: string; usr: UserRef | null; notRequired: boolean; duty: string; crewDutyType: number | null }[] =
+    []
   for (const duty of [CrewDuty.LNP, CrewDuty.PEM]) {
     const m = crewMembers.value.find((x) => x.crewDutyType === duty)
     res.push({
@@ -306,40 +359,51 @@ const crewReason = computed(() => {
 /** Почему ЛНП или ПЭМ не сменить: то же правило, что у пункта меню строки (tripActions); пусто — можно. */
 const dutyReason = computed(() => actions.value.find((a) => a.label === 'Сменить ЛНП')?.reason ?? '')
 
-/** Почему пользователь не отмечает готовность за роль: нет прав или рейс не в статусе «План»; пусто — отмечает. */
-const readyReason = (role: number) =>
-  readyRoleReason(role, currentUser.value, isChief.value) || statusReason(TripStatus.PLANNED)
+/** Почему пользователь не отмечает готовность за роль: нет прав или маршрут рейса не в статусе «План»; пусто — отмечает. */
+const readyReason = (role: number) => {
+  const status = routeCrew.value?.tripRoute.tripStatusType
+  return (
+    readyRoleReason(role, currentUser.value, isChief.value) ||
+    (status === TripStatus.PLANNED
+      ? ''
+      : t('Недоступно в статусе «{status}»', { status: dictManager.getValue('TripState', status) }))
+  )
+}
 
-/** Отметить готовность за роль или отменить отметку — после подтверждения; список перечитывается (счётчик, меню). */
+/** Отметить готовность маршрута рейса за роль или отменить отметку — после подтверждения; список перечитывается. */
 async function pickReady(role: number, ready: boolean) {
-  const c = crew.value
+  const c = routeCrew.value
   if (!c) return
   const saved = await openDialog<TripCrew>(TripReadyDialog, {
-    tripId: c.trip.id,
-    tripName: tripRefDatedText(c.trip),
+    tripRoute: c.tripRoute.id,
+    tripName: tripRouteRefText(c.tripRoute),
     roles: [role],
     ready,
   })
   if (!saved) return
-  if (props.trip?.id === saved.trip.id) crew.value = saved
   emit('changed')
 }
 
 async function editResponsibles() {
-  const trip = props.trip
-  if (!trip) return
-  const saved = await openDialog<boolean>(TripResponsiblesDialog, { tripId: trip.id, after: layer.value === 'after' })
+  const tripRoute = selected.value
+  if (tripRoute === null || !props.trip) return
+  const saved = await openDialog<boolean>(TripResponsiblesDialog, {
+    tripRoute,
+    tripRoutes: props.trip.tripRoutes,
+    after: layer.value === 'after',
+  })
   // ответственные меняют норму проводников: список перечитывается ради колонки «Готовность», панель — вслед за строкой
   if (saved) emit('changed')
 }
 
 async function editCrew() {
   const c = crew.value
-  if (!c) return
+  const k = card.value
+  if (!c || !k) return
   const saved = await openDialog<boolean>(CrewPickDialog, {
-    tripId: c.trip.id,
-    tripName: tripRefDatedText(c.trip),
-    station: c.trip.departureStation ? dictManager.getValue('Station', c.trip.departureStation) : '',
+    tripId: k.trip.id,
+    tripName: tripRefDatedText(k.trip),
+    station: k.trip.departureStation ? dictManager.getValue('Station', k.trip.departureStation) : '',
     crew: c.crew,
     notRequired: c.notRequired,
   })

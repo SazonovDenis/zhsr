@@ -1,11 +1,11 @@
 import type { GeoChange, GeoChart, GeoResponsible, GeoRoute, GeoStop, GeoTrip } from '@/api/analytics'
-import type { TripRef } from '@/api/wagons'
+import type { TripRouteRef } from '@/api/wagons'
 import { t } from '@/boot/i18n'
-import { TrainWagonChangeType, TrainWagonKind } from '@/shared/constants/TrainWagonChange'
+import { TripRouteWagonChangeType, TripRouteWagonKind } from '@/shared/constants/TripRouteWagonChange'
 import { WagonResponsibleKind } from '@/shared/constants/WagonResponsible'
 import { dictManager } from '@/shared/dict/DictManager'
 import { formatDateTime } from '@/shared/format'
-import { tripRefDatedText } from '@/shared/trips/tripRefText'
+import { tripRouteRefDatedText } from '@/shared/trips/tripRefText'
 import { routeBearing, routePlace, scheduleKm, valueAt } from './geoTrack'
 
 /**
@@ -41,7 +41,8 @@ export function tripTimes(trip: GeoTrip, now: number): TripTimes {
   return {
     departure,
     arrival,
-    start: trip.cycleStart ? ms(trip.cycleStart) : -Infinity,
+    // подготовка маршрута рейса видна до отправления без начала: прежних циклов поезда нет
+    start: -Infinity,
     end: Math.max(arrival, ...trip.changes.map((c) => ms(c.moment))),
     lag,
   }
@@ -126,11 +127,11 @@ export function wagonStatus(
 ): WagonStatus | null {
   const list = trip.changes.filter((c) => c.wagon.id === wagon)
   const applied = (c: GeoChange) =>
-    (plan || c.kind === TrainWagonKind.FACT) && (ms(c.moment) < at || (ms(c.moment) === at && !later.has(c.id)))
+    (plan || c.kind === TripRouteWagonKind.FACT) && (ms(c.moment) < at || (ms(c.moment) === at && !later.has(c.id)))
   const next = list.find((c) => !applied(c))
-  if (next?.changeType === TrainWagonChangeType.ATTACH) return { state: 'wait', change: next }
+  if (next?.changeType === TripRouteWagonChangeType.ATTACH) return { state: 'wait', change: next }
   const last = list.filter(applied).pop()
-  return last?.changeType === TrainWagonChangeType.DETACH ? { state: 'left', change: last } : null
+  return last?.changeType === TripRouteWagonChangeType.DETACH ? { state: 'left', change: last } : null
 }
 
 /** Вагон вне поезда на карте; unmarked — по факту он ещё в поезде: плановую отцепку, время которой прошло, не отметили. */
@@ -150,7 +151,7 @@ function shownStatus(
   const status = wagonStatus(trip, wagon, at, plan, later)
   if (status || plan) return status && { ...status, unmarked: false }
   const expected = wagonStatus(trip, wagon, at, true, later)
-  return expected?.state === 'left' && expected.change.kind === TrainWagonKind.PLAN
+  return expected?.state === 'left' && expected.change.kind === TripRouteWagonKind.PLAN
     ? { ...expected, unmarked: true }
     : null
 }
@@ -164,7 +165,7 @@ interface WagonPlace {
   /** где вагон, словами для фразы: «на станции …», «в депо …», «в парке отстоя …» */
   where: string
   /** рейс, в котором вагон сейчас на деле: на станции его нет; null — вагон на станции */
-  away: TripRef | null
+  away: TripRouteRef | null
 }
 
 /** Знаки начала и конца жирной части строки подсказки: объект (станция, депо, парк отстоя) или номер рейса. */
@@ -221,7 +222,7 @@ function wagonPlace(
     res.where = location.depot
       ? t('в депо {name}', { name: bold(dictManager.getValue('Depot', location.depot)) })
       : t('в парке отстоя {name}', { name: bold(dictManager.getValue('Yard', location.yard)) })
-  } else if (location?.trip && location.trip.id !== trip.id) res.away = location.trip
+  } else if (location?.tripRoute && location.tripRoute.id !== trip.id) res.away = location.tripRoute
   return res
 }
 
@@ -353,7 +354,7 @@ export function cycleItems(
   const res: CycleItem[] = []
   const route = chart.routes.find((r) => r.id === trip.route)
   const tripText = bold(
-    t('{number} от {time}', { number: route?.trainNumber ?? '', time: formatDateTime(trip.plannedDt) }),
+    t('{number} от {time}', { number: route?.routeNumber ?? '', time: formatDateTime(trip.plannedDt) }),
   )
   for (const wagon of new Map(trip.changes.map((c) => [c.wagon.id, c.wagon])).values()) {
     const status = shownStatus(trip, wagon.id, at, plan, later)
@@ -370,8 +371,8 @@ export function cycleItems(
       where: place.where,
       trip: tripText,
       to: status.state === 'wait',
-      away: place.away ? bold(tripRefDatedText(place.away)) : '',
-      overdue: status.change.kind === TrainWagonKind.PLAN && ms(status.change.dt) < now,
+      away: place.away ? bold(tripRouteRefDatedText(place.away)) : '',
+      overdue: status.change.kind === TripRouteWagonKind.PLAN && ms(status.change.dt) < now,
       ...changeTimes(status.change),
     })
   }
@@ -441,7 +442,7 @@ interface DutyPlace {
 
 /** Плановое и фактическое время записи журнала для подсказки. */
 function changeTimes(change: GeoChange) {
-  return { planDt: change.planDt, factDt: change.kind === TrainWagonKind.FACT ? change.dt : null }
+  return { planDt: change.planDt, factDt: change.kind === TripRouteWagonKind.FACT ? change.dt : null }
 }
 
 /** Времена приписки для подсказки: перед рейсом (to) — начала приписки starting, после — конца приписки ending. */
@@ -483,7 +484,7 @@ function responsiblePeriods(chart: GeoChart, trip: GeoTrip, now: number): Period
   const wagons = new Set([
     ...trip.changes.map((c) => c.wagon.id),
     ...chart.states
-      .filter((s) => s.train === trip.train.id && ms(s.dbeg) < times.end && (!s.dend || ms(s.dend) > windowStart))
+      .filter((s) => s.tripRoute === trip.id && ms(s.dbeg) < times.end && (!s.dend || ms(s.dend) > windowStart))
       .map((s) => s.wagon),
   ])
   const byWagon = new Map<number, GeoResponsible[]>()

@@ -7,11 +7,11 @@ import kz.kis.kisdbtools.repository.Db;
 import kz.kis.kisdbtools.repository.DbRecMapper;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
-import kz.zhsr.app.constants.TrainWagonChangeType;
+import kz.zhsr.app.constants.TripRouteWagonChangeType;
 import kz.zhsr.app.constants.TransferKind;
 import kz.zhsr.app.constants.TransferPlanStatus;
 import kz.zhsr.app.dto.common.ListSort;
-import kz.zhsr.app.dto.ref.TripRef;
+import kz.zhsr.app.dto.ref.TripRouteRef;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.wagon.TransferFilter;
 import kz.zhsr.app.dto.wagon.TransferChainStep;
@@ -129,15 +129,15 @@ public class TransferService {
     private final CheckService checkService;
     private final TgNotify tgNotify;
     private final WagonProblems wagonProblems;
-    private final TrainService trainService;
+    private final CompositionService compositionService;
 
     public TransferService(Db db, CurrentUserService currentUserService, Visibility visibility,
                            WagonJournal wagonJournal, ResponsibleService responsibleService,
                            ListService listService, RefResolver refResolver,
                            SectionService sectionService, CheckService checkService, TgNotify tgNotify,
-                           WagonProblems wagonProblems, TrainService trainService) {
+                           WagonProblems wagonProblems, CompositionService compositionService) {
         this.wagonProblems = wagonProblems;
-        this.trainService = trainService;
+        this.compositionService = compositionService;
         this.tgNotify = tgNotify;
         this.sectionService = sectionService;
         this.checkService = checkService;
@@ -209,7 +209,7 @@ public class TransferService {
         params.put("waitingKind", TransferKind.PLAN);
         params.put("waiting", TransferPlanStatus.WAITING);
         params.put("states", List.of(TripStatus.PLANNED, TripStatus.IN_PROGRESS));
-        params.put("detach", TrainWagonChangeType.DETACH);
+        params.put("detach", TripRouteWagonChangeType.DETACH);
         List<TransferWagon> res = wagonRows(db.loadSql(TransferSql.expectedWagons(), params));
         addExpected(res, from);
         return res;
@@ -375,14 +375,14 @@ public class TransferService {
                 u.setLocationStation(loc.getLong("station"));
                 u.setLocationDepot(loc.getLong("depot"));
                 u.setLocationYard(loc.getLong("yard"));
-                u.setTrip(loc.getLong("trip") == null ? null : new TripRef(loc.getLong("trip")));
+                u.setTripRoute(loc.getLong("trip_route") == null ? null : new TripRouteRef(loc.getLong("trip_route")));
             }
             u.setOutside(!node.contains(id));
             res.add(u);
         }
         addArrivals(res, stations);
         refResolver.resolve(res);
-        refResolver.resolve(res.stream().map(TransferUser::getTrip).filter(Objects::nonNull).toList());
+        refResolver.resolve(res.stream().map(TransferUser::getTripRoute).filter(Objects::nonNull).toList());
         return res;
     }
 
@@ -392,20 +392,20 @@ public class TransferService {
      * ничего.
      */
     private void addArrivals(List<TransferUser> users, List<Long> stations) throws Exception {
-        List<Long> trips = users.stream().map(TransferUser::getTrip).filter(Objects::nonNull).map(TripRef::getId)
-                .distinct().toList();
+        List<Long> trips = users.stream().map(TransferUser::getTripRoute).filter(Objects::nonNull)
+                .map(TripRouteRef::getId).distinct().toList();
         if (trips.isEmpty()) {
             return;
         }
-        Map<Long, DbRec> tripRecs = UtDb.collectGroupBy_record(db.loadList("trip", Map.of("id", trips)), "id");
+        Map<Long, DbRec> tripRecs = UtDb.collectGroupBy_record(db.loadList("trip_route", Map.of("id", trips)), "id");
         List<Long> routes = tripRecs.values().stream().map(r -> r.getLong("route")).distinct().toList();
         Map<Long, List<DbRec>> stops = UtDb.collectGroupBy_records(db.loadList("route_station", Map.of("route", routes)),
                 "route");
         for (TransferUser u : users) {
-            if (u.getTrip() == null) {
+            if (u.getTripRoute() == null) {
                 continue;
             }
-            DbRec trip = tripRecs.get(u.getTrip().getId());
+            DbRec trip = tripRecs.get(u.getTripRoute().getId());
             List<DbRec> route = trip == null ? List.of() : stops.getOrDefault(trip.getLong("route"), List.of()).stream()
                     .sorted(Comparator.comparingInt(r -> r.getInt("seq"))).toList();
             if (route.isEmpty()) {
@@ -484,12 +484,12 @@ public class TransferService {
                 throw ApiException.conflict("Вагон не там, откуда передаётся");
             }
             if (w.get("pending_act") != null) {
-                throw ApiException.conflict("Вагон " + w.getString("number") + " ожидает приёма по акту "
-                        + w.getString("pending_act"));
+                throw ApiException.conflict("Вагон {number} ожидает приёма по акту {act}",
+                        "number", w.getString("number"), "act", w.getString("pending_act"));
             }
             if (item.withProperty() == null) {
-                throw ApiException.badRequest("Укажите, передаётся вагон " + w.getString("number")
-                        + " с имуществом или без");
+                throw ApiException.badRequest("Укажите, передаётся вагон {number} с имуществом или без",
+                        "number", w.getString("number"));
             }
         }
 
@@ -536,7 +536,7 @@ public class TransferService {
     private long createPlan(CurrentUser me, TransferBody body, TransferPlace from, TransferPlace to, long section,
                             List<WagonItem> items) throws Exception {
         requirePlanRight(me, from, to, section);
-        OffsetDateTime time = requireFuture(body.dt());
+        OffsetDateTime time = requirePlanTime(body.dt());
         Long giver = optionalPerson(body.transferredByUsr());
         Long receiver = optionalPerson(body.receivedByUsr());
         responsibleService.checkInSection(body.responsibleUsrs(), section,
@@ -680,7 +680,7 @@ public class TransferService {
         long wagon = row.getLong("wagon");
         if (to.depot() != null) {
             // вагон, переданный в депо, уже не в поезде: отцепка - временем передачи, до смены расположения
-            trainService.detachOnTransfer(wagon, time);
+            compositionService.detachOnTransfer(wagon, time);
         }
         long opened = wagonJournal.moveLocation(wagon, time, to.locationType(), to.station(), to.depot(), to.yard());
         db.updateRec("transfer_wagon", Map.of("id", row.getLong("id"), "wagon_location", opened));
@@ -702,7 +702,7 @@ public class TransferService {
         Long location = row.getLong("wagon_location");
         if (location != null) {
             if (to(row).depot() != null) {
-                trainService.undoDetachOnTransfer(row.getLong("wagon"), row.getDateTimeTZ("received_dt"));
+                compositionService.undoDetachOnTransfer(row.getLong("wagon"), row.getDateTimeTZ("received_dt"));
             }
             Map<String, Object> values = new HashMap<>();
             values.put("id", row.getLong("id"));
@@ -802,9 +802,10 @@ public class TransferService {
         return items;
     }
 
-    static OffsetDateTime requireFuture(OffsetDateTime time) {
-        if (time == null || !time.isAfter(OffsetDateTime.now())) {
-            throw ApiException.badRequest("Плановое время должно быть в будущем");
+    /** Плановое время передачи задано; план - в любое время, и задним числом. */
+    static OffsetDateTime requirePlanTime(OffsetDateTime time) {
+        if (time == null) {
+            throw ApiException.badRequest("Укажите плановое время");
         }
         return time;
     }

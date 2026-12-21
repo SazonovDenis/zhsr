@@ -12,11 +12,9 @@ import java.time.OffsetDateTime;
 @Getter
 @Setter
 public class TripRef extends Ref {
-    /** номер поезда маршрута */
-    private String trainNumber;
-    /** название маршрута */
-    private String name;
-    /** плановое отправление */
+    /** номера маршрутов рейса по порядку через стрелку: "655 → 656" */
+    private String routeNumbers;
+    /** плановое отправление рейса: первого маршрута рейса */
     private OffsetDateTime plannedDt;
 
     public TripRef() {

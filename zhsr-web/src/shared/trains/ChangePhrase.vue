@@ -11,7 +11,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import type { TrainChange } from '@/api/trains'
+import type { CompositionChange } from '@/api/composition'
 import { t } from '@/boot/i18n'
 import { isAttach, seqNumKey } from './trainJournal'
 
@@ -20,7 +20,7 @@ import { isAttach, seqNumKey } from './trainJournal'
  * вагонов». «Прицепка вагона 27174» без позиции: ключ «{kind} вагона {number}» переводится целиком, вид — в форме для фразы — ключ «Прицепка (вид во фразе)»: в казахском это другая форма, чем у кнопки
  * «Прицепка»; номер — жирным моноширинным. Текстом без разметки — те же ключи через t() со строками в подстановках.
  */
-const props = defineProps<{ change: TrainChange }>()
+const props = defineProps<{ change: CompositionChange }>()
 const SEQ_PHRASES: Record<string, string> = {
   'Смена порядка': 'Смена порядка вагонов',
   'Смена нумерации': 'Смена нумерации вагонов',

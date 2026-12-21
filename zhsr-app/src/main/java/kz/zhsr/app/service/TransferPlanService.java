@@ -6,7 +6,7 @@ import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
 import kz.zhsr.app.constants.TransferKind;
 import kz.zhsr.app.constants.TransferPlanStatus;
-import kz.zhsr.app.dto.train.PlanProblem;
+import kz.zhsr.app.dto.composition.PlanProblem;
 import kz.zhsr.app.dto.wagon.TransferPlace;
 import kz.zhsr.app.dto.wagon.TransferRow;
 import kz.zhsr.core.constants.TransferStatus;
@@ -82,7 +82,7 @@ public class TransferPlanService {
         TransferPlace to = body.to();
         long section = transferService.requirePlaces(from, to);
         transferService.requirePlanRight(me, from, to, section);
-        OffsetDateTime time = TransferService.requireFuture(body.dt());
+        OffsetDateTime time = TransferService.requirePlanTime(body.dt());
         Long giver = transferService.optionalPerson(body.transferredByUsr());
         Long receiver = transferService.optionalPerson(body.receivedByUsr());
         responsibleService.checkInSection(body.responsibleUsrs(), section,
@@ -144,14 +144,11 @@ public class TransferPlanService {
         return transferService.row(id, me);
     }
 
-    /** Вернуть отменённые планы вагонов; план с прошедшим временем не возвращается. */
+    /** Вернуть отменённые планы вагонов. */
     @Transactional
     public TransferRow restore(long id, TransferService.WagonsBody body) throws Exception {
         CurrentUser me = currentUserService.get();
         for (DbRec row : requirePlans(me, id, body.transferWagons(), TransferPlanStatus.CANCELLED)) {
-            if (!row.getDateTimeTZ("dt").isAfter(OffsetDateTime.now())) {
-                throw ApiException.conflict("Плановое время прошло: внесите новый план");
-            }
             db.updateRec("transfer_wagon",
                     Map.of("id", row.getLong("id"), "plan_status", TransferPlanStatus.WAITING));
         }

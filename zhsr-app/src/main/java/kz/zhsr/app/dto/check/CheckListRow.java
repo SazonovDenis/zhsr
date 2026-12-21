@@ -5,7 +5,7 @@ import lombok.Setter;
 
 import kz.zhsr.app.dto.ref.CheckTemplateRef;
 import kz.zhsr.app.dto.ref.RequestRef;
-import kz.zhsr.app.dto.ref.TripRef;
+import kz.zhsr.app.dto.ref.TripRouteRef;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.ref.WagonRef;
 
@@ -20,7 +20,8 @@ public class CheckListRow {
     private long id;
     private CheckTemplateRef checkListTemplate;
     private WagonRef wagon;
-    private TripRef trip;
+    /** маршрут рейса: у проверки вагона - в котором вагон ехал; null - без рейса */
+    private TripRouteRef tripRoute;
     private UserRef usr;
     private UserRef createdByUsr;
     private OffsetDateTime createdDt;

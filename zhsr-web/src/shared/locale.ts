@@ -25,6 +25,13 @@ export const LOCALES: LocaleOption[] = [
 
 const QUASAR_LANGS = { ru: langRu, kk: langKk, en: langEn }
 
+/** Месяцы трёхбуквенным названием на каждом языке — после числа: «20 дек»; переводить их не нужно. */
+export const MONTHS_SHORT: Record<MessageLanguages, string[]> = {
+  ru: ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'],
+  kk: ['қаң', 'ақп', 'нау', 'сәу', 'мам', 'мау', 'шіл', 'там', 'қыр', 'қаз', 'қар', 'жел'],
+  en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+}
+
 export function setLocale(locale: MessageLanguages) {
   i18n.global.locale.value = locale
   // пакеты языков Quasar и тип Lang.set расходятся только в необязательных полях (exactOptionalPropertyTypes)

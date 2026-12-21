@@ -45,7 +45,7 @@ public class TgNotify {
     }
 
     /**
-     * Новая заявка без исполнителя: вагон в рейсе - ЛНП (начальнику поезда) рейса, иначе - мастеру депо в узле станции
+     * Новая заявка без исполнителя: вагон в маршруте рейса - ЛНП рейса, иначе - мастеру депо в узле станции
      * вагона.
      *
      * @param by кто подал заявку
@@ -55,10 +55,10 @@ public class TgNotify {
         TgRules.Rule rule = TgRules.RULES.get(TgKind.REQUEST_NEW);
         Set<Long> to = new HashSet<>();
         if (rule != null) {
-            if (r.getWagonTrip() == null) {
+            if (r.getWagonTripRoute() == null) {
                 to.addAll(nodeRolesInSection(rule, r.getWagonSection(), Set.of(RoleType.MASTER)));
             } else if (rule.roles().contains(RoleType.LNP)) {
-                to.addAll(chiefs(r.getWagonTrip().getId()));
+                to.addAll(chiefs(r.getWagonTripRoute().getId()));
             }
             to.remove(by);
         }
@@ -92,13 +92,13 @@ public class TgNotify {
             if (r.getCreatedByUsr() != null) {
                 to.add(r.getCreatedByUsr().getId());
             }
-            if (r.getWagonTrip() != null) {
-                long trip = r.getWagonTrip().getId();
+            if (r.getWagonTripRoute() != null) {
+                long tripRoute = r.getWagonTripRoute().getId();
                 if (rule.roles().contains(RoleType.LNP)) {
-                    to.addAll(chiefs(trip));
+                    to.addAll(chiefs(tripRoute));
                 }
                 if (rule.roles().contains(RoleType.CONDUCTOR)) {
-                    to.addAll(wagonConductors(trip, r.getWagon().getId()));
+                    to.addAll(wagonConductors(tripRoute, r.getWagon().getId()));
                 }
             } else {
                 to.addAll(nodeRolesInSection(rule, r.getWagonSection(), Set.of(RoleType.INSTRUCTOR, RoleType.OPERATOR)));
@@ -163,10 +163,10 @@ public class TgNotify {
     public void requestTrip(RequestRow r, boolean created, Long status, boolean executor, Long newExec,
                             Set<Long> notified, long by, OffsetDateTime at) throws Exception {
         TgRules.Rule rule = TgRules.RULES.get(TgKind.REQUEST_TRIP);
-        if (rule == null || r.getWagonTrip() == null || (!created && status == null && !executor)) {
+        if (rule == null || r.getWagonTripRoute() == null || (!created && status == null && !executor)) {
             return;
         }
-        Set<Long> to = new HashSet<>(chiefs(r.getWagonTrip().getId()));
+        Set<Long> to = new HashSet<>(chiefs(r.getWagonTripRoute().getId()));
         to.removeAll(notified);
         to.remove(by);
         String executorName = newExec == null ? null : db.loadRec("usr", newExec).getString("full_name");
@@ -229,40 +229,40 @@ public class TgNotify {
     }
 
     /**
-     * Рейс стал ждать отметки готовности ролей: сообщение каждой роли - своё (у планировщика вагонов - «ждёт
+     * Маршрут рейса стал ждать отметки готовности ролей: сообщение каждой роли - своё (у планировщика вагонов - «ждёт
      * формирования»).
      *
-     * @param roles роли, отметки которых рейс начал ждать
-     * @param by    кто вызвал событие: создал рейс или отметил готовность
+     * @param roles роли, отметки которых маршрут рейса начал ждать
+     * @param by    кто вызвал событие: создал маршрут рейса или отметил готовность
      * @param at    время события
      */
-    public void tripReadyWait(long trip, Collection<Long> roles, long by, OffsetDateTime at) throws Exception {
+    public void tripReadyWait(long tripRoute, Collection<Long> roles, long by, OffsetDateTime at) throws Exception {
         if (roles.isEmpty()) {
             return;
         }
-        DbRec rec = db.loadSqlRec(TgNotifySql.trip(), Map.of("trip", trip));
+        DbRec rec = db.loadSqlRec(TgNotifySql.tripRoute(), Map.of("tripRoute", tripRoute));
         if (rec == null) {
             return;
         }
-        String train = rec.getString("train_number");
+        String train = rec.getString("route_number");
         String route = rec.getString("name");
         OffsetDateTime departure = rec.getDateTimeTZ("planned_dt");
-        String url = url("/trips?trip=" + trip);
+        String url = url("/trips?trip=" + rec.getLong("trip"));
         TgRules.Rule rule = TgRules.RULES.get(TgKind.TRIP_READY_WAIT);
         for (long role : roles) {
             Set<Long> to;
             if (role == RoleType.LNP) {
-                // ЛНП - не узел, а начальник поезда рейса
+                // ЛНП - не узел, а ЛНП рейса
                 to = new HashSet<>();
                 if (rule != null && rule.roles().contains(RoleType.LNP)) {
-                    to.addAll(chiefs(trip));
+                    to.addAll(chiefs(tripRoute));
                     to.remove(by);
                 }
             } else {
                 to = recipients(TgKind.TRIP_READY_WAIT, List.of(), rec.getLong("station"), Set.of(role), by);
             }
             boolean forming = role == RoleType.WAGON_PLANNER;
-            queue.toUsrs(to, TgKind.TRIP_READY_WAIT, "trip-ready:" + trip + ":" + role + ":" + millis(at),
+            queue.toUsrs(to, TgKind.TRIP_READY_WAIT, "trip-ready:" + tripRoute + ":" + role + ":" + millis(at),
                     lang -> TgText.tripReadyWait(lang, train, route, departure, forming, url));
         }
     }
@@ -320,22 +320,19 @@ public class TgNotify {
         return res;
     }
 
-    /** Проводники, отвечающие за вагон в рейсе ({@link TgNotifySql#wagonConductors}). */
-    private List<Long> wagonConductors(long trip, long wagon) throws Exception {
+    /** Проводники, отвечающие за вагон в маршруте рейса ({@link TgNotifySql#wagonConductors}). */
+    private List<Long> wagonConductors(long tripRoute, long wagon) throws Exception {
         Map<String, Object> params = TripLayerSql.params();
-        params.put("trip", trip);
+        params.put("tripRoute", tripRoute);
         params.put("wagon", wagon);
         params.put("conductor", CrewDuty.CONDUCTOR);
         return db.loadSql(TgNotifySql.wagonConductors(), params).stream().map(r -> r.getLong("usr")).toList();
     }
 
-    /** Действующий начальник поезда рейса: строка бригады с должностью ЛНП, не закрытая. */
-    private List<Long> chiefs(long trip) throws Exception {
-        Map<String, Object> key = new HashMap<>();
-        key.put("trip", trip);
-        key.put("crew_duty_type", CrewDuty.LNP);
-        key.put("dend", null);
-        return db.loadList("trip_crew", key).stream().map(r -> r.getLong("usr")).filter(Objects::nonNull).toList();
+    /** Действующий ЛНП рейса маршрута рейса tripRoute: строка бригады с должностью ЛНП, не закрытая. */
+    private List<Long> chiefs(long tripRoute) throws Exception {
+        return db.loadSql(TgNotifySql.chiefs(), Map.of("tripRoute", tripRoute, "lnp", CrewDuty.LNP)).stream()
+                .map(r -> r.getLong("usr")).toList();
     }
 
     private String url(String path) {

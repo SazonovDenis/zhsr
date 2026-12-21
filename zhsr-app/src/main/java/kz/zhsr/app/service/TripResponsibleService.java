@@ -3,8 +3,8 @@ package kz.zhsr.app.service;
 import kz.kis.kiscore.model.DbRec;
 import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.Db;
-import kz.zhsr.app.constants.TrainWagonChangeType;
-import kz.zhsr.app.constants.TrainWagonPlanStatus;
+import kz.zhsr.app.constants.TripRouteWagonChangeType;
+import kz.zhsr.app.constants.TripRouteWagonPlanStatus;
 import kz.zhsr.app.constants.TripResponsibleLayer;
 import kz.zhsr.app.constants.WagonResponsibleKind;
 import kz.zhsr.app.constants.WagonResponsiblePlanStatus;
@@ -16,7 +16,7 @@ import kz.zhsr.app.dto.trip.TripResponsibles;
 import kz.zhsr.app.dto.wagon.ResponsibleCandidate;
 import kz.zhsr.core.constants.CrewDuty;
 import kz.zhsr.core.constants.LocationType;
-import kz.zhsr.core.constants.TrainWagonKind;
+import kz.zhsr.core.constants.TripRouteWagonKind;
 import kz.zhsr.core.constants.TripStatus;
 import org.springframework.stereotype.Service;
 
@@ -32,13 +32,14 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Ответственные за вагоны рейса (Ф-РЕЙ-08) в журнале ответственных. Бригада рейса - роль на рейсе, а за какие вагоны
- * отвечает сотрудник, хранит только журнал. План связан с рейсом ссылкой и стадией (wagon_responsible.trip,
- * trip_point): план ответственных на рейс - стадия «отправление», план ответственных после рейса - «прибытие»; начало
- * плана - справочно, время стадии по плану рейса. План на рейс выбирают из бригады
- * рейса, план после рейса - из бригады и сотрудников депо станции прибытия. Отметка отправления отрабатывает план на
- * рейс, отметка прибытия - план после рейса. План правится, пока его не отработали: план на рейс - до отправления,
- * план после рейса - до прибытия. Права проверяет вызывающий ({@link TripService}).
+ * Ответственные за вагоны маршрута рейса (Ф-РЕЙ-08) в журнале ответственных. Бригада - роль на рейсе, а за какие вагоны
+ * какого маршрута рейса отвечает сотрудник, хранит только журнал. План связан с маршрутом рейса ссылкой и стадией
+ * (wagon_responsible.trip_route, trip_point): план ответственных на маршрут рейса - стадия «отправление», план после
+ * маршрута рейса - «прибытие»; начало плана - справочно, время стадии по плану маршрута рейса. План на маршрут рейса
+ * выбирают из бригады рейса, план после маршрута рейса - из бригады и сотрудников депо станции прибытия. Отметка
+ * отправления отрабатывает план на маршрут рейса, отметка прибытия - план после маршрута рейса. План правится, пока его
+ * не отработали. Права проверяет вызывающий ({@link TripService}). В описании ниже «рейс» - маршрут рейса
+ * (crew.getTripRoute()).
  */
 @Service
 public class TripResponsibleService {
@@ -72,13 +73,13 @@ public class TripResponsibleService {
      * @param wagons вагоны, которые едут в поезде рейса
      * @return сотрудник (usr) - номера вагонов, по номеру
      */
-    Map<Long, List<String>> crewWagons(long trip, List<Long> wagons) throws Exception {
+    Map<Long, List<String>> crewWagons(long tripRoute, List<Long> wagons) throws Exception {
         Map<Long, List<String>> res = new HashMap<>();
         if (wagons.isEmpty()) {
             return res;
         }
         Map<String, Object> params = TripLayerSql.params();
-        params.put("trip", trip);
+        params.put("tripRoute", tripRoute);
         params.put("wagons", wagons);
         for (DbRec r : db.loadSql(TripLayerSql.crewWagons(), params)) {
             res.computeIfAbsent(r.getLong("usr"), k -> new ArrayList<>()).add(r.getString("number"));
@@ -94,10 +95,11 @@ public class TripResponsibleService {
      * @param readonlyReason почему пользователь не может менять; null - может
      */
     public TripResponsibles view(TripCrew crew, int layer, String readonlyReason) throws Exception {
-        long status = crew.getTrip().getTripStatusType();
+        long status = crew.getTripRoute().getTripStatusType();
         boolean plan = isPlan(layer, status);
         TripResponsibles res = new TripResponsibles();
-        res.setTrip(crew.getTrip().getId());
+        res.setTripRoute(crew.getTripRoute().getId());
+        res.setTrip(crew.getTripRoute().getTrip());
         res.setTripStatusType(status);
         res.setLayer(layer);
         res.setPlan(plan);
@@ -106,7 +108,7 @@ public class TripResponsibleService {
         List<TripCrew.Wagon> wagons = wagons(crew, layer);
         Map<Long, List<Long>> shown = new HashMap<>();
         Map<Long, OffsetDateTime> starts = new HashMap<>();
-        long trip = crew.getTrip().getId();
+        long trip = crew.getTripRoute().getId();
         if (plan) {
             OffsetDateTime start = planStart(crew, layer);
             for (TripCrew.Wagon w : wagons) {
@@ -121,7 +123,7 @@ public class TripResponsibleService {
             starts.putAll(starts(wagons));
             if (layer == TripResponsibleLayer.ARRIVAL) {
                 // у вагона с планом после рейса - план: его и отработает прибытие
-                OffsetDateTime start = crew.getTrip().getArrival();
+                OffsetDateTime start = crew.getTripRoute().getArrival();
                 for (TripCrew.Wagon w : wagons) {
                     List<Long> usrs = wagonJournal.waitingPlanUsrs(w.getWagon(), trip,
                             WagonResponsibleTripPoint.ARRIVAL);
@@ -177,9 +179,9 @@ public class TripResponsibleService {
     public void save(TripCrew crew, int layer, OffsetDateTime time, List<WagonUsrs> changes) throws Exception {
         if (layer != TripResponsibleLayer.TRIP && layer != TripResponsibleLayer.AFTER
                 && layer != TripResponsibleLayer.FACT) {
-            throw ApiException.badRequest("Неизвестный слой ответственных: " + layer);
+            throw ApiException.badRequest("Неизвестный слой ответственных: {layer}", "layer", layer);
         }
-        long status = crew.getTrip().getTripStatusType();
+        long status = crew.getTripRoute().getTripStatusType();
         String reason = statusReadonly(layer, status);
         if (reason != null) {
             throw ApiException.conflict(reason);
@@ -192,7 +194,7 @@ public class TripResponsibleService {
         Set<Long> allowed = new HashSet<>();
         candidates(crew, station(crew, layer)).forEach(c -> allowed.add(c.getId()));
         boolean plan = isPlan(layer, status);
-        long trip = crew.getTrip().getId();
+        long trip = crew.getTripRoute().getId();
         OffsetDateTime start = plan ? planStart(crew, layer) : null;
         Map<Long, List<Long>> current = plan ? null
                 : wagonJournal.currentUsrs(changes.stream().map(WagonUsrs::wagon).toList());
@@ -253,7 +255,7 @@ public class TripResponsibleService {
      */
     public void markArrival(TripCrew crew, OffsetDateTime time, List<WagonUsrs> overrides) throws Exception {
         mark(crew, wagons(crew, TripResponsibleLayer.TRIP), WagonResponsibleTripPoint.ARRIVAL,
-                crew.getTrip().getArrivalStation(), time, overrides, null);
+                crew.getTripRoute().getArrivalStation(), time, overrides, null);
     }
 
     /**
@@ -276,7 +278,7 @@ public class TripResponsibleService {
         Set<Long> allowed = new HashSet<>();
         candidates(crew, station).forEach(c -> allowed.add(c.getId()));
         Map<Long, List<Long>> current = wagonJournal.currentUsrs(List.copyOf(ids));
-        long trip = crew.getTrip().getId();
+        long trip = crew.getTripRoute().getId();
         for (TripCrew.Wagon w : wagons) {
             long wagon = w.getWagon();
             List<Long> plan = wagonJournal.waitingPlanUsrs(wagon, trip, point);
@@ -325,20 +327,20 @@ public class TripResponsibleService {
      * плана справочное, план ищется по рейсу и стадии. Вызывается внутри транзакции.
      */
     void retimePlans(TripCrew crew) throws Exception {
-        long trip = crew.getTrip().getId();
-        retimePlan(trip, WagonResponsibleTripPoint.DEPARTURE, crew.getTrip().getPlannedDt());
-        retimePlan(trip, WagonResponsibleTripPoint.ARRIVAL, crew.getTrip().getArrival());
+        long trip = crew.getTripRoute().getId();
+        retimePlan(trip, WagonResponsibleTripPoint.DEPARTURE, crew.getTripRoute().getPlannedDt());
+        retimePlan(trip, WagonResponsibleTripPoint.ARRIVAL, crew.getTripRoute().getArrival());
     }
 
     private void retimePlan(long trip, int point, OffsetDateTime dbeg) throws Exception {
-        db.updateRec("wagon_responsible", Map.of("dbeg", dbeg), Map.of("trip", trip, "trip_point", point,
+        db.updateRec("wagon_responsible", Map.of("dbeg", dbeg), Map.of("trip_route", trip, "trip_point", point,
                 "kind", WagonResponsibleKind.PLAN, "plan_status", WagonResponsiblePlanStatus.WAITING));
     }
 
     /** Отменить ожидающие планы рейса - на рейс и после рейса - у всех вагонов. Вызывается внутри транзакции. */
-    void cancelPlans(long trip) throws Exception {
+    void cancelPlans(long tripRoute) throws Exception {
         db.updateRec("wagon_responsible", Map.of("plan_status", WagonResponsiblePlanStatus.CANCELLED),
-                Map.of("trip", trip, "kind", WagonResponsibleKind.PLAN,
+                Map.of("trip_route", tripRoute, "kind", WagonResponsibleKind.PLAN,
                         "plan_status", WagonResponsiblePlanStatus.WAITING));
     }
 
@@ -350,11 +352,11 @@ public class TripResponsibleService {
         if (usrs.isEmpty()) {
             return;
         }
-        long trip = crew.getTrip().getId();
+        long trip = crew.getTripRoute().getId();
         for (TripCrew.Wagon w : crew.getWagons()) {
-            drop(w.getWagon(), trip, WagonResponsibleTripPoint.DEPARTURE, crew.getTrip().getPlannedDt(), usrs,
+            drop(w.getWagon(), trip, WagonResponsibleTripPoint.DEPARTURE, crew.getTripRoute().getPlannedDt(), usrs,
                     false);
-            drop(w.getWagon(), trip, WagonResponsibleTripPoint.ARRIVAL, crew.getTrip().getArrival(), usrs, true);
+            drop(w.getWagon(), trip, WagonResponsibleTripPoint.ARRIVAL, crew.getTripRoute().getArrival(), usrs, true);
         }
     }
 
@@ -373,27 +375,20 @@ public class TripResponsibleService {
     }
 
     /**
-     * Вагон больше не едет в рейсах поезда в статусе «план» с плановым отправлением не раньше from: планы этих рейсов
-     * у вагона - на рейс и после рейса - отменяются. Вызывается внутри транзакции.
-     *
-     * @param from null - во всех рейсах поезда в статусе «план»
+     * Вагон больше не едет в маршруте рейса: планы маршрута рейса у вагона - на маршрут рейса и после него -
+     * отменяются. Вызывается внутри транзакции.
      */
-    void releasePlanned(long train, long wagon, OffsetDateTime from) throws Exception {
-        for (DbRec trip : db.loadSql(TripSql.trainTrips(), Map.of("train", train, "states",
-                List.of(TripStatus.PLANNED)))) {
-            if (from == null || !trip.getDateTimeTZ("beg").isBefore(from)) {
-                wagonJournal.cancelPlan(wagon, trip.getLong("id"), WagonResponsibleTripPoint.DEPARTURE);
-                wagonJournal.cancelPlan(wagon, trip.getLong("id"), WagonResponsibleTripPoint.ARRIVAL);
-            }
-        }
+    void releasePlanned(long tripRoute, long wagon) throws Exception {
+        wagonJournal.cancelPlan(wagon, tripRoute, WagonResponsibleTripPoint.DEPARTURE);
+        wagonJournal.cancelPlan(wagon, tripRoute, WagonResponsibleTripPoint.ARRIVAL);
     }
 
     /**
-     * Вагон ушёл из поезда выполняющегося рейса: план после рейса у вагона отменяется - вагон не доедет до станции
-     * прибытия с поездом. Вызывается внутри транзакции.
+     * Вагон ушёл из состава выполняющегося маршрута рейса: план после маршрута рейса у вагона отменяется - вагон не
+     * доедет до станции прибытия. Вызывается внутри транзакции.
      */
-    void releaseAfter(long trip, long wagon) throws Exception {
-        wagonJournal.cancelPlan(wagon, trip, WagonResponsibleTripPoint.ARRIVAL);
+    void releaseAfter(long tripRoute, long wagon) throws Exception {
+        wagonJournal.cancelPlan(wagon, tripRoute, WagonResponsibleTripPoint.ARRIVAL);
     }
 
     /** Показан ли план: план после рейса всегда, на рейс - до отправления; слой «факт» - никогда. */
@@ -410,7 +405,7 @@ public class TripResponsibleService {
 
     /** Начало плана: на рейс - плановое отправление, после рейса - плановое прибытие. */
     private static OffsetDateTime planStart(TripCrew crew, int layer) {
-        return layer == TripResponsibleLayer.AFTER ? crew.getTrip().getArrival() : crew.getTrip().getPlannedDt();
+        return layer == TripResponsibleLayer.AFTER ? crew.getTripRoute().getArrival() : crew.getTripRoute().getPlannedDt();
     }
 
     /**
@@ -419,16 +414,16 @@ public class TripResponsibleService {
      * выполненного - доехавшие и не ушедшие в другой рейс.
      */
     private static List<TripCrew.Wagon> wagons(TripCrew crew, int layer) {
-        long trip = crew.getTrip().getId();
-        long status = crew.getTrip().getTripStatusType();
+        long trip = crew.getTripRoute().getId();
+        long status = crew.getTripRoute().getTripStatusType();
         boolean plan = isPlan(layer, status);
         return crew.getWagons().stream()
                 .filter(TripCrew.Wagon::isRiding)
                 // вагон, который отцепят в пути, до прибытия не доедет: на стадии "прибытие" у него выбор ответственных
-                // плана отцепки (TrainService)
+                // плана отцепки (CompositionService)
                 .filter(w -> layer != TripResponsibleLayer.AFTER || !detachesOnTheWay(crew, w))
                 .filter(w -> plan || (status == TripStatus.IN_PROGRESS
-                        ? Objects.equals(w.getLocationType(), LocationType.TRIP) && w.getTrip() != null && w.getTrip().getId() == trip
+                        ? Objects.equals(w.getLocationType(), LocationType.TRIP) && w.getTripRoute() != null && w.getTripRoute().getId() == trip
                         : !Objects.equals(w.getLocationType(), LocationType.TRIP)))
                 .sorted(Comparator.comparingInt(TripCrew.Wagon::getSeq))
                 .toList();
@@ -436,11 +431,11 @@ public class TripResponsibleService {
 
     /** У вагона есть ожидающий план отцепки этого рейса на остановке в пути. */
     private static boolean detachesOnTheWay(TripCrew crew, TripCrew.Wagon wagon) {
-        Long departure = crew.getTrip().getRouteStations().isEmpty() ? null : crew.getTrip().getRouteStations().get(0);
-        return wagon.getChanges().stream().anyMatch(c -> c.getKind() == TrainWagonKind.PLAN
-                && c.getPlanStatus() != null && c.getPlanStatus() == TrainWagonPlanStatus.WAITING
-                && c.getChangeType() != null && c.getChangeType() == TrainWagonChangeType.DETACH
-                && c.getTrip() != null && c.getTrip().getId() == crew.getTrip().getId()
+        Long departure = crew.getTripRoute().getRouteStations().isEmpty() ? null : crew.getTripRoute().getRouteStations().get(0);
+        return wagon.getChanges().stream().anyMatch(c -> c.getKind() == TripRouteWagonKind.PLAN
+                && c.getPlanStatus() != null && c.getPlanStatus() == TripRouteWagonPlanStatus.WAITING
+                && c.getChangeType() != null && c.getChangeType() == TripRouteWagonChangeType.DETACH
+                && c.getTripRoute() != null && c.getTripRoute().getId() == crew.getTripRoute().getId()
                 && !Objects.equals(c.getRouteStation(), departure));
     }
 
@@ -450,16 +445,16 @@ public class TripResponsibleService {
      */
     private static Long station(TripCrew crew, int layer) {
         if (layer == TripResponsibleLayer.FACT) {
-            long status = crew.getTrip().getTripStatusType();
+            long status = crew.getTripRoute().getTripStatusType();
             if (status == TripStatus.PLANNED) {
-                return crew.getTrip().getDepartureStation();
+                return crew.getTripRoute().getDepartureStation();
             }
-            return status == TripStatus.IN_PROGRESS ? null : crew.getTrip().getArrivalStation();
+            return status == TripStatus.IN_PROGRESS ? null : crew.getTripRoute().getArrivalStation();
         }
-        if (layer == TripResponsibleLayer.TRIP && crew.getTrip().getTripStatusType() != TripStatus.DONE) {
+        if (layer == TripResponsibleLayer.TRIP && crew.getTripRoute().getTripStatusType() != TripStatus.DONE) {
             return null;
         }
-        return crew.getTrip().getArrivalStation();
+        return crew.getTripRoute().getArrivalStation();
     }
 
     /** Бригада рейса, затем сотрудники узла станции; по ФИО. */

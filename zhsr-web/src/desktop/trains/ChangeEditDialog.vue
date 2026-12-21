@@ -29,7 +29,7 @@
           ref="whereEl"
           :card="card"
           :groups="groups"
-          :station="change.station"
+          :trip-route="change.tripRoute?.id ?? null"
           :fact-allowed="!plan"
           :attach="attach"
           :at="change.dt"
@@ -40,7 +40,7 @@
         >
           <!-- номер прицепки: у плана правится, у факта — только виден -->
           <template #after-position>
-            <FormField label="Номер в поезде">
+            <FormField label="Номер в составе">
               <TextInput v-if="plan" v-model="num" mono inputmode="numeric" width="14rem" placeholder="по порядку" />
               <div v-else class="change-fact__value">{{ change.num }}</div>
             </FormField>
@@ -68,8 +68,8 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef } from 'vue'
 
-import type { TrainCard, TrainChange } from '@/api/trains'
-import { editTrainChange } from '@/api/trains'
+import type { TripComposition, CompositionChange } from '@/api/composition'
+import { editChange } from '@/api/composition'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
@@ -91,17 +91,17 @@ import CouplingResponsibles from './CouplingResponsibles.vue'
 import { useCouplingResponsible } from './couplingResponsible'
 
 /**
- * Исправление записи журнала поезда (Ф-ПОЕ-02). Ожидающий план — целиком: место (рейс и остановка или станция), плановое
- * время, у прицепки позиция и номер в поезде, основания — теми же полями, что при прицепке и отцепке (ChangeWhereFields), заполненными
+ * Исправление записи журнала состава рейса (Ф-ПОЕ-02). Ожидающий план — целиком: остановка маршрута рейса, плановое
+ * время, у прицепки позиция и номер в составе, основания — теми же полями, что при прицепке и отцепке (ChangeWhereFields), заполненными
  * значениями плана; план порядка и нумерации исправляет TrainWagonSeqDialog. Факт — те же поля ChangeWhereFields, доступны только основания и примечания; у порядка и нумерации ниже — порядок и номера вагонов. Проверки — на сервере. Открывается через openDialog,
- * результат — поезд после изменения.
+ * результат — состав рейса после изменения.
  */
-const props = defineProps<{ card: TrainCard; change: TrainChange; groups: StopGroup[] }>()
+const props = defineProps<{ card: TripComposition; change: CompositionChange; groups: StopGroup[] }>()
 
 const show = defineModel<boolean>('show', { default: false })
 // ожидание диалога: спиннер в подвале (FormDialog)
 provideBusy()
-const emit = defineEmits<{ done: [card: TrainCard] }>()
+const emit = defineEmits<{ done: [card: TripComposition] }>()
 
 const plan = computed(() => isWaiting(props.change))
 const attach = computed(() => isAttach(props.change))
@@ -124,9 +124,8 @@ const title = computed(() => {
 
 const initial: ChangeInitial = {
   time: props.change.dt,
-  trip: props.change.trip?.id ?? null,
+  tripRoute: props.change.tripRoute?.id ?? 0,
   routeStation: props.change.routeStation,
-  station: props.change.station,
   seq: props.change.seq,
   comment: props.change.comment ?? '',
   wagon: props.change.wagon?.id ?? 0,
@@ -135,19 +134,22 @@ const initial: ChangeInitial = {
 const whereEl = useTemplateRef<InstanceType<typeof ChangeWhereFields>>('whereEl')
 const { rows: problemRows, error: problemsError } = useWagonProblems(() => {
   const where = whereEl.value
-  if (!plan.value || isSeq(props.change) || !where) return null
+  if (!plan.value || isSeq(props.change) || !where || !props.change.tripRoute) return null
   return {
-    train: props.change.train.id,
+    tripRoute: props.change.tripRoute.id,
     wagons: [props.change.wagon!.id],
     changeType: props.change.changeType,
     fact: false,
     time: where.moment,
-    station: where.targetStation,
     routeStation: where.routeStation,
     plan: props.change.id,
   }
 })
-const responsible = useCouplingResponsible(() => whereEl.value, isAttach(props.change))
+const responsible = useCouplingResponsible(
+  () => whereEl.value,
+  isAttach(props.change),
+  () => props.change.tripRoute?.trip ?? null,
+)
 // выбранные в плане отмечены
 responsible.choice.value = props.change.responsibleUsrs.map((u) => u.id)
 const num = ref(String(props.change.num ?? ''))
@@ -166,7 +168,7 @@ async function save() {
     }
     const chosenNum = attach.value ? parseNum(num.value) : null
     if (chosenNum === undefined) {
-      error.value = formError(t('Номер в поезде — число от 1'))
+      error.value = formError(t('Номер в составе — число от 1'))
       return
     }
     body = {
@@ -181,7 +183,6 @@ async function save() {
       wagons: [],
       fact: true,
       time: null,
-      station: null,
       routeStation: null,
       seq: null,
       comment: whereEl.value!.state.comment.trim(),
@@ -191,7 +192,7 @@ async function save() {
   error.value = null
   running.value = true
   try {
-    emit('done', await editTrainChange(props.change, body))
+    emit('done', await editChange(props.change, body))
   } catch (e) {
     error.value = shownError(e)
   } finally {

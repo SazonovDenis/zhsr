@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- Уведомления в Telegram: чаты, токены привязки, подписки пассажиров, сообщения -->
+
+    <!-- Чат Telegram, в котором пользователь запустил бота. Один чат - одна запись.
+         usr - сотрудник, привязавший чат к себе; пусто - чат пассажира. Привязка сохраняется и после отписки.
+         lang - язык Telegram пользователя (ru, kk, en, иначе ru); уведомления сотруднику идут на языке usr.lang.
+         name - имя в Telegram (@username или имя и фамилия), для показа администратору.
+         disabled - чат не получает уведомлений: сотрудник отписался или пользователь заблокировал бота. Новый /start
+         от пользователя (по ссылке подписки или по QR-коду вагона) снимает признак. -->
+    <changeSet id="07-telegram-tables-tg_chat" author="zhsr">
+        <createTable tableName="tg_chat">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="chat_id" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="usr" type="bigint"/>
+            <column name="lang" type="varchar(2)" defaultValue="ru">
+                <constraints nullable="false"/>
+            </column>
+            <column name="name" type="varchar(255)"/>
+            <column name="disabled" type="boolean" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <!-- Токен привязки чата к сотруднику: zhsr-app выдаёт токен по кнопке «Подписаться», ссылка
+         t.me/<бот>?start=<токен> передаёт токен боту. Бот привязывает чат к usr и удаляет токен.
+         Токен после expire_dt недействителен. -->
+    <changeSet id="07-telegram-tables-tg_link_token" author="zhsr">
+        <createTable tableName="tg_link_token">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="token" type="varchar(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="usr" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="expire_dt" type="timestamptz">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <!-- Очередь уведомлений в Telegram: одна запись - одно сообщение в один чат.
+         kind - вид события (kz.zhsr.core.telegram.TgKind). text - готовый текст на языке получателя, со ссылкой.
+         dedup_key - ключ события без получателя (например, request-assigned:<заявка>): одно событие попадает в чат
+         не больше одного раза.
+         Рассыльщик отправляет записи без sent_dt и failed_dt, у которых наступило next_try_dt. Неудачная попытка
+         увеличивает attempt_count, записывает error и сдвигает next_try_dt. sent_dt - сообщение отправлено.
+         failed_dt - рассыльщик прекратил попытки (исчерпаны попытки, истёк срок или чат отключён). -->
+    <changeSet id="07-telegram-tables-tg_message" author="zhsr">
+        <createTable tableName="tg_message">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="tg_chat" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="kind" type="integer">
+                <constraints nullable="false"/>
+            </column>
+            <column name="text" type="text">
+                <constraints nullable="false"/>
+            </column>
+            <column name="dedup_key" type="varchar(200)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_dt" type="timestamptz" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+            <column name="next_try_dt" type="timestamptz" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+            <column name="attempt_count" type="integer" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="sent_dt" type="timestamptz"/>
+            <column name="failed_dt" type="timestamptz"/>
+            <column name="error" type="text"/>
+            <!-- фото к сообщению в Telegram: массив JSON ключей файлов в хранилище файлов (S3, storage_key) по порядку,
+                 не больше 10; рассыльщик отправляет фото альбомом, текст сообщения - подписью; пусто - сообщение без фото -->
+            <column name="photos" type="jsonb"/>
+        </createTable>
+    </changeSet>
+
+    <!-- Подписка пассажира на рейс: пассажир отсканировал QR-код вагона (t.me/<бот>?start=w<номер вагона>), бот
+         подписал чат на текущий или ближайший рейс вагона. wagon - вагон, чей QR-код отсканирован (для будущих
+         жалоб и вопросов из бота). Подписка не снимается. -->
+    <changeSet id="07-telegram-tables-tg_trip_route_subscription" author="zhsr">
+        <createTable tableName="tg_trip_route_subscription">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="tg_chat" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="trip_route" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="wagon" type="bigint"/>
+        </createTable>
+    </changeSet>
+
+</databaseChangeLog>

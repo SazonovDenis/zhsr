@@ -251,18 +251,17 @@ const routes: RouteRecordRaw[] = [
         component: () => desktop().then((m) => m.TransferPage),
       },
       { path: 'routes', name: 'routes', component: () => desktop().then((m) => m.RoutesPage) },
-      { path: 'trains', name: 'trains', component: () => desktop().then((m) => m.TrainsPage) },
       {
-        path: 'trains/:id',
-        name: 'train-form',
+        path: 'trips/:id(\\d+)/composition',
+        name: 'trip-composition',
         meta: { hideMenu: true },
-        // ?trip= — рейс поезда: состав на отправление рейса, журнал — записи рейса
-        props: (route) => ({ id: String(route.params.id), trip: String(route.query.trip ?? '') }),
+        // ?tripRoute= — выбранный маршрут рейса: состав на его отправление
+        props: (route) => ({ id: String(route.params.id), tripRoute: String(route.query.tripRoute ?? '') }),
         component: () => desktop().then((m) => m.TrainFormPage),
       },
       {
-        path: 'trains/:id/:kind(attach|detach)',
-        name: 'train-coupling',
+        path: 'trip-routes/:id(\\d+)/:kind(attach|detach)',
+        name: 'trip-coupling',
         meta: { hideMenu: true },
         props: true,
         component: () => desktop().then((m) => m.TrainCouplingPage),

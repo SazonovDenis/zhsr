@@ -11,7 +11,7 @@ import {
   updateCheckList,
 } from '@/api/checks'
 import type { CrewMember, TripOption } from '@/api/trips'
-import { fetchTripCrew, fetchTripOptions } from '@/api/trips'
+import { fetchTripCard, fetchTripOptions } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import type { Busy } from '@/shared/busy'
 import { TripStatus } from '@/shared/constants/systemDicts'
@@ -20,6 +20,7 @@ import type { ShownError } from '@/shared/errors'
 import { formError, shownError } from '@/shared/errors'
 import { isoDateTime } from '@/shared/format'
 import { useLoad } from '@/shared/loadable'
+import { currentTripRoute } from '@/shared/trips/currentRoute'
 import { checkReason } from './rights'
 import { numText } from './texts'
 import { treeRows } from './tree'
@@ -98,7 +99,7 @@ export function useCheckFill(busy: Busy, code: string | null = null) {
   const crew = shallowRef<CrewMember[]>([])
   const crewLoad = useLoad(async () => {
     // сотрудник с несколькими должностями в рейсе — одним пунктом, со старшей должностью (ПЭМ, начальник поезда, проводник)
-    const members = trip.value === null ? [] : (await fetchTripCrew(trip.value)).crew
+    const members = trip.value === null ? [] : ((await fetchTripCard(trip.value)).tripRoutes[0]?.crew ?? [])
     crew.value = members.filter((m) => !members.some((o) => o.usr.id === m.usr.id && o.crewDutyType > m.crewDutyType))
   })
 
@@ -171,9 +172,21 @@ export function useCheckFill(busy: Busy, code: string | null = null) {
     if (presetUsr !== null) {
       usr.value = presetUsr
       presetUsr = null
-    } else if (!editing.value || editing.value.trip?.id !== trip.value) usr.value = null
+    } else if (!editing.value || editing.value.tripRoute?.trip !== trip.value) usr.value = null
     if (checkObject.value === CheckObject.USR) void crewLoad.run()
   })
+
+  /**
+   * Маршрут рейса чек-листа по выбранному рейсу: у исправляемого чек-листа того же рейса — его маршрут рейса, иначе
+   * текущий маршрут рейса (в пути, иначе первый в плане); рейс не выбран — null.
+   */
+  function tripRouteOf(tripId: number | null): number | null {
+    if (tripId === null) return null
+    const own = editing.value?.tripRoute
+    if (own && own.trip === tripId) return own.id
+    const option = trips.value.find((x) => x.id === tripId)
+    return option ? (currentTripRoute(option.tripRoutes)?.id ?? null) : null
+  }
 
   /** Исправить сохранённый чек-лист: шаблон, объект проверки и значения — из чек-листа. */
   function startEdit(detail: CheckListDetail) {
@@ -182,7 +195,7 @@ export function useCheckFill(busy: Busy, code: string | null = null) {
     if (detail.wagon) {
       wagon.value = { id: detail.wagon.id, number: detail.wagon.number, wagonType: detail.wagon.wagonType }
     } else {
-      trip.value = detail.trip?.id ?? null
+      trip.value = detail.tripRoute?.trip ?? null
       usr.value = detail.usr?.id ?? null
     }
   }
@@ -289,7 +302,7 @@ export function useCheckFill(busy: Busy, code: string | null = null) {
       const draft = {
         checkListTemplate: templateId.value,
         wagon: kind === CheckObject.WAGON ? (wagon.value?.id ?? null) : null,
-        trip: kind === CheckObject.WAGON ? null : trip.value,
+        tripRoute: kind === CheckObject.WAGON ? null : tripRouteOf(trip.value),
         usr: kind === CheckObject.USR ? usr.value : null,
         createdDt: startedAt,
         values: f.items

@@ -37,8 +37,8 @@ export interface RouteStop {
 /** Атрибуты маршрута: общие у строки списка и у карточки. */
 export interface RouteAttrs {
   id: number
-  /** номер поезда */
-  trainNumber: string
+  /** номер маршрута */
+  routeNumber: string
   /** сообщение: «Астана — Алматы» */
   name: string
   /** вид маршрута — id справочника RouteKind (константы RouteKind) */
@@ -60,8 +60,8 @@ export interface RouteAttrs {
 /** Маршрут как вариант выбора (комбо «Маршрут»): маршрут и то, что строке варианта нужно от его станций. */
 export interface RouteOption {
   id: number
-  /** номер поезда */
-  trainNumber: string
+  /** номер маршрута */
+  routeNumber: string
   /** сообщение: «Астана — Алматы» */
   name: string
   /** вид маршрута — id справочника RouteKind (константы RouteKind) */
@@ -72,6 +72,10 @@ export interface RouteOption {
   km: number
   /** остановки по порядку — id справочника Station; станции следования не входят */
   stops: number[]
+  /** дата ввода маршрута, ISO */
+  dbeg: string
+  /** дата завершения, ISO; null — маршрут действует бессрочно */
+  dend: string | null
 }
 
 /** Строка таблицы маршрутов: вариант выбора маршрута и атрибуты. Все станции — в карточке (Route). */
@@ -84,17 +88,29 @@ export interface RouteWagonType {
   count: number
 }
 
+/** Норма вагонов маршрута: сколько вагонов типа и класса нужно в составе маршрута рейса. */
+export interface RouteWagonNorm {
+  /** тип вагона — id справочника WagonType */
+  wagonType: number
+  /** класс вагона — константы WagonClass */
+  wagonClass: number
+  /** число вагонов, больше нуля */
+  quantity: number
+}
+
 /** Карточка маршрута: атрибуты и все станции маршрута. */
 export interface Route extends RouteAttrs {
   /** все станции маршрута по порядку: остановки и станции следования */
   points: RoutePoint[]
   /** вагоны, отданные в использование в маршрут, по типам вагона; пусто — вагонов нет */
   wagonTypes: RouteWagonType[]
+  /** норма вагонов маршрута; пусто — нормы нет */
+  wagonNorms: RouteWagonNorm[]
 }
 
 /** Атрибуты нового маршрута, которые вводятся в диалоге «Новый маршрут». */
 export interface RouteDraft {
-  trainNumber: string
+  routeNumber: string
   name: string
   /** вид маршрута — id справочника RouteKind; null — ещё не выбран */
   routeKind: number | null
@@ -200,7 +216,7 @@ export async function deleteRoute(id: number): Promise<void> {
 /** Маршруты, на которые назначен вагон. */
 export interface WagonRoutes {
   wagon: number
-  routes: { id: number; trainNumber: string }[]
+  routes: { id: number; routeNumber: string }[]
 }
 
 /** Маршруты, на которые назначены вагоны; вагоны без маршрутов в ответе не перечисляются. */
@@ -212,4 +228,9 @@ export async function fetchWagonRoutes(wagons: number[]): Promise<WagonRoutes[]>
 /** Сохранить вагоны маршрута: полный набор вагонов, отданных в использование в маршрут. Ответ — карточка маршрута. */
 export async function saveRouteWagons(id: number, wagons: number[]): Promise<Route> {
   return (await http.put<Route>(`/routes/${id}/wagons`, { wagons })).data
+}
+
+/** Сохранить норму вагонов маршрута целиком: прежние строки заменяются. Ответ — карточка маршрута. */
+export async function saveWagonNorms(id: number, norms: RouteWagonNorm[]): Promise<Route> {
+  return (await http.put<Route>(`/routes/${id}/wagon-norms`, { norms })).data
 }

@@ -74,8 +74,8 @@ const stations = computed<PointMark[]>(() => {
 })
 
 /** Подпись поезда: номер и название рейса. */
-function trainText(trainNumber: string, routeName: string): string {
-  return `${t('№ {n}', { n: trainNumber })} ${routeName}`
+function trainText(routeNumber: string, routeName: string): string {
+  return `${t('№ {n}', { n: routeNumber })} ${routeName}`
 }
 
 /** Поезд открытого рейса: на ходу — по GPS, не отправился — на начальной станции. */
@@ -89,7 +89,7 @@ const own = computed<TrainMark | null>(() => {
   return {
     id: trip.id,
     point,
-    text: trainText(trip.trainNumber, trip.routeName),
+    text: trainText(trip.routeNumber, trip.routeName),
     status,
     open: true,
     route: [],
@@ -106,7 +106,7 @@ const trains = computed<TrainMark[]>(() => {
     .map((train) => ({
       id: train.trip,
       point: train.point,
-      text: trainText(train.trainNumber, train.routeName),
+      text: trainText(train.routeNumber, train.routeName),
       status: train.status,
       open: false,
       route: train.route,

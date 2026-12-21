@@ -26,8 +26,9 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 
 import type { GeoChart, GeoRoute, GeoTrip } from '@/api/analytics'
-import { fetchTrainGeoChart } from '@/api/analytics'
-import type { TrainCard, TrainChange } from '@/api/trains'
+import { fetchTripRouteGeoChart } from '@/api/analytics'
+import type { TripComposition, CompositionChange } from '@/api/composition'
+import { changeStation } from '@/api/composition'
 import GeoChartMap from '@/shared/analytics/GeoChartMap.vue'
 import { cycleItems, groupIcons, routeLength, spotAt, trainAt, tripPhase, tripTimes } from '@/shared/analytics/geoCycle'
 import type { ExpectedTrain } from '@/shared/analytics/geoTrack'
@@ -40,17 +41,19 @@ import { journalOf, momentBadgeText, isSeq } from '@/shared/trains/trainJournal'
 import type { TrainMapView } from './trainMapView'
 
 /**
- * Карта поезда на то, что выбрано на экране, с плашкой «по факту» или «ожидаемый по плану»: поезд и вагоны и проводники
- * цикла рейса вне поезда (geoCycle).
+ * Карта рейса на то, что выбрано на экране состава, с плашкой «по факту» или «ожидаемый по плану»: состав маршрута
+ * рейса и вагоны и проводники маршрута рейса вне состава (geoCycle). Данные — все неотменённые маршруты рейса
+ * (GET /trip-routes/{id}/geo).
  *
- * Место поезда задаёт выбранное: запись журнала — её станция (в рейсе — остановка: между концами маршрута стрелкой по
- * ходу), отправление и рейс — начало маршрута, прибытие — конец. Пройденный путь виден до конца цикла (pathTrip, pathKm).
- * «Сейчас»: в рейсе — по координатам;
- * вне рейса — станция вагонов, а если они в разных местах — станция последней фактической записи. Данные перечитываются,
- * когда сменилась карточка поезда.
+ * Место состава задаёт выбранное: запись журнала — её остановка (между концами маршрута стрелкой по ходу), отправление и
+ * маршрут рейса — начало маршрута, прибытие — конец. Пройденный путь виден до конца маршрута рейса (pathTrip, pathKm).
+ * «Сейчас»: маршрут рейса в пути — по координатам; иначе — станция последней фактической записи. Данные
+ * перечитываются, когда сменился состав рейса.
  */
 const props = defineProps<{
-  card: TrainCard
+  card: TripComposition
+  /** выбранный маршрут рейса — trip_route.id */
+  tripRoute: number
   view: TrainMapView
   /** показывается ожидаемое по плану */
   plan: boolean
@@ -67,7 +70,7 @@ async function load() {
   error.value = null
   try {
     const now = Date.now()
-    const data = await fetchTrainGeoChart(props.card.id)
+    const data = await fetchTripRouteGeoChart(props.tripRoute)
     if (no !== loadNo) return
     loadedAt.value = now
     chart.value = data
@@ -91,24 +94,24 @@ const badgeAt = computed(() => {
 const minuteOf = (time: number) => (chart.value ? (time - ms(chart.value.from)) / 60000 : 0)
 
 /**
- * Рейс, цикл которого показывается: у записи журнала — в чьих она записях (порядок и нумерация — рейс записи или по времени), у
- * рейса — он, «сейчас» — первый неприбывший, иначе последний.
+ * Маршрут рейса, который показывается: у записи журнала — её маршрут рейса (порядок и нумерация — маршрут записи или по
+ * времени), у отметки — её маршрут, «сейчас» — выбранный маршрут рейса.
  */
 const trip = computed<GeoTrip | null>(() => {
   const trips = chart.value?.trips ?? []
   const view = props.view
   const last = trips[trips.length - 1] ?? null
   if (view.kind === 'trip') return trips.find((x) => x.id === view.trip) ?? null
-  if (view.kind === 'now') return trips.find((x) => !x.arrivedDt) ?? last
+  if (view.kind === 'now') return trips.find((x) => x.id === props.tripRoute) ?? last
   const c = view.change
   const own = !isSeq(c)
     ? trips.find((x) => x.changes.some((y) => y.id === c.id))
-    : trips.find((x) => x.id === c.trip?.id)
+    : trips.find((x) => x.id === c.tripRoute?.id)
   return own ?? trips.find((x) => tripTimes(x, loadedAt.value).arrival >= ms(view.at)) ?? last
 })
 
 /** Записи того же момента после выбранной в журнале: на карте они ещё не действуют. */
-function laterThan(c: TrainChange, at: number, cycle: GeoTrip): Set<number> {
+function laterThan(c: CompositionChange, at: number, cycle: GeoTrip): Set<number> {
   // порядок и нумерация идут после прицепок и отцепок своего момента
   if (isSeq(c)) return new Set()
   return new Set(cycle.changes.filter((x) => ms(x.moment) === at && x.id > c.id).map((x) => x.id))
@@ -159,7 +162,7 @@ const pathKm = computed<number | null>(() => {
   if (!data || !cycle || !route) return 0
   if (view.kind === 'trip') return view.end ? routeLength(route) : 0
   const stop =
-    view.kind === 'change' && view.change.trip?.id === cycle.id
+    view.kind === 'change' && view.change.tripRoute?.id === cycle.id
       ? route.stops.find((x) => x.id === view.change.routeStation)
       : undefined
   return stop?.km ?? trainAt(data, route, cycle, Math.min(badgeAt.value, loadedAt.value), loadedAt.value)?.km ?? 0
@@ -185,13 +188,14 @@ const expected = computed<ExpectedTrain | null>(() => {
   if (view.kind === 'change') {
     const c = view.change
     // остановка рейса — по километру: маршрут может проходить станцию дважды
-    const route = routeOf(c.trip?.id)
+    const route = routeOf(c.tripRoute?.id)
     const stop = route?.stops.find((x) => x.id === c.routeStation)
-    return route && stop ? spotAt(route, stop.km, true) : atStation(c.station)
+    return route && stop ? spotAt(route, stop.km, true) : atStation(changeStation(c) ?? undefined)
   }
   if (running.value) return null
   const facts = journalOf(props.card).facts
-  return atStation(props.card.station ?? facts[facts.length - 1]?.station)
+  const last = facts[facts.length - 1]
+  return atStation((last ? changeStation(last) : null) ?? undefined)
 })
 </script>
 

@@ -13,7 +13,7 @@ import java.util.List;
 @Setter
 public class Route {
     private long id;
-    private String trainNumber;
+    private String routeNumber;
     private String name;
     /** вид маршрута (константы RouteKind) */
     private int routeKind;
@@ -27,4 +27,6 @@ public class Route {
     private List<RoutePoint> points = List.of();
     /** вагоны, отданные в использование в маршрут, по типам вагона; пусто - вагонов нет */
     private List<RouteWagonType> wagonTypes = List.of();
+    /** нормы вагонов по типу и классу, по типу и классу вагона; пусто - норм нет */
+    private List<RouteWagonNorm> wagonNorms = List.of();
 }

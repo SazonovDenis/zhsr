@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- Передачи вагонов: планы и факты передачи, акты передачи, приёма и отмены, ответственные плана, имущество -->
+
+    <!-- акт передачи: общее для вагонов, переданных одним действием - номер и основания; необязателен: места,
+         время, люди и состояние передачи - в записях вагонов (transfer_wagon) -->
+    <changeSet id="06-transfer-tables-transfer_act" author="zhsr">
+        <createTable tableName="transfer_act">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="number" type="varchar(20)">
+                <constraints nullable="false"/>
+            </column>
+            <!-- кто оформил акт: всегда сотрудник, нажавший «оформить»; он может быть не сдавшим и не принявшим -->
+            <column name="created_by_usr" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="comment" type="text"/>
+            <column name="created_dt" type="timestamptz">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <!-- передача вагона - журнал (doc/db-doc/journal-state-plan-fact.md): запись - план или факт передачи одного вагона
+         между станциями, депо и парками отстоя одного участка; вагоны принимаются, отклоняются и отменяются по одному.
+         kind - слой (1 - план, 2 - факт); plan_status - только у плана (1 - ожидает, 2 - отработан, 3 - отменён);
+         transfer_wagon_plan - только у факта: план, который факт отрабатывает приёмом. Откуда - ровно одно из
+         from_station, from_depot, from_yard; куда - ровно одно из to_station, to_depot, to_yard. Состояние передачи,
+         приём, отказ, отмена и ссылки на записи журналов вагона - только у факта: wagon_location - запись, открытая
+         приёмом; wagon_responsible - запись факта ответственных, открытая при передаче; closed_wagon_responsible -
+         закрытая передачей: отмена и отказ открывают её снова -->
+    <changeSet id="06-transfer-tables-transfer_wagon" author="zhsr">
+        <createTable tableName="transfer_wagon">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="transfer_act" type="bigint"/>
+            <column name="wagon" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="seq" type="integer"/>
+            <column name="with_property" type="boolean"/>
+            <column name="comment" type="text"/>
+            <column name="wagon_location" type="bigint"/>
+            <column name="wagon_responsible" type="bigint"/>
+            <column name="closed_wagon_responsible" type="bigint"/>
+            <column name="kind" type="integer">
+                <constraints nullable="false"/>
+            </column>
+            <column name="plan_status" type="integer"/>
+            <column name="transfer_wagon_plan" type="bigint"/>
+            <column name="dt" type="timestamptz">
+                <constraints nullable="false"/>
+            </column>
+            <column name="from_station" type="bigint"/>
+            <column name="from_depot" type="bigint"/>
+            <column name="from_yard" type="bigint"/>
+            <column name="to_station" type="bigint"/>
+            <column name="to_depot" type="bigint"/>
+            <column name="to_yard" type="bigint"/>
+            <column name="transfer_status_type" type="bigint"/>
+            <column name="created_by_usr" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="transferred_by_usr" type="bigint"/>
+            <column name="received_by_usr" type="bigint"/>
+            <column name="received_dt" type="timestamptz"/>
+            <column name="transfer_receive_act" type="bigint"/>
+            <column name="cancelled_by_usr" type="bigint"/>
+            <column name="cancelled_dt" type="timestamptz"/>
+            <column name="transfer_cancel_act" type="bigint"/>
+        </createTable>
+    </changeSet>
+
+    <!-- нулевая опись вагона, переданного без имущества: когда такой вагон меняет расположение по передаче, Система
+         составляет по каждому включённому шаблону с пометкой 'transfer:check-list' чек-лист с нулевыми количествами.
+         Отмена приёмки и отмена передачи удаляют эти чек-листы, и последней снова становится прежняя опись. Чек-лист
+         связан не больше чем с одной передачей вагона -->
+    <changeSet id="06-transfer-tables-transfer_check_list" author="zhsr">
+        <createTable tableName="transfer_check_list">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="transfer_wagon" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="check_list" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <!-- Акты - таблицы бумажных документов с суффиксом _act.
+         акт отмены передачи: общее для вагонов, передача которых отменена одним действием -->
+    <changeSet id="06-transfer-tables-transfer_cancel_act" author="zhsr">
+        <createTable tableName="transfer_cancel_act">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="created_by_usr" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_dt" type="timestamptz">
+                <constraints nullable="false"/>
+            </column>
+            <column name="cancel_reason" type="text">
+                <constraints nullable="false"/>
+            </column>
+            <column name="number" type="varchar(20)">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <!-- акт приёма: общее для вагонов, принятых или отклонённых одним действием; при отказе обязателен - в нём причина -->
+    <changeSet id="06-transfer-tables-transfer_receive_act" author="zhsr">
+        <createTable tableName="transfer_receive_act">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="number" type="varchar(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="comment" type="text"/>
+            <column name="reject_reason" type="text"/>
+            <column name="created_by_usr" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_dt" type="timestamptz">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <!-- ответственные, выбранные в плане; у факта ответственные - в журнале wagon_responsible -->
+    <changeSet id="06-transfer-tables-transfer_wagon_usr" author="zhsr">
+        <createTable tableName="transfer_wagon_usr">
+            <column name="id" type="bigint" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="transfer_wagon" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="usr" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+</databaseChangeLog>

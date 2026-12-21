@@ -1,7 +1,7 @@
 <template>
   <!-- line — в одну строку: номер и сообщение, справа время в пути и длина; без вида маршрута и станций -->
   <div v-if="line" class="route-option">
-    <span class="route-option__name route-option__line-name">№ {{ route.trainNumber }} • {{ route.name }}</span>
+    <span class="route-option__name route-option__line-name">№ {{ route.routeNumber }} • {{ route.name }}</span>
     <span class="route-option__totals route-option__totals--line">
       <span>{{ duration }}</span>
       <span v-if="km">{{ km }}</span>
@@ -10,7 +10,7 @@
   <div v-else class="route-option">
     <div class="route-option__main">
       <div class="route-option__title">
-        <span class="route-option__name">№ {{ route.trainNumber }} • {{ route.name }}</span>
+        <span class="route-option__name">№ {{ route.routeNumber }} • {{ route.name }}</span>
         <span class="route-option__kind q-py-none q-px-sm">{{
           dictManager.getValue('RouteKind', route.routeKind)
         }}</span>
@@ -33,7 +33,7 @@ import { dictManager } from '@/shared/dict/DictManager'
 import { formatHm, formatHoursMin } from './duration'
 
 /**
- * Маршрут одной строкой по макету: слева номер поезда, сообщение и вид маршрута, под ними цепочка остановок; справа
+ * Маршрут одной строкой по макету: слева номер маршрута, сообщение и вид маршрута, под ними цепочка остановок; справа
  * время в пути и длина маршрута. Одинаково и в списке, и в поле выбора (RouteOption). line — одной строкой: номер и
  * сообщение, время в пути и длина, без вида маршрута и станций: для выбранного значения в поле. words — время в пути словами
  * («23 ч 34 мин»): для строки выпадающего списка.

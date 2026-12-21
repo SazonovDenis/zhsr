@@ -2,7 +2,7 @@ import type { TableSort } from '@/shared/components/table/types'
 import { http } from './http'
 import type { UserRef, WagonRef } from './requests'
 import type { TripOption } from './trips'
-import type { TripRef } from './wagons'
+import type { TripRouteRef } from './wagons'
 
 /**
  * API чек-листов и описей (Ф-ЧЕК-01 … Ф-ЧЕК-04): сервер zhsr-app, CheckController. Опись экипировки — чек-лист с
@@ -192,7 +192,8 @@ export interface CheckValueDraft {
 export interface CheckListDraft {
   checkListTemplate: number
   wagon: number | null
-  trip: number | null
+  /** маршрут рейса — trip_route.id: при проверке сотрудника и рейса */
+  tripRoute: number | null
   usr: number | null
   /** когда проверка начата, ISO */
   createdDt: string
@@ -218,7 +219,8 @@ export interface CheckListRow {
   id: number
   checkListTemplate: CheckTemplateRef
   wagon: WagonRef | null
-  trip: TripRef | null
+  /** маршрут рейса проверки; null — без рейса */
+  tripRoute: TripRouteRef | null
   usr: UserRef | null
   createdByUsr: UserRef
   createdDt: string

@@ -6,10 +6,10 @@ import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
-import kz.zhsr.app.constants.TrainWagonChangeType;
+import kz.zhsr.app.constants.TripRouteWagonChangeType;
 import kz.zhsr.app.constants.WagonResponsibleKind;
 import kz.zhsr.app.dto.ref.CheckTemplateRef;
-import kz.zhsr.app.dto.ref.TripRef;
+import kz.zhsr.app.dto.ref.TripRouteRef;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.wagon.TransferPlace;
 import kz.zhsr.app.dto.wagon.WagonJournalRow;
@@ -36,14 +36,14 @@ public class WagonService {
      * Документ, который открыл запись журнала.
      *
      * @param type   константа WagonJournalRow.BASIS_*
-     * @param id     id документа: акта, прицепки или отцепки (train_wagon_change) или рейса
+     * @param id     id документа: акта, прицепки или отцепки (trip_route_wagon_change) или рейса
      * @param number номер акта; null - не акт
-     * @param trip   рейс; null - нет
+     * @param tripRoute маршрут рейса; null - нет
      * @param byUsr  кто провёл документ; null - не отмечено
      * @param reason    причина из документа; null - нет
      * @param canCancel текущий сотрудник может отменить документ: акт (Ф-АКТ-06), прицепку или отцепку (Ф-АКТ-01)
      */
-    private record Basis(int type, long id, String number, Long trip, Long byUsr, String reason, boolean canCancel) {
+    private record Basis(int type, long id, String number, Long tripRoute, Long byUsr, String reason, boolean canCancel) {
     }
 
     /**
@@ -66,17 +66,17 @@ public class WagonService {
 
     private final Db db;
     private final CurrentUserService currentUserService;
-    private final TrainService trainService;
+    private final CompositionService compositionService;
     private final RefResolver refResolver;
 
     private final TransferService transferService;
 
-    public WagonService(Db db, CurrentUserService currentUserService, TrainService trainService,
+    public WagonService(Db db, CurrentUserService currentUserService, CompositionService compositionService,
                         RefResolver refResolver, TransferService transferService) {
         this.transferService = transferService;
         this.db = db;
         this.currentUserService = currentUserService;
-        this.trainService = trainService;
+        this.compositionService = compositionService;
         this.refResolver = refResolver;
     }
 
@@ -165,7 +165,7 @@ public class WagonService {
                 Map.of("check_list", docs.stream().map(d -> d.getLong("id")).toList(), "violation", true)),
                 "check_list");
         for (DbRec doc : docs) {
-            Basis basis = new Basis(WagonJournalRow.BASIS_CHECK, doc.getLong("id"), null, doc.getLong("trip"),
+            Basis basis = new Basis(WagonJournalRow.BASIS_CHECK, doc.getLong("id"), null, doc.getLong("trip_route"),
                     doc.getLong("created_by_usr"), null, false);
             DbRec time = new DbRec();
             time.put("dbeg", doc.get("created_dt"));
@@ -226,7 +226,7 @@ public class WagonService {
         }
         row.setBasisType(basis.type());
         row.setActNumber(basis.number());
-        row.setBasisTrip(basis.trip() == null ? null : new TripRef(basis.trip()));
+        row.setBasisTripRoute(basis.tripRoute() == null ? null : new TripRouteRef(basis.tripRoute()));
         row.setByUsr(basis.byUsr() == null ? null : new UserRef(basis.byUsr()));
         row.setComment(basis.reason());
         if (basis.type() == WagonJournalRow.BASIS_TRANSFER || basis.type() == WagonJournalRow.BASIS_DETACH
@@ -294,14 +294,14 @@ public class WagonService {
         WagonPlace place = new WagonPlace();
         place.setLocationType(rec.getLong("location_type"));
         place.setPlace(rec.getLong("place"));
-        Long trip = rec.getLong("trip");
-        place.setTrip(trip == null ? null : new TripRef(trip));
+        Long tripRoute = rec.getLong("trip_route");
+        place.setTripRoute(tripRoute == null ? null : new TripRouteRef(tripRoute));
         return place;
     }
 
     /**
-     * Основания записей журналов: прицепки и отцепки в рейсе, акты передачи, ручные правки, отправление и
-     * прибытие рейсов. Отметка отправления (прибытия) ссылок не хранит: её записи - записи с началом во время отметки.
+     * Основания записей журналов: прицепки и отцепки, акты передачи, ручные правки, отправление и прибытие маршрутов
+     * рейса. Отметка отправления (прибытия) ссылок не хранит: её записи - записи с началом во время отметки.
      */
     private void loadBases(long wagon, List<DbRec> locations, List<DbRec> statuses, List<DbRec> responsibles,
                            Map<Long, Basis> locationBasis, Map<Long, Basis> statusBasis,
@@ -309,11 +309,11 @@ public class WagonService {
         CurrentUser me = currentUserService.get();
         Map<String, Object> params = Map.of("wagon", wagon);
         for (DbRec rec : db.loadSql(WagonSql.changes(), params)) {
-            int type = rec.getInt("change_type") == TrainWagonChangeType.DETACH
+            int type = rec.getInt("change_type") == TripRouteWagonChangeType.DETACH
                     ? WagonJournalRow.BASIS_DETACH
                     : WagonJournalRow.BASIS_ATTACH;
-            boolean canCancel = trainService.canUndo(me, rec.getLong("id"));
-            Basis basis = new Basis(type, rec.getLong("id"), null, rec.getLong("trip"),
+            boolean canCancel = compositionService.canUndo(me, rec.getLong("id"));
+            Basis basis = new Basis(type, rec.getLong("id"), null, rec.getLong("trip_route"),
                     rec.getLong("usr"), rec.get("comment") == null ? null : rec.getString("comment"),
                     canCancel);
             put(locationBasis, rec.getLong("wagon_location"), basis);
@@ -348,23 +348,23 @@ public class WagonService {
     }
 
     /**
-     * Основания отметок отправления и прибытия: запись расположения «в рейсе» с началом во время отправления рейса -
-     * отправление; запись после расположения «в рейсе» с началом во время прибытия рейса - прибытие. Записи состояния и
+     * Основания отметок отправления и прибытия: запись расположения «в рейсе» с началом во время отправления маршрута
+     * рейса - отправление; запись после расположения «в рейсе» с началом во время прибытия маршрута рейса - прибытие. Записи состояния и
      * ответственного с тем же началом и без другого основания - та же отметка.
      */
     private void markBases(List<DbRec> locations, List<DbRec> statuses, List<DbRec> responsibles,
                            Map<Long, Basis> locationBasis, Map<Long, Basis> statusBasis,
                            Map<Long, Basis> responsibleBasis) throws Exception {
-        List<Long> tripIds = locations.stream().map(r -> r.getLong("trip")).filter(t -> t != null)
+        List<Long> tripIds = locations.stream().map(r -> r.getLong("trip_route")).filter(t -> t != null)
                 .distinct().toList();
         if (tripIds.isEmpty()) {
             return;
         }
-        Map<Long, DbRec> trips = UtDb.collectGroupBy_record(db.loadList("trip", Map.of("id", tripIds)), "id");
+        Map<Long, DbRec> trips = UtDb.collectGroupBy_record(db.loadList("trip_route", Map.of("id", tripIds)), "id");
         Map<OffsetDateTime, Basis> byTime = new HashMap<>();
         for (int i = 0; i < locations.size(); i++) {
             DbRec rec = locations.get(i);
-            Long tripId = rec.getLong("trip");
+            Long tripId = rec.getLong("trip_route");
             if (rec.getLong("location_type") != LocationType.TRIP || tripId == null) {
                 continue;
             }

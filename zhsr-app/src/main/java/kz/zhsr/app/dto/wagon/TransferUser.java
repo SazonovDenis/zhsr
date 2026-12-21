@@ -1,6 +1,6 @@
 package kz.zhsr.app.dto.wagon;
 
-import kz.zhsr.app.dto.ref.TripRef;
+import kz.zhsr.app.dto.ref.TripRouteRef;
 import kz.zhsr.app.dto.ref.UserRef;
 import lombok.Getter;
 import lombok.Setter;
@@ -37,11 +37,14 @@ public class TransferUser extends UserRef {
     private Long locationDepot;
     /** парк отстоя текущего расположения (usr_location); null - расположение не парк или его нет - вычисляемое */
     private Long locationYard;
-    /** рейс текущего расположения (usr_location); null - не в рейсе - вычисляемое */
-    private TripRef trip;
-    /** станция узла акта, на которую рейс сотрудника придёт по расписанию; null - не в рейсе или рейс не заходит - вычисляемое */
+    /** маршрут рейса текущего расположения (usr_location); null - не в рейсе - вычисляемое */
+    private TripRouteRef tripRoute;
+    /**
+     * станция узла акта, на которую маршрут рейса сотрудника придёт по расписанию; null - не в рейсе или маршрут рейса
+     * не заходит - вычисляемое
+     */
     private Long arrivalStation;
-    /** когда рейс сотрудника придёт на станцию arrivalStation по расписанию - вычисляемое */
+    /** когда маршрут рейса сотрудника придёт на станцию arrivalStation по расписанию - вычисляемое */
     private OffsetDateTime arrivalDt;
     /** рекомендован: сотрудник узла акта с нужной ролью - вычисляемое */
     private boolean recommended;

@@ -30,7 +30,7 @@
           </div>
           <div class="mrow__line mrow__line--low">
             <small class="mrow__number">
-              <span class="mrow__nn">№ {{ row.trainNumber }}</span
+              <span class="mrow__nn">№ {{ row.routeNumber }}</span
               ><span v-if="where(row)" class="mrow__where"> • {{ where(row) }}</span>
             </small>
             <span class="mrow__when" :class="{ 'mrow__when--late': isLate(row.delayMin) }">{{ whenLine(row) }}</span>

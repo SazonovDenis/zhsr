@@ -25,16 +25,27 @@ public final class RouteSql {
                 order by wagon.wagon_type""";
     }
 
-    /** Маршруты вагонов :wagons: wagon, route, train_number. */
+    /** Маршруты вагонов :wagons: wagon, route, route_number. */
     public static String wagonRoutes() {
         return """
-                select route_wagon.wagon, route_wagon.route, route.train_number
+                select route_wagon.wagon, route_wagon.route, route.route_number
                 from route_wagon
                 join route on route.id = route_wagon.route
                 where route_wagon.wagon = any(:wagons)
-                order by route_wagon.wagon, route.train_number""";
+                order by route_wagon.wagon, route.route_number""";
     }
 
     private RouteSql() {
+    }
+
+    /** Нормы вагонов маршрута по типу и классу вагона. Поля: wagon_type, wagon_class, quantity. Параметр route. */
+    static String wagonNorms() {
+        return """
+                select route_wagon_norm.wagon_type, route_wagon_norm.wagon_class, route_wagon_norm.quantity
+                from route_wagon_norm
+                join wagon_type on wagon_type.id = route_wagon_norm.wagon_type
+                where route_wagon_norm.route = :route
+                order by wagon_type.text, route_wagon_norm.wagon_class
+                """;
     }
 }

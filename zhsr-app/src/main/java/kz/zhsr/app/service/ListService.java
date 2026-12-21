@@ -6,9 +6,11 @@ import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
 import kz.zhsr.app.constants.ActiveState;
+import kz.zhsr.app.constants.TripRouteWagonChangeType;
+import kz.zhsr.app.constants.WagonResponsibleKind;
 import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.dto.ref.TrainRef;
-import kz.zhsr.app.dto.ref.TripRef;
+import kz.zhsr.app.dto.ref.TripRouteRef;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.route.RouteFilter;
 import kz.zhsr.app.dto.route.RouteOption;
@@ -16,6 +18,7 @@ import kz.zhsr.app.dto.route.RouteRow;
 import kz.zhsr.app.dto.trip.TripFilter;
 import kz.zhsr.app.dto.trip.TripOption;
 import kz.zhsr.app.dto.trip.TripReadiness;
+import kz.zhsr.app.dto.trip.TripRouteItem;
 import kz.zhsr.app.dto.trip.TripRow;
 import kz.zhsr.app.dto.wagon.WagonFilter;
 import kz.zhsr.app.dto.wagon.WagonOption;
@@ -26,11 +29,13 @@ import kz.zhsr.app.dto.wagon.WagonTrip;
 import kz.zhsr.core.TripWagonSql;
 import kz.zhsr.core.constants.TransferStatus;
 import kz.zhsr.core.constants.CrewDuty;
-import kz.zhsr.core.constants.TrainWagonKind;
+import kz.zhsr.core.constants.TripRouteWagonKind;
 import kz.zhsr.core.constants.TripStatus;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -88,19 +93,40 @@ public class ListService {
      */
     public WagonRow wagonByNumber(String number) throws Exception {
         String value = number == null ? "" : number.trim();
-        WagonFilter filter = new WagonFilter(null, value, null, null, null, null, null, null, null, null, null, null);
+        WagonFilter filter = new WagonFilter(null, value, null, null, null, null, null, null, null, null, null, null, null);
         List<WagonRow> rows = wagonRows(filter, new ListSort(null, false), WagonRow.class, false).stream()
                 .filter(w -> w.getNumber().equals(value))
                 .toList();
         if (rows.isEmpty()) {
             if (db.loadRec("wagon", Map.of("number", value)) == null) {
-                throw ApiException.notFound("Вагон № " + value + " не найден");
+                throw ApiException.notFound("Вагон № {number} не найден", "number", value);
             }
-            throw ApiException.forbidden("Вы не имеете доступа к данным по вагону " + value);
+            throw ApiException.forbidden("Вы не имеете доступа к данным по вагону {number}", "number", value);
         }
         addWagonTripsAndTransfers(rows);
         addWagonResponsibles(rows);
         return rows.get(0);
+    }
+
+    /**
+     * Расположение вагонов на момент at по журналам: plan - по планам (с фактами до них), иначе по фактам. Вагона без
+     * расположения в ответе нет.
+     */
+    public Map<Long, WagonPlace> placesAt(List<Long> ids, OffsetDateTime at, boolean plan) throws Exception {
+        List<WagonRow> rows = new ArrayList<>();
+        for (long id : ids) {
+            WagonRow row = new WagonRow();
+            row.setId(id);
+            rows.add(row);
+        }
+        addWagonStateAt(rows, at, plan);
+        Map<Long, WagonPlace> res = new HashMap<>();
+        for (WagonRow row : rows) {
+            if (row.getLocationAt() != null) {
+                res.put(row.getId(), row.getLocationAt());
+            }
+        }
+        return res;
     }
 
     /**
@@ -126,12 +152,15 @@ public class ListService {
                     WagonPlace place = new WagonPlace();
                     place.setLocationType(rec.getLong("location_type"));
                     place.setPlace(rec.getLong("place"));
-                    Long trip = rec.getLong("trip");
-                    place.setTrip(trip == null ? null : new TripRef(trip));
+                    Long tripRoute = rec.getLong("trip_route");
+                    place.setTripRoute(tripRoute == null ? null : new TripRouteRef(tripRoute));
                     row.setLocationAt(place);
+                    row.setDbegLocationAt(rec.get("dbeg_location") == null ? null
+                            : rec.getDateTimeTZ("dbeg_location"));
                 }
                 row.setWagonStatusTypeAt(rec.getLong("wagon_status_type"));
             }
+            addResponsiblesAndLastFacts(byId, at);
             refResolver.resolve(rows);
             return;
         }
@@ -139,19 +168,44 @@ public class ListService {
             WagonPlace place = new WagonPlace();
             place.setLocationType(rec.getLong("location_type"));
             place.setPlace(rec.getLong("place"));
-            Long trip = rec.getLong("trip");
-            place.setTrip(trip == null ? null : new TripRef(trip));
-            byId.get(rec.getLong("wagon")).setLocationAt(place);
+            Long tripRoute = rec.getLong("trip_route");
+            place.setTripRoute(tripRoute == null ? null : new TripRouteRef(tripRoute));
+            WagonRow row = byId.get(rec.getLong("wagon"));
+            row.setLocationAt(place);
+            row.setDbegLocationAt(rec.getDateTimeTZ("dbeg"));
         }
         for (DbRec rec : db.loadSql(ListSql.statusesAt(), params)) {
             byId.get(rec.getLong("wagon")).setWagonStatusTypeAt(rec.getLong("wagon_status_type"));
         }
+        addResponsiblesAndLastFacts(byId, at);
         refResolver.resolve(rows);
     }
 
+    /** Второй проход списка вагонов при фильтре at: ответственные на момент и последний факт по вагону. */
+    private void addResponsiblesAndLastFacts(Map<Long, WagonRow> byId, OffsetDateTime at) throws Exception {
+        List<Long> ids = List.copyOf(byId.keySet());
+        for (DbRec rec : db.loadSql(ListSql.responsiblesAt(),
+                Map.of("ids", ids, "at", at, "fact", WagonResponsibleKind.FACT))) {
+            WagonRow row = byId.get(rec.getLong("wagon"));
+            row.setDbegResponsibleAt(rec.getDateTimeTZ("dbeg"));
+            if (rec.get("usr") != null) {
+                row.getResponsibleUsrsAt().add(new UserRef(rec.getLong("usr")));
+            }
+        }
+        for (DbRec rec : db.loadSql(ListSql.lastFacts(), Map.of("ids", ids, "fact", TripRouteWagonKind.FACT,
+                "attach", TripRouteWagonChangeType.ATTACH, "detach", TripRouteWagonChangeType.DETACH))) {
+            OffsetDateTime located = rec.get("dbeg_location") == null ? null : rec.getDateTimeTZ("dbeg_location");
+            OffsetDateTime changed = rec.get("change_dt") == null ? null : rec.getDateTimeTZ("change_dt");
+            byId.get(rec.getLong("wagon")).setLastFactDt(located == null ? changed
+                    : changed == null || located.isAfter(changed) ? located : changed);
+        }
+        refResolver.resolve(byId.values().stream().flatMap(r -> r.getResponsibleUsrsAt().stream()).toList());
+    }
+
     /**
-     * Второй проход списка вагонов: поезд вагона, рейсы «план» и «выполняется» поезда вагона и акт, ожидающий приёма.
-     * Грузятся от рейсов и актов (их немного), без списка вагонов, и раскладываются по строкам.
+     * Второй проход списка вагонов: поезд вагона, маршруты рейса «план» и «выполняется» вагона и акт, ожидающий
+     * приёма. Грузятся от маршрутов рейса, поездов и актов (их немного), без списка вагонов, и раскладываются по
+     * строкам.
      */
     private void addWagonTripsAndTransfers(List<WagonRow> rows) throws Exception {
         if (rows.isEmpty()) {
@@ -169,7 +223,7 @@ public class ListService {
             WagonRow row = byId.get(rec.getLong("wagon"));
             if (row != null) {
                 WagonTrip trip = new WagonTrip();
-                trip.setTrip(new TripRef(rec.getLong("id")));
+                trip.setTripRoute(new TripRouteRef(rec.getLong("id")));
                 trip.setTripStatusType(rec.getLong("trip_status_type"));
                 row.getTrips().add(trip);
             }
@@ -252,7 +306,7 @@ public class ListService {
             return List.of();
         }
         Visibility.Access all = new Visibility.Access(true, null, null, null, null, null, null, null);
-        TripFilter filter = new TripFilter(null, null, null, null, null, null, null, null, null);
+        TripFilter filter = new TripFilter(null, null, null, null, null, null, null, null);
         return tripRows(filter, ids, new ListSort("plannedDt", true), TripOption.class, me, all);
     }
 
@@ -294,15 +348,23 @@ public class ListService {
         if (search) {
             access = new Visibility.Access(true, null, null, null, null, null, null, null);
         }
-        SqlQuery q = ListSql.wagons(filter, access, sort, search ? WAGON_SEARCH_LIMIT : null);
+        ListSql.Pass pass = null;
+        boolean byPlace = filter.station() != null || filter.section() != null;
+        if (filter.tripRoute() != null && byPlace && (filter.number() == null || filter.number().isBlank())) {
+            DbRec own = db.loadSqlRec(ListSql.tripRoutePeriod(), Map.of("id", filter.tripRoute()));
+            if (own != null) {
+                pass = new ListSql.Pass(filter.tripRoute(), own.getDateTimeTZ("dbeg"), own.getDateTimeTZ("dend"));
+            }
+        }
+        SqlQuery q = ListSql.wagons(filter, pass, access, sort, search ? WAGON_SEARCH_LIMIT : null);
         List<T> res = db.loadSql(q.sql(), q.params(), clazz);
         refResolver.resolve(res);
         return res;
     }
 
     /**
-     * Рейсы по фильтру и видимости; у каждого - вид, длина и остановки маршрута. Станции маршрутов - одним запросом на
-     * все маршруты.
+     * Рейсы по фильтру и видимости; у каждого - маршруты рейса с длиной и остановками маршрута. Маршруты рейса и
+     * станции маршрутов - одним запросом на все рейсы.
      */
     private <T extends TripOption> List<T> tripRows(TripFilter filter, ListSort sort, Class<T> clazz) throws Exception {
         CurrentUser me = currentUserService.get();
@@ -316,36 +378,52 @@ public class ListService {
         if (trips.isEmpty()) {
             return trips;
         }
-        Set<Long> routes = trips.stream().map(TripOption::getRoute).collect(Collectors.toSet());
+        List<TripRouteItem> items = db.loadSql(TripSql.tripRoutesOf(),
+                Map.of("trips", trips.stream().map(TripOption::getId).toList()), TripRouteItem.class);
+        Map<Long, List<TripRouteItem>> byTrip = new HashMap<>();
+        for (TripRouteItem item : items) {
+            byTrip.computeIfAbsent(item.getTrip(), k -> new ArrayList<>()).add(item);
+        }
+        Set<Long> routes = items.stream().map(TripRouteItem::getRoute).collect(Collectors.toSet());
         Map<Long, List<DbRec>> stations = routeService.stations(routes);
         Set<Long> lnpTrips = clazz == TripRow.class ? lnpTrips(me.id()) : Set.of();
         Set<Long> wasLnpTrips = clazz == TripRow.class ? wasLnpTrips(me.id()) : Set.of();
         for (T trip : trips) {
+            List<TripRouteItem> own = byTrip.getOrDefault(trip.getId(), List.of());
+            trip.setTripRoutes(own);
+            if (trip.getArrival() != null && trip.getPlannedDt() != null) {
+                trip.setDuration((int) Duration.between(trip.getPlannedDt(), trip.getArrival()).toMinutes());
+            }
+            for (TripRouteItem item : own) {
+                List<DbRec> points = stations.getOrDefault(item.getRoute(), List.of());
+                item.setKm(RouteService.km(points));
+                item.setStops(RouteService.stops(points));
+                // готовность к отправлению - у маршрута рейса в статусе «План», вторым проходом
+                if (clazz == TripRow.class && item.getTripStatusType() == TripStatus.PLANNED) {
+                    item.setReadiness(new TripReadiness(item.getId()));
+                }
+            }
             if (trip instanceof TripRow row) {
                 row.setMyLnp(lnpTrips.contains(row.getId()));
                 row.setWasLnp(wasLnpTrips.contains(row.getId()));
-            }
-            List<DbRec> points = stations.getOrDefault(trip.getRoute(), List.of());
-            trip.setKm(RouteService.km(points));
-            trip.setStops(RouteService.stops(points));
-            // готовность к отправлению - у строки списка рейса в статусе «План» и «Выполняется», вторым проходом
-            if (trip instanceof TripRow row && (row.getTripStatusType() == TripStatus.PLANNED
-                    || row.getTripStatusType() == TripStatus.IN_PROGRESS)) {
-                row.setReadiness(new TripReadiness(row.getId()));
+                // готовность рейса - готовность следующего маршрута рейса (первого в статусе «План»)
+                own.stream().filter(i -> i.getReadiness() != null).findFirst()
+                        .ifPresent(i -> row.setReadiness(i.getReadiness()));
             }
         }
-        refResolver.resolve(trips);
+        refResolver.resolve(items.stream().map(TripRouteItem::getReadiness).filter(java.util.Objects::nonNull)
+                .toList());
         return trips;
     }
 
-    /** Рейсы, где сотрудник записан начальником поезда: действующим или сменённым. */
+    /** Рейсы, где сотрудник записан ЛНП: действующим или сменённым. */
     private Set<Long> wasLnpTrips(long usr) throws Exception {
         return db.loadSql(TripSql.wasDutyTrips(), Map.of("usr", usr, "duty", CrewDuty.LNP)).stream()
                 .map(r -> r.getLong("trip"))
                 .collect(Collectors.toSet());
     }
 
-    /** Рейсы, в бригаде которых сотрудник сейчас начальник поезда (сменённый в рейсе - нет). */
+    /** Рейсы, в бригаде которых сотрудник сейчас ЛНП (сменённый в рейсе - нет). */
     private Set<Long> lnpTrips(long usr) throws Exception {
         return db.loadSql(TripSql.lnpTrips(), Map.of("usr", usr, "duty", CrewDuty.LNP)).stream()
                 .map(r -> r.getLong("trip"))
@@ -381,7 +459,7 @@ public class ListService {
     /** Условие открытых записей участия поездов по факту: kind - факт, dend пуст. */
     private static Map<String, Object> currentFact() {
         Map<String, Object> res = new HashMap<>();
-        res.put("kind", TrainWagonKind.FACT);
+        res.put("kind", TripRouteWagonKind.FACT);
         res.put("dend", null);
         return res;
     }

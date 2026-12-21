@@ -1,7 +1,7 @@
 <template>
   <SidePanel
     :empty="route ? '' : 'Выберите маршрут в списке'"
-    :title="route ? t('Маршрут № {train}', { train: route.trainNumber }) : ''"
+    :title="route ? t('Маршрут № {train}', { train: route.routeNumber }) : ''"
     :subtitle="route?.name ?? ''"
     :scroll="false"
     :edit-reason="route ? editReason : null"
@@ -29,8 +29,26 @@
         <span>{{ t('Вагоны для маршрута') }}</span>
         <!-- вагоны по типам: «2 купейный, 3 плацкартный»; вагонов нет — прочерк -->
         <span
-          >{{ wagonsText }}&nbsp;<SoftLink text="Редактировать" class="route-panel__edit" @click="emit('wagons')"
+          >{{ wagonsText }}&nbsp;<SoftLink
+            text="Редактировать"
+            class="route-panel__edit"
+            :disabled="!!editReason"
+            :title="editReason || undefined"
+            @click="emit('wagons')"
         /></span>
+        <span>{{ t('Норма вагонов') }}</span>
+        <!-- норма по типам и классам: «Купейный обычный - 4»; нормы нет — «Норма не задана»; правится в окне -->
+        <span class="route-panel__norms">
+          <span v-for="n in normLines" :key="n">{{ n }}</span>
+          <span v-if="full && normLines.length === 0">{{ t('Норма не задана') }}</span>
+          <span v-if="full"
+            ><SoftLink
+              text="Редактировать"
+              :disabled="!!editReason"
+              :title="editReason || undefined"
+              @click="editNorms"
+          /></span>
+        </span>
       </SidePanelFields>
 
       <!-- остановки — списком или на карте (переключатель); прокручиваются только они, атрибуты над ними на месте -->
@@ -79,15 +97,17 @@ import ErrorBox from '@/shared/components/ErrorBox.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
-import { formatHours } from '@/shared/format'
+import { formatHours, formatIsoDate } from '@/shared/format'
 import { dictManager } from '@/shared/dict/DictManager'
 import RouteMap from '@/shared/components/map/RouteMap.vue'
 import { RoleType } from '@/shared/constants/systemDicts'
 import { roleReason } from '@/shared/roleReason'
 import SoftLink from '@/shared/components/form/SoftLink.vue'
+import { openDialog } from '@/shared/components/dialog/openDialog'
 import SidePanel from '../frame/SidePanel.vue'
 import SidePanelFields from '../frame/SidePanelFields.vue'
 import RouteStops from './RouteStops.vue'
+import RouteWagonNormsDialog from './RouteWagonNormsDialog.vue'
 import { wagonTypesText } from './wagonTypesText'
 
 /**
@@ -99,7 +119,8 @@ const props = defineProps<{ route: RouteRow | null }>()
 
 const emit = defineEmits<{ close: []; edit: []; wagons: [] }>()
 
-// маршрут правят администратор и планировщик вагонов (Ф-МАР-02)
+// маршрут, его вагоны и норму вагонов правят администратор и планировщик вагонов (Ф-МАР-02); иначе кнопка и ссылки
+// «Редактировать» недоступны с причиной
 const editReason = computed(() => roleReason([RoleType.WAGON_PLANNER], 'Правит планировщик вагонов'))
 
 // остановки — списком или на карте; выбор сохраняется при переходе к другому маршруту
@@ -145,7 +166,26 @@ const wagonsText = computed(() => {
   return types.length === 0 ? t('Вагоны для маршрута не выбраны') : wagonTypesText(types)
 })
 
-const date = (iso: string) => iso.split('-').reverse().join('.')
+// норма вагонов маршрута строками: тип, класс и число вагонов
+const normLines = computed(() =>
+  (full.value?.wagonNorms ?? []).map((n) =>
+    t('{type} {wagonClass} - {n}', {
+      type: dictManager.getValue('WagonType', n.wagonType),
+      wagonClass: dictManager.getValue('WagonClass', n.wagonClass).toLowerCase(),
+      n: n.quantity,
+    }),
+  ),
+)
+
+/** Править норму вагонов маршрута в окне; сохранённая норма — в карточке маршрута. */
+async function editNorms() {
+  const route = full.value
+  if (!route) return
+  const saved = await openDialog<Route>(RouteWagonNormsDialog, { route: route.id, norms: route.wagonNorms })
+  if (saved && props.route?.id === saved.id) full.value = saved
+}
+
+const date = (iso: string) => formatIsoDate(iso)
 
 const period = computed(() => {
   const route = props.route

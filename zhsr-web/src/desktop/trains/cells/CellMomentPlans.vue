@@ -15,7 +15,7 @@
 <script setup lang="ts">
 import { inject } from 'vue'
 
-import type { TrainChange, TrainWagon } from '@/api/trains'
+import type { CompositionChange, CompositionWagon } from '@/api/composition'
 import type { CellProps } from '@/shared/components/table/types'
 import { changeKey } from '@/shared/trains/trainJournal'
 import MomentPlanItem from '../MomentPlanItem.vue'
@@ -26,7 +26,7 @@ import { MOMENT_PLANS } from '../tripMoment'
  * выделенного вагона.
  */
 defineProps<
-  CellProps<TrainWagon & { plans: TrainChange[]; selectedPlan: string | null; selectedTrip: number | null }>
+  CellProps<CompositionWagon & { plans: CompositionChange[]; selectedPlan: string | null; selectedTrip: number | null }>
 >()
 
 const plans = inject(MOMENT_PLANS)!

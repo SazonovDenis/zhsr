@@ -15,8 +15,8 @@
           <UserName v-if="detail.usr && !detail.wagon" :user="detail.usr" />
           <template v-else>{{ subject || '—' }}</template>
         </span>
-        <span>{{ t('Рейс') }}</span>
-        <span>{{ detail.trip ? tripRefDatedText(detail.trip) : '—' }}</span>
+        <span>{{ t('Маршрут рейса') }}</span>
+        <span>{{ detail.tripRoute ? tripRouteRefDatedText(detail.tripRoute) : '—' }}</span>
         <span>{{ t('Проверяющий') }}</span>
         <span><UserName :user="detail.createdByUsr" /></span>
         <!-- заявка на весь чек-лист -->
@@ -130,7 +130,7 @@ import { shownError } from '@/shared/errors'
 import { formatDateTime } from '@/shared/format'
 import PhotoStrip from '@/shared/requests/PhotoStrip.vue'
 import { wagonShortText } from '@/shared/requests/requestView'
-import { tripRefDatedText, tripRefText } from '@/shared/trips/tripRefText'
+import { tripRouteRefDatedText, tripRouteRefText } from '@/shared/trips/tripRefText'
 import { useNow } from '@/shared/trips/tripTimes'
 import { loadCurrentUser, userName } from '@/shared/user'
 import type { BottomBarAction } from '../components/BottomBar.vue'
@@ -172,7 +172,7 @@ const subject = computed(() => {
   if (!d) return ''
   if (d.wagon) return wagonShortText(d.wagon)
   if (d.usr) return userName(d.usr)
-  return d.trip ? tripRefText(d.trip) : ''
+  return d.tripRoute ? tripRouteRefText(d.tripRoute) : ''
 })
 
 function valueOf(item: number): CheckListValue | undefined {

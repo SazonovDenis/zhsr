@@ -8,17 +8,17 @@ import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.constants.CategoryCode;
 import kz.zhsr.app.constants.CheckObject;
 import kz.zhsr.app.constants.CheckTemplateCode;
-import kz.zhsr.app.constants.TrainWagonChangeType;
-import kz.zhsr.app.constants.TrainWagonPlanStatus;
+import kz.zhsr.app.constants.TripRouteWagonChangeType;
+import kz.zhsr.app.constants.TripRouteWagonPlanStatus;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.request.WagonRequestCount;
-import kz.zhsr.app.dto.train.PlanProblem;
-import kz.zhsr.app.dto.train.WagonProblem;
+import kz.zhsr.app.dto.composition.PlanProblem;
+import kz.zhsr.app.dto.composition.WagonProblem;
 import kz.zhsr.app.dto.trip.TripCrew;
 import kz.zhsr.app.dto.trip.TripReadiness;
 import kz.zhsr.app.service.RouteService;
 import kz.zhsr.app.service.TagSql;
-import kz.zhsr.app.service.TrainJournalStore;
+import kz.zhsr.app.service.TripRouteJournalStore;
 import kz.zhsr.app.service.TripLayerSql;
 import kz.zhsr.app.service.TripNorm;
 import kz.zhsr.app.service.TripReadyService;
@@ -27,7 +27,7 @@ import kz.zhsr.app.service.WagonProblems;
 import kz.zhsr.app.service.request.WagonRequests;
 import kz.zhsr.core.constants.CrewDuty;
 import kz.zhsr.core.constants.LocationType;
-import kz.zhsr.core.constants.TrainWagonKind;
+import kz.zhsr.core.constants.TripRouteWagonKind;
 import kz.zhsr.core.constants.TripStatus;
 import org.springframework.stereotype.Component;
 
@@ -44,16 +44,16 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Готовность рейсов к отправлению (Ф-РЕЙ-02): поезд назначен и ожидающие планы до отправления отмечены, вагоны на
- * станции отправления, ЛНП и ПЭМ назначены, норма проводников выполнена (информационный пункт: отправление не блокирует), недостачи экипировки нет, опись проведена. У рейса в статусе «Выполняется» - те же
- * пункты по текущему состоянию: состав - текущий по факту, вагоны должны быть в рейсе, планов до отправления нет.
- * Выполненное до отправления - прицепки и отцепки фактом (и отмеченные планы, и факты без плана): вне рейса после
- * планового отправления предыдущего рейса поезда и самого рейса - не позже отправления.
+ * Готовность маршрутов рейса к отправлению (Ф-РЕЙ-02): ожидающие планы до отправления отмечены, вагоны на станции
+ * отправления, ЛНП и ПЭМ рейса назначены, норма проводников и норма вагонов маршрута выполнены (информационные
+ * пункты: отправление не блокируют), недостачи экипировки нет, опись проведена. У маршрута рейса в статусе
+ * «Выполняется» - те же пункты по текущему состоянию: состав - текущий по факту, вагоны должны быть в этом маршруте
+ * рейса, планов до отправления нет.
  * <p>
- * Данные блока рейсов загружаются списками, без запросов на каждый рейс: рейсы, станции маршрутов, последний факт
- * поездов, состав поездов, места вагонов, ожидающие планы поездов, бригады и ответственные на рейс. Состав на
- * отправлении - записи слоя «план», действующие на момент отправления: плановое отправление, но не раньше
- * последнего факта поезда (как в TrainService.tripWagons); у выполняющегося рейса - открытые записи слоя «факт».
+ * Данные блока маршрутов рейса загружаются списками, без запросов на каждый маршрут рейса: маршруты рейса, станции
+ * маршрутов, последний факт маршрутов рейса, их состав, места вагонов, ожидающие планы, бригады рейсов и
+ * ответственные на маршрут рейса. Состав на отправлении - записи слоя «план», действующие на момент отправления:
+ * плановое отправление, но не раньше последнего факта маршрута рейса; у выполняющегося - открытые записи слоя «факт».
  */
 @Component
 class TripReadinessLoader extends RefLoader<TripReadiness> {
@@ -64,12 +64,12 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
     private final Db db;
     private final RouteService routeService;
     private final WagonProblems wagonProblems;
-    private final TrainJournalStore journalStore;
+    private final TripRouteJournalStore journalStore;
     private final WagonRequests wagonRequests;
     private final TripReadyService tripReadyService;
 
     TripReadinessLoader(Db db, RouteService routeService, WagonProblems wagonProblems,
-                        TrainJournalStore journalStore, WagonRequests wagonRequests,
+                        TripRouteJournalStore journalStore, WagonRequests wagonRequests,
                         TripReadyService tripReadyService) {
         this.tripReadyService = tripReadyService;
         this.journalStore = journalStore;
@@ -86,66 +86,42 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
 
     @Override
     protected List<DbRec> loadBlock(List<Long> ids) throws Exception {
-        List<DbRec> trips = db.loadList("trip", Map.of("id", ids));
+        List<DbRec> routes = db.loadList("trip_route", Map.of("id", ids));
+        List<Long> trips = UtDb.<Long>uniqueValues(routes, "trip").stream().toList();
         Map<Long, Set<Long>> readyRoles = tripReadyService.readyRoles(ids);
-        List<Long> trains = trips.stream().map(t -> t.getLong("train")).filter(Objects::nonNull).distinct()
-                .toList();
-        Map<Long, List<DbRec>> stations = routeService.stations(UtDb.<Long>uniqueValues(trips, "route"));
+        Map<Long, List<DbRec>> stations = routeService.stations(UtDb.<Long>uniqueValues(routes, "route"));
 
-        // момент состава на отправлении: плановое отправление, но не раньше последнего факта поезда
+        // момент состава на отправлении: плановое отправление, но не раньше последнего факта маршрута рейса
         Map<Long, OffsetDateTime> lastFact = new HashMap<>();
-        if (!trains.isEmpty()) {
-            for (DbRec r : db.loadSql(lastFacts(), Map.of("trains", trains, "fact", TrainWagonKind.FACT))) {
-                lastFact.merge(r.getLong("train"), r.getDateTimeTZ("dt"), (a, b) -> a.isAfter(b) ? a : b);
-            }
+        for (DbRec r : db.loadSql(lastFacts(), Map.of("tripRoutes", ids, "fact", TripRouteWagonKind.FACT))) {
+            lastFact.put(r.getLong("trip_route"), r.getDateTimeTZ("dt"));
         }
         Map<Long, OffsetDateTime> moments = new HashMap<>();
-        List<Long> tripTrains = new ArrayList<>();
-        for (DbRec t : trips) {
-            Long train = t.getLong("train");
-            if (train == null) {
-                continue;
-            }
+        for (DbRec t : routes) {
             if (inTrip(t)) {
-                tripTrains.add(train);
                 continue;
             }
             OffsetDateTime planned = t.getDateTimeTZ("planned_dt");
-            OffsetDateTime last = lastFact.get(train);
+            OffsetDateTime last = lastFact.get(t.getLong("id"));
             moments.put(t.getLong("id"), last != null && last.isAfter(planned) ? last : planned);
         }
+        Map<Long, List<DbRec>> facts = UtDb.collectGroupBy_records(db.loadSql(openStates(),
+                Map.of("tripRoutes", ids, "kind", TripRouteWagonKind.FACT)), "trip_route");
+        Map<Long, List<DbRec>> states = UtDb.collectGroupBy_records(db.loadSql(planStates(),
+                Map.of("tripRoutes", ids, "kind", TripRouteWagonKind.PLAN)), "trip_route");
 
-        Map<Long, List<DbRec>> states = Map.of();
-        Map<Long, List<DbRec>> waiting = Map.of();
-        Map<Long, List<DbRec>> facts = Map.of();
-        if (!tripTrains.isEmpty()) {
-            facts = UtDb.collectGroupBy_records(db.loadSql(openStates(), Map.of("trains", tripTrains,
-                    "kind", TrainWagonKind.FACT)), "train");
-        }
-        if (!moments.isEmpty()) {
-            OffsetDateTime from = moments.values().stream().min(Comparator.naturalOrder()).orElseThrow();
-            OffsetDateTime to = moments.values().stream().max(Comparator.naturalOrder()).orElseThrow();
-            states = UtDb.collectGroupBy_records(db.loadSql(planStates(), Map.of("trains", trains,
-                    "kind", TrainWagonKind.PLAN, "from", from, "to", to)), "train");
-            waiting = UtDb.collectGroupBy_records(db.loadSql(waitingPlans(), Map.of("trains", trains,
-                    "kind", TrainWagonKind.PLAN, "waiting", TrainWagonPlanStatus.WAITING)), "train");
-        }
-
-        // едущие вагоны рейсов на отправлении (у выполняющегося - сейчас), по позиции
+        // едущие вагоны маршрутов рейса на отправлении (у выполняющегося - сейчас), по позиции
         Map<Long, List<DbRec>> riding = new HashMap<>();
-        for (DbRec t : trips) {
+        for (DbRec t : routes) {
             long id = t.getLong("id");
-            if (inTrip(t) && t.get("train") != null) {
-                riding.put(id, facts.getOrDefault(t.getLong("train"), List.of()).stream()
+            if (inTrip(t)) {
+                riding.put(id, facts.getOrDefault(id, List.of()).stream()
                         .sorted(Comparator.comparingInt(r -> r.getInt("seq")))
                         .toList());
                 continue;
             }
             OffsetDateTime moment = moments.get(id);
-            if (moment == null) {
-                continue;
-            }
-            riding.put(id, states.getOrDefault(t.getLong("train"), List.of()).stream()
+            riding.put(id, states.getOrDefault(id, List.of()).stream()
                     .filter(r -> !r.getDateTimeTZ("dbeg").isAfter(moment)
                             && (r.get("dend") == null || r.getDateTimeTZ("dend").isAfter(moment)))
                     .sorted(Comparator.comparingInt(r -> r.getInt("seq")))
@@ -159,6 +135,16 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                 wagons.put(w.getLong("wagon"), w);
             }
         }
+
+        // ожидающие планы: своего маршрута рейса и планы других маршрутов рейса и вне рейса с едущими вагонами
+        Map<Long, List<DbRec>> ownWaiting = UtDb.collectGroupBy_records(db.loadSql(waitingPlans(),
+                Map.of("tripRoutes", ids, "kind", TripRouteWagonKind.PLAN,
+                        "waiting", TripRouteWagonPlanStatus.WAITING)), "trip_route");
+        Map<Long, List<DbRec>> wagonWaiting = wagonIds.isEmpty() ? Map.of()
+                : UtDb.collectGroupBy_records(db.loadSql(wagonWaitingPlans(), Map.of("wagons", wagonIds,
+                "kind", TripRouteWagonKind.PLAN, "waiting", TripRouteWagonPlanStatus.WAITING)), "wagon");
+        Map<Long, List<DbRec>> ownFacts = UtDb.collectGroupBy_records(db.loadSql(routeFacts(),
+                Map.of("tripRoutes", ids, "fact", TripRouteWagonKind.FACT)), "trip_route");
 
         // недостача по последним описям едущих вагонов: вагон -> позиции шаблонов
         Map<Long, Set<Long>> shortages = new HashMap<>();
@@ -176,11 +162,11 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
             requests.put(c.getWagon(), c);
         }
 
-        // проверки бригады: рейс -> пометка -> сотрудники с чек-листом по этому рейсу; чек-лист без сотрудника -
-        // проверка рейса целиком (null среди сотрудников)
+        // проверки бригады: рейс -> пометка -> сотрудники с чек-листом по этому рейсу (на любом его маршруте рейса);
+        // чек-лист без сотрудника - проверка рейса целиком (null среди сотрудников)
         Map<Long, Map<String, Set<Long>>> crewChecked = new HashMap<>();
         Map<Long, Map<String, OffsetDateTime>> crewCheckedDt = new HashMap<>();
-        for (DbRec r : db.loadSql(crewChecks(), Map.of("trips", ids, "medical", CheckTemplateCode.MEDICAL,
+        for (DbRec r : db.loadSql(crewChecks(), Map.of("trips", trips, "medical", CheckTemplateCode.MEDICAL,
                 "briefing", CheckTemplateCode.BRIEFING))) {
             // у шаблона может быть несколько пометок: чек-лист засчитывается по каждой пометке проверки бригады
             for (String code : CREW_CODES) {
@@ -215,27 +201,22 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
             }
         }
 
-        // факты поездов и рейсы поездов: выполненное до отправления рейса - факты вне рейса после планового
-        // отправления предыдущего рейса поезда и факты самого рейса до его отправления
-        Map<Long, List<DbRec>> trainFacts = Map.of();
-        Map<Long, List<DbRec>> trainTrips = Map.of();
-        if (!trains.isEmpty()) {
-            trainFacts = UtDb.collectGroupBy_records(db.loadSql(trainFacts(), Map.of("trains", trains,
-                    "fact", TrainWagonKind.FACT)), "train");
-            trainTrips = UtDb.collectGroupBy_records(db.loadSql(trainTrips(), Map.of("trains", trains,
-                    "cancelled", TripStatus.CANCELLED)), "train");
-        }
+        // норма вагонов маршрутов
+        Map<Long, List<DbRec>> norms = UtDb.collectGroupBy_records(db.loadList("route_wagon_norm",
+                Map.of("route", UtDb.<Long>uniqueValues(routes, "route").stream().toList())), "route");
+
         Map<Long, List<DbRec>> crew = UtDb.collectGroupBy_records(db.loadSql(crew(),
-                Map.of("trips", ids, "senior", CategoryCode.SENIOR)), "trip");
+                Map.of("trips", trips, "senior", CategoryCode.SENIOR)), "trip");
         Map<String, Object> params = TripLayerSql.params();
-        params.put("trips", ids);
+        params.put("tripRoutes", ids);
         Map<Long, List<DbRec>> responsibles = UtDb.collectGroupBy_records(db.loadSql(crewWagons(), params), "id");
 
-        Map<Long, List<WagonProblem>> problems = problems(trips, stations, moments, riding, trains);
+        Map<Long, List<WagonProblem>> problems = problems(routes, stations, moments, riding);
 
         List<DbRec> res = new ArrayList<>();
-        for (DbRec t : trips) {
+        for (DbRec t : routes) {
             long id = t.getLong("id");
+            long trip = t.getLong("trip");
             List<DbRec> points = stations.getOrDefault(t.getLong("route"), List.of()).stream()
                     .filter(rs -> rs.getBoolean("have_stop")).toList();
             DbRec departure = points.isEmpty() ? null : points.get(0);
@@ -255,7 +236,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
             }
             Set<Long> ridingIds = composition.stream().map(TripCrew.Wagon::getWagon).collect(Collectors.toSet());
 
-            // вагоны сотрудников - ответственные на рейс у вагонов, которые едут в поезде
+            // вагоны сотрудников - ответственные на маршрут рейса у вагонов, которые едут в составе
             Map<Long, List<String>> usrWagons = new HashMap<>();
             for (DbRec r : responsibles.getOrDefault(id, List.of())) {
                 if (ridingIds.contains(r.getLong("wagon"))) {
@@ -266,7 +247,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
             Map<Long, String> usrNames = new HashMap<>();
             // должности с отметкой «не требуется» - строки бригады без сотрудника
             Set<Long> notRequired = new HashSet<>();
-            for (DbRec r : crew.getOrDefault(id, List.of())) {
+            for (DbRec r : crew.getOrDefault(trip, List.of())) {
                 if (r.getLong("usr") == null) {
                     notRequired.add(r.getLong("crew_duty_type"));
                     continue;
@@ -280,47 +261,42 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                 members.putIfAbsent(r.getLong("usr") + ":" + r.getLong("crew_duty_type"), m);
             }
 
-            Long train = t.getLong("train");
+            // ожидающие планы до отправления: свои - на остановке отправления; чужие с едущими вагонами - не позже
+            // планового отправления (вагон ещё не отцеплен от другого маршрута рейса)
             List<String> pending = new ArrayList<>();
-            if (train != null && departure != null && !inTrip(t)) {
+            if (departure != null && !inTrip(t)) {
                 OffsetDateTime planned = t.getDateTimeTZ("planned_dt");
-                for (DbRec c : waiting.getOrDefault(train, List.of())) {
-                    Long changeTrip = c.getLong("trip");
-                    boolean atDeparture = changeTrip != null && changeTrip == id
-                            && c.getLong("route_station").longValue() == departure.getLong("id");
-                    boolean before = changeTrip == null && !c.getDateTimeTZ("dt").isAfter(planned);
-                    if ((atDeparture || before) && !pending.contains(c.getString("number"))) {
+                for (DbRec c : ownWaiting.getOrDefault(id, List.of())) {
+                    if (c.getLong("route_station").longValue() == departure.getLong("id")
+                            && !pending.contains(c.getString("number"))) {
                         pending.add(c.getString("number"));
+                    }
+                }
+                for (Long wagon : ridingIds) {
+                    for (DbRec c : wagonWaiting.getOrDefault(wagon, List.of())) {
+                        Long changeRoute = c.getLong("trip_route");
+                        if ((changeRoute == null || changeRoute != id) && !c.getDateTimeTZ("dt").isAfter(planned)
+                                && !pending.contains(c.getString("number"))) {
+                            pending.add(c.getString("number"));
+                        }
                     }
                 }
             }
 
-            // где должны быть вагоны: до отправления - на станции отправления, в пути - в этом рейсе
+            // где должны быть вагоны: до отправления - на станции отправления, в пути - в этом маршруте рейса
             long placeType = inTrip(t) ? LocationType.TRIP : LocationType.STATION;
             Long place = inTrip(t) ? Long.valueOf(id) : departure == null ? null : departure.getLong("station");
             DbRec rec = new DbRec();
             rec.put("id", id);
-            rec.put("train", train != null);
             rec.put("pending", pending);
-            // выполнено до отправления: факты вне рейса после планового отправления предыдущего рейса поезда и
-            // факты самого рейса - не позже отправления (у выполняющегося - фактического, иначе планового)
+            // выполнено до отправления: факты маршрута рейса не позже отправления (у выполняющегося - фактического,
+            // иначе планового)
+            OffsetDateTime until = inTrip(t) && t.get("departed_dt") != null ? t.getDateTimeTZ("departed_dt")
+                    : t.getDateTimeTZ("planned_dt");
             List<String> done = new ArrayList<>();
-            if (train != null) {
-                OffsetDateTime planned = t.getDateTimeTZ("planned_dt");
-                OffsetDateTime until = inTrip(t) && t.get("departed_dt") != null ? t.getDateTimeTZ("departed_dt")
-                        : planned;
-                OffsetDateTime prev = trainTrips.getOrDefault(train, List.of()).stream()
-                        .map(r -> r.getDateTimeTZ("planned_dt"))
-                        .filter(dt -> dt.isBefore(planned))
-                        .max(Comparator.naturalOrder()).orElse(null);
-                for (DbRec c : trainFacts.getOrDefault(train, List.of())) {
-                    Long changeTrip = c.getLong("trip");
-                    OffsetDateTime dt = c.getDateTimeTZ("dt");
-                    boolean outside = changeTrip == null && (prev == null || dt.isAfter(prev));
-                    boolean own = changeTrip != null && changeTrip == id;
-                    if ((outside || own) && !dt.isAfter(until) && !done.contains(c.getString("number"))) {
-                        done.add(c.getString("number"));
-                    }
+            for (DbRec c : ownFacts.getOrDefault(id, List.of())) {
+                if (!c.getDateTimeTZ("dt").isAfter(until) && !done.contains(c.getString("number"))) {
+                    done.add(c.getString("number"));
                 }
             }
             rec.put("done", done);
@@ -341,7 +317,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                 shortItems.addAll(shortages.getOrDefault(wagon, Set.of()));
             }
             rec.put("equip_shortage", shortItems.size());
-            // заявки: по всем едущим вагонам рейса
+            // заявки: по всем едущим вагонам маршрута рейса
             int requestOpen = 0;
             int requestCritical = 0;
             for (Long wagon : ridingIds) {
@@ -356,7 +332,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
             Map<String, List<String>> crewNotChecked = new LinkedHashMap<>();
             if (!members.isEmpty()) {
                 for (String code : CREW_CODES) {
-                    Set<Long> checked = crewChecked.getOrDefault(id, Map.of()).getOrDefault(code, Set.of());
+                    Set<Long> checked = crewChecked.getOrDefault(trip, Map.of()).getOrDefault(code, Set.of());
                     // проверка рейса целиком (usr = null) проходит всей бригаде; прежние проверки сотрудников
                     // остаются за ними
                     boolean tripChecked = tripCodes.contains(code) && checked.stream().anyMatch(Objects::isNull);
@@ -367,12 +343,34 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
             }
             rec.put("crew_not_checked", crewNotChecked);
             rec.put("crew_trip_checks", tripCodes);
-            rec.put("crew_checked_dt", members.isEmpty() ? Map.of() : crewCheckedDt.getOrDefault(id, Map.of()));
+            rec.put("crew_checked_dt", members.isEmpty() ? Map.of() : crewCheckedDt.getOrDefault(trip, Map.of()));
             rec.put("equip_no_list", composition.stream().filter(w -> !listed.contains(w.getWagon()))
                     .map(TripCrew.Wagon::getNumber).toList());
             rec.put("norm_not_ok", TripNorm.notOk(composition, new ArrayList<>(members.values())));
+            List<DbRec> routeNorms = norms.getOrDefault(t.getLong("route"), List.of());
+            rec.put("wagon_norm", !routeNorms.isEmpty());
+            rec.put("wagon_norm_short", wagonNormShort(routeNorms, composition, wagons));
             rec.put("ready_roles", List.copyOf(readyRoles.getOrDefault(id, Set.of())));
             res.add(rec);
+        }
+        return res;
+    }
+
+    /** Строки нормы вагонов маршрута, которые состав не выполняет: вагонов этого типа и класса меньше нормы. */
+    private static List<TripReadiness.WagonNormShort> wagonNormShort(List<DbRec> norms,
+                                                                     List<TripCrew.Wagon> composition,
+                                                                     Map<Long, DbRec> wagons) {
+        List<TripReadiness.WagonNormShort> res = new ArrayList<>();
+        for (DbRec n : norms) {
+            long type = n.getLong("wagon_type");
+            int wagonClass = n.getInt("wagon_class");
+            int quantity = n.getInt("quantity");
+            int actual = (int) composition.stream().map(w -> wagons.get(w.getWagon()))
+                    .filter(w -> w.getLong("wagon_type") == type && w.getInt("wagon_class") == wagonClass)
+                    .count();
+            if (actual < quantity) {
+                res.add(new TripReadiness.WagonNormShort(type, wagonClass, quantity, actual));
+            }
         }
         return res;
     }
@@ -380,7 +378,6 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
     @Override
     @SuppressWarnings("unchecked")
     protected void fill(TripReadiness ref, DbRec rec) {
-        ref.setTrain(rec.getBoolean("train"));
         ref.setPending((List<String>) rec.get("pending"));
         ref.setDone((List<String>) rec.get("done"));
         ref.setRiding(rec.getInt("riding"));
@@ -397,10 +394,12 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
         ref.setRequestOpen(rec.getInt("request_open"));
         ref.setRequestCritical(rec.getInt("request_critical"));
         ref.setNormNotOk((List<String>) rec.get("norm_not_ok"));
+        ref.setWagonNorm(rec.getBoolean("wagon_norm"));
+        ref.setWagonNormShort((List<TripReadiness.WagonNormShort>) rec.get("wagon_norm_short"));
         ref.setReadyRoles((List<Long>) rec.get("ready_roles"));
     }
 
-    /** Конец потребности вагона: прибытие рейса или плановая отцепка вагона после from, если она раньше. */
+    /** Конец потребности вагона: прибытие маршрута рейса или плановая отцепка вагона после from, если она раньше. */
     private static OffsetDateTime untilDetach(List<DbRec> detaches, long wagon, OffsetDateTime from,
                                               OffsetDateTime arrival) {
         return detaches.stream()
@@ -412,32 +411,32 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
     }
 
     /**
-     * Неготовность вагонов рейсов. Вагон нужен от отправления (у выполняющегося рейса - с этого момента) до прибытия по
-     * расписанию или до плановой отцепки в пути: едущий на отправлении - на станции отправления (в пути расположение не проверяется), прицепляемый
-     * планом на остановке - с планового времени прицепки на станции остановки.
+     * Неготовность вагонов маршрутов рейса. Вагон нужен от отправления (у выполняющегося маршрута рейса - с этого
+     * момента) до прибытия по расписанию или до плановой отцепки в пути: едущий на отправлении - на станции
+     * отправления (в пути расположение не проверяется), прицепляемый планом на остановке - с планового времени
+     * прицепки на станции остановки.
      */
-    private Map<Long, List<WagonProblem>> problems(List<DbRec> trips, Map<Long, List<DbRec>> stations,
+    private Map<Long, List<WagonProblem>> problems(List<DbRec> routes, Map<Long, List<DbRec>> stations,
                                                    Map<Long, OffsetDateTime> moments,
-                                                   Map<Long, List<DbRec>> riding, List<Long> trains)
-            throws Exception {
-        Map<Long, List<DbRec>> attaches = trains.isEmpty() ? Map.of() : UtDb.collectGroupBy_records(
-                journalStore.wagonChanges(Map.of("train", trains, "kind", TrainWagonKind.PLAN,
-                        "plan_status", TrainWagonPlanStatus.WAITING, "change_type", TrainWagonChangeType.ATTACH)),
-                "train");
-        // плановые отцепки: отцепка в пути - штатно, дальше вагон рейсу не нужен
-        Map<Long, List<DbRec>> detaches = trains.isEmpty() ? Map.of() : UtDb.collectGroupBy_records(
-                journalStore.wagonChanges(Map.of("train", trains, "kind", TrainWagonKind.PLAN,
-                        "plan_status", TrainWagonPlanStatus.WAITING, "change_type", TrainWagonChangeType.DETACH)),
-                "train");
+                                                   Map<Long, List<DbRec>> riding) throws Exception {
+        List<Long> ids = routes.stream().map(t -> t.getLong("id")).toList();
+        Map<Long, List<DbRec>> attaches = UtDb.collectGroupBy_records(
+                journalStore.wagonChanges(Map.of("trip_route", ids, "kind", TripRouteWagonKind.PLAN,
+                        "plan_status", TripRouteWagonPlanStatus.WAITING, "change_type", TripRouteWagonChangeType.ATTACH)),
+                "trip_route");
+        // плановые отцепки: отцепка в пути - штатно, дальше вагон маршруту рейса не нужен
+        Map<Long, List<DbRec>> detaches = UtDb.collectGroupBy_records(
+                journalStore.wagonChanges(Map.of("trip_route", ids, "kind", TripRouteWagonKind.PLAN,
+                        "plan_status", TripRouteWagonPlanStatus.WAITING, "change_type", TripRouteWagonChangeType.DETACH)),
+                "trip_route");
         OffsetDateTime now = OffsetDateTime.now();
         List<WagonProblems.Need> needs = new ArrayList<>();
-        List<Long> needTrips = new ArrayList<>();
-        for (DbRec t : trips) {
+        List<Long> needRoutes = new ArrayList<>();
+        for (DbRec t : routes) {
             long id = t.getLong("id");
-            Long train = t.getLong("train");
             List<DbRec> route = stations.getOrDefault(t.getLong("route"), List.of());
             List<DbRec> points = route.stream().filter(rs -> rs.getBoolean("have_stop")).toList();
-            if (train == null || points.isEmpty()) {
+            if (points.isEmpty()) {
                 continue;
             }
             boolean inTrip = inTrip(t);
@@ -448,79 +447,82 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
             OffsetDateTime arrival = t.getDateTimeTZ("planned_dt").plusMinutes(minutes);
             OffsetDateTime to = arrival.isAfter(from) ? arrival : from.plusMinutes(1);
             Long departure = inTrip ? null : first.getLong("station");
+            List<DbRec> ownDetaches = detaches.getOrDefault(id, List.of());
             for (DbRec r : riding.getOrDefault(id, List.of())) {
-                needs.add(new WagonProblems.Need(r.getLong("wagon"), train, departure, from,
-                        untilDetach(detaches.getOrDefault(train, List.of()), r.getLong("wagon"), from, to)));
-                needTrips.add(id);
+                needs.add(new WagonProblems.Need(r.getLong("wagon"), id, departure, from,
+                        untilDetach(ownDetaches, r.getLong("wagon"), from, to)));
+                needRoutes.add(id);
             }
-            for (DbRec c : attaches.getOrDefault(train, List.of())) {
-                Long changeTrip = c.getLong("trip");
-                if (changeTrip == null || changeTrip != id
-                        || (!inTrip && c.getLong("route_station").longValue() == first.getLong("id"))) {
+            for (DbRec c : attaches.getOrDefault(id, List.of())) {
+                if (!inTrip && c.getLong("route_station").longValue() == first.getLong("id")) {
                     continue;
                 }
                 OffsetDateTime dt = c.getDateTimeTZ("dt");
-                needs.add(new WagonProblems.Need(c.getLong("wagon"), train, c.getLong("station"), dt,
-                        untilDetach(detaches.getOrDefault(train, List.of()), c.getLong("wagon"), dt,
-                                to.isAfter(dt) ? to : dt.plusMinutes(1))));
-                needTrips.add(id);
+                needs.add(new WagonProblems.Need(c.getLong("wagon"), id, c.getLong("place_station"), dt,
+                        untilDetach(ownDetaches, c.getLong("wagon"), dt, to.isAfter(dt) ? to : dt.plusMinutes(1))));
+                needRoutes.add(id);
             }
         }
         Map<Long, List<WagonProblem>> res = new HashMap<>();
         List<List<WagonProblem>> found = wagonProblems.find(needs);
         for (int i = 0; i < needs.size(); i++) {
             if (!found.get(i).isEmpty()) {
-                res.computeIfAbsent(needTrips.get(i), k -> new ArrayList<>()).addAll(found.get(i));
+                res.computeIfAbsent(needRoutes.get(i), k -> new ArrayList<>()).addAll(found.get(i));
             }
         }
-        // встречные проблемы: неотмеченный рейс забирает вагон у другого плана
-        Set<Long> ids = trips.stream().map(t -> t.getLong("id")).collect(Collectors.toSet());
+        // встречные проблемы: неотмеченный маршрут рейса забирает вагон у другого плана
+        Set<Long> own = new HashSet<>(ids);
         for (PlanProblem row : wagonProblems.taken(needs.stream().map(WagonProblems.Need::wagon).distinct().toList())) {
-            if (row.getTrip() != null && ids.contains(row.getTrip().getId())) {
-                res.computeIfAbsent(row.getTrip().getId(), k -> new ArrayList<>()).addAll(row.getProblems());
+            if (row.getTripRoute() != null && own.contains(row.getTripRoute().getId())) {
+                res.computeIfAbsent(row.getTripRoute().getId(), k -> new ArrayList<>()).addAll(row.getProblems());
             }
         }
         return res;
     }
 
-    private static boolean inTrip(DbRec trip) {
-        return trip.getLong("trip_status_type") == TripStatus.IN_PROGRESS;
+    private static boolean inTrip(DbRec tripRoute) {
+        return tripRoute.getLong("trip_status_type") == TripStatus.IN_PROGRESS;
     }
 
-    /** Последний Факт журнала поездов. Параметры trains, fact. */
+    /** Последний факт журнала состава маршрутов рейса. Параметры tripRoutes, fact. */
     private static String lastFacts() {
         return """
-                select train_wagon_change.train, max(train_wagon_change.dt) as dt
-                from train_wagon_change
-                where train_wagon_change.train = any(:trains) and train_wagon_change.kind = :fact
-                group by train_wagon_change.train
+                select trip_route_wagon_change.trip_route, max(trip_route_wagon_change.dt) as dt
+                from trip_route_wagon_change
+                where trip_route_wagon_change.trip_route = any(:tripRoutes) and trip_route_wagon_change.kind = :fact
+                group by trip_route_wagon_change.trip_route
                 """;
     }
 
-    /** Записи участия поездов слоя kind, действующие в какой-то момент промежутка [from, to]. */
+    /** Записи участия в составе маршрутов рейса слоя kind. Параметры tripRoutes, kind. */
     private static String planStates() {
         return """
-                select train_wagon.train, train_wagon.wagon, train_wagon.seq, train_wagon.dbeg, train_wagon.dend
-                from train_wagon
-                where train_wagon.train = any(:trains) and train_wagon.kind = :kind and train_wagon.dbeg <= :to
-                  and (train_wagon.dend is null or train_wagon.dend > :from)
+                select trip_route_wagon.trip_route, trip_route_wagon.wagon, trip_route_wagon.seq,
+                       trip_route_wagon.dbeg, trip_route_wagon.dend
+                from trip_route_wagon
+                where trip_route_wagon.trip_route = any(:tripRoutes) and trip_route_wagon.kind = :kind
                 """;
     }
 
-    /** Открытые записи участия поездов слоя kind - текущий состав. Параметры trains, kind. */
+    /** Открытые записи участия в составе маршрутов рейса слоя kind - текущий состав. Параметры tripRoutes, kind. */
     private static String openStates() {
         return """
-                select train_wagon.train, train_wagon.wagon, train_wagon.seq
-                from train_wagon
-                where train_wagon.train = any(:trains) and train_wagon.kind = :kind and train_wagon.dend is null
+                select trip_route_wagon.trip_route, trip_route_wagon.wagon, trip_route_wagon.seq
+                from trip_route_wagon
+                where trip_route_wagon.trip_route = any(:tripRoutes) and trip_route_wagon.kind = :kind
+                  and trip_route_wagon.dend is null
                 """;
     }
 
-    /** Место вагонов: вид места и id станции, депо, парка или рейса; тип вагона - для признака «пассажирский». */
+    /**
+     * Место вагонов: вид места и id станции, депо, парка или маршрута рейса; тип вагона - для признака «пассажирский»
+     * и нормы вагонов; класс - для нормы вагонов.
+     */
     private static String wagonPlaces() {
         return """
-                select wagon_info.wagon, wagon.number, wagon_type.code, wagon_info.location_type,
-                       coalesce(wagon_info.station, wagon_info.depot, wagon_info.yard, wagon_info.trip) as place
+                select wagon_info.wagon, wagon.number, wagon.wagon_type, wagon.wagon_class, wagon_type.code,
+                       wagon_info.location_type,
+                       coalesce(wagon_info.station, wagon_info.depot, wagon_info.yard, wagon_info.trip_route) as place
                 from wagon_info
                 join wagon on wagon.id = wagon_info.wagon
                 join wagon_type on wagon_type.id = wagon.wagon_type
@@ -566,20 +568,21 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
     }
 
     /**
-     * Сотрудники (null - проверка рейса целиком), у которых есть чек-лист по рейсу с шаблоном с пометкой MEDICAL или
-     * BRIEFING, пометки шаблона (code, может быть несколько через запятую) и время последнего такого чек-листа.
-     * Параметры trips, medical, briefing.
+     * Сотрудники (null - проверка рейса целиком), у которых есть чек-лист по рейсу (на любом его маршруте рейса) с
+     * шаблоном с пометкой MEDICAL или BRIEFING, пометки шаблона (code, может быть несколько через запятую) и время
+     * последнего такого чек-листа. Параметры trips, medical, briefing.
      */
     private static String crewChecks() {
         return """
-                select check_list.trip, check_list.usr, check_list_template.code, max(check_list.created_dt) as dt
+                select trip_route.trip, check_list.usr, check_list_template.code, max(check_list.created_dt) as dt
                 from check_list
+                join trip_route on trip_route.id = check_list.trip_route
                 join check_list_template on check_list_template.id = check_list.check_list_template
-                where check_list.trip = any(:trips)
+                where trip_route.trip = any(:trips)
                   and (""" + TagSql.has("check_list_template.code", "medical") + " or "
                + TagSql.has("check_list_template.code", "briefing") + """
                   )
-                group by check_list.trip, check_list.usr, check_list_template.code
+                group by trip_route.trip, check_list.usr, check_list_template.code
                 """;
     }
 
@@ -593,38 +596,55 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                 """;
     }
 
-    /** Ожидающие планы поездов с номером вагона; у порядка и нумерации - все вагоны операции. Параметры trains, kind, waiting. */
+    /**
+     * Ожидающие планы маршрутов рейса с номером вагона; у порядка и нумерации - все вагоны операции. Параметры
+     * tripRoutes, kind, waiting.
+     */
     private static String waitingPlans() {
         return """
-                select train_wagon_change.train, train_wagon_change.trip, train_wagon_change.route_station,
-                       train_wagon_change.dt, wagon.number
-                from train_wagon_change
-                join train_wagon_change_item on train_wagon_change_item.train_wagon_change = train_wagon_change.id
-                join wagon on wagon.id = train_wagon_change_item.wagon
-                where train_wagon_change.train = any(:trains) and train_wagon_change.kind = :kind
-                  and train_wagon_change.plan_status = :waiting
+                select trip_route_wagon_change.trip_route, trip_route_wagon_change.route_station,
+                       trip_route_wagon_change.dt, wagon.number
+                from trip_route_wagon_change
+                join trip_route_wagon_change_item
+                    on trip_route_wagon_change_item.trip_route_wagon_change = trip_route_wagon_change.id
+                join wagon on wagon.id = trip_route_wagon_change_item.wagon
+                where trip_route_wagon_change.trip_route = any(:tripRoutes) and trip_route_wagon_change.kind = :kind
+                  and trip_route_wagon_change.plan_status = :waiting
                 order by dt, number
                 """;
     }
 
-    /** Факты журнала поездов с номером вагона и рейсом; у порядка и нумерации - все вагоны операции. Параметры trains, fact. */
-    private static String trainFacts() {
+    /**
+     * Ожидающие планы с вагонами wagons на любом маршруте рейса и вне рейса: вагон, маршрут рейса операции (null - вне
+     * рейса), время, номер вагона. Параметры wagons, kind, waiting.
+     */
+    private static String wagonWaitingPlans() {
         return """
-                select train_wagon_change.train, train_wagon_change.trip, train_wagon_change.dt, wagon.number
-                from train_wagon_change
-                join train_wagon_change_item on train_wagon_change_item.train_wagon_change = train_wagon_change.id
-                join wagon on wagon.id = train_wagon_change_item.wagon
-                where train_wagon_change.train = any(:trains) and train_wagon_change.kind = :fact
+                select trip_route_wagon_change_item.wagon, trip_route_wagon_change.trip_route,
+                       trip_route_wagon_change.dt, wagon.number
+                from trip_route_wagon_change
+                join trip_route_wagon_change_item
+                    on trip_route_wagon_change_item.trip_route_wagon_change = trip_route_wagon_change.id
+                join wagon on wagon.id = trip_route_wagon_change_item.wagon
+                where trip_route_wagon_change_item.wagon = any(:wagons) and trip_route_wagon_change.kind = :kind
+                  and trip_route_wagon_change.plan_status = :waiting
                 order by dt, number
                 """;
     }
 
-    /** Неотменённые рейсы поездов: плановое отправление. Параметры trains, cancelled. */
-    private static String trainTrips() {
+    /**
+     * Факты журнала состава маршрутов рейса с номером вагона; у порядка и нумерации - все вагоны операции. Параметры
+     * tripRoutes, fact.
+     */
+    private static String routeFacts() {
         return """
-                select trip.train, trip.planned_dt
-                from trip
-                where trip.train = any(:trains) and trip.trip_status_type <> :cancelled
+                select trip_route_wagon_change.trip_route, trip_route_wagon_change.dt, wagon.number
+                from trip_route_wagon_change
+                join trip_route_wagon_change_item
+                    on trip_route_wagon_change_item.trip_route_wagon_change = trip_route_wagon_change.id
+                join wagon on wagon.id = trip_route_wagon_change_item.wagon
+                where trip_route_wagon_change.trip_route = any(:tripRoutes) and trip_route_wagon_change.kind = :fact
+                order by dt, number
                 """;
     }
 
@@ -646,16 +666,17 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
     }
 
     /**
-     * Ответственные на рейс по рейсам: id рейса, вагон, номер, сотрудник. Параметры trips и TripLayerSql.params.
+     * Ответственные на маршрут рейса по маршрутам рейса: id маршрута рейса, вагон, номер, сотрудник. Параметры
+     * tripRoutes и TripLayerSql.params.
      */
     private static String crewWagons() {
         return """
-                select trip.id, wagon_responsible.wagon, wagon.number, wagon_responsible_usr.usr
+                select trip_route.id, wagon_responsible.wagon, wagon.number, wagon_responsible_usr.usr
                 from wagon_responsible
                 join wagon_responsible_usr on wagon_responsible_usr.wagon_responsible = wagon_responsible.id
                 join wagon on wagon.id = wagon_responsible.wagon
                 join usr on usr.id = wagon_responsible_usr.usr
-                join trip on trip.id = any(:trips)
+                join trip_route on trip_route.id = any(:tripRoutes)
                 where %s
                 order by wagon.number, usr.full_name, usr.login
                 """.formatted(TripLayerSql.WHERE);

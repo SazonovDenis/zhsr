@@ -15,25 +15,26 @@ public final class FkMessages {
 
     private static final Map<String, String> MESSAGES = Map.ofEntries(
             // маршрут
-            Map.entry("fk_trip_route", "Маршрут нельзя удалить: по нему есть рейсы"),
-            Map.entry("fk_train_wagon_change_route_station",
-                    "Остановку маршрута нельзя удалить: на ней есть изменения состава поезда"),
+            Map.entry("fk_trip_route_route", "Маршрут нельзя удалить: по нему есть рейсы"),
+            Map.entry("fk_trip_route_wagon_change_route_station",
+                    "Остановку маршрута нельзя удалить: на ней есть изменения состава"),
             // поезд
-            Map.entry("fk_trip_train", "Поезд нельзя удалить: у него есть рейсы"),
             Map.entry("fk_train_wagon_train", "Поезд нельзя удалить: в нём есть или были вагоны"),
-            Map.entry("fk_train_wagon_change_train", "Поезд нельзя удалить: у него есть журнал состава"),
-            // рейс
-            Map.entry("fk_check_list_trip", "Рейс нельзя удалить: по нему есть чек-листы"),
-            Map.entry("fk_repair_request_trip", "Рейс нельзя удалить: по нему есть заявки"),
-            Map.entry("fk_train_wagon_change_trip", "Рейс нельзя удалить: в нём есть изменения состава поезда"),
-            Map.entry("fk_wagon_info_trip", "Рейс нельзя удалить: в нём сейчас вагоны"),
-            Map.entry("fk_wagon_location_trip", "Рейс нельзя удалить: вагоны были в этом рейсе"),
-            Map.entry("fk_wagon_run_trip", "Рейс нельзя удалить: по нему учтён пробег вагонов"),
+            Map.entry("fk_trip_route_wagon_change_item_train", "Поезд нельзя удалить: у него есть журнал состава"),
+            // маршрут рейса
+            Map.entry("fk_check_list_trip_route", "Рейс нельзя удалить: по нему есть чек-листы"),
+            Map.entry("fk_repair_request_trip_route", "Рейс нельзя удалить: по нему есть заявки"),
+            Map.entry("fk_trip_route_wagon_change_trip_route", "Рейс нельзя удалить: в нём есть изменения состава"),
+            Map.entry("fk_wagon_info_trip_route", "Рейс нельзя удалить: в нём сейчас вагоны"),
+            Map.entry("fk_wagon_location_trip_route", "Рейс нельзя удалить: вагоны были в этом рейсе"),
+            Map.entry("fk_wagon_run_trip_route", "Рейс нельзя удалить: по нему учтён пробег вагонов"),
             // вагон
             Map.entry("fk_check_list_wagon", "Вагон нельзя удалить: по нему есть чек-листы"),
             Map.entry("fk_repair_request_wagon", "Вагон нельзя удалить: по нему есть заявки"),
             Map.entry("fk_train_wagon_wagon", "Вагон нельзя удалить: он есть или был в составе поезда"),
-            Map.entry("fk_train_wagon_change_item_wagon", "Вагон нельзя удалить: его прицепляли или планировали прицепить"),
+            Map.entry("fk_trip_route_wagon_wagon", "Вагон нельзя удалить: он есть или был в составе рейса"),
+            Map.entry("fk_trip_route_wagon_change_item_wagon",
+                    "Вагон нельзя удалить: его прицепляли или планировали прицепить"),
             Map.entry("fk_transfer_wagon_wagon", "Вагон нельзя удалить: по нему есть акты передачи"),
             Map.entry("fk_wagon_edit_wagon", "Вагон нельзя удалить: у него есть журнал правок"),
             Map.entry("fk_wagon_location_wagon", "Вагон нельзя удалить: у него есть журнал расположения"),
@@ -41,13 +42,13 @@ public final class FkMessages {
             Map.entry("fk_wagon_status_wagon", "Вагон нельзя удалить: у него есть журнал состояний"),
             Map.entry("fk_wagon_run_wagon", "Вагон нельзя удалить: по нему учтён пробег"),
             // журналы вагона - удаляются при удалении вагона
-            Map.entry("fk_train_wagon_change_effect_wagon_location",
+            Map.entry("fk_trip_route_wagon_change_effect_wagon_location",
                     "Вагон нельзя удалить: его прицепляли или отцепляли"),
-            Map.entry("fk_train_wagon_change_effect_wagon_responsible",
+            Map.entry("fk_trip_route_wagon_change_effect_wagon_responsible",
                     "Вагон нельзя удалить: его прицепляли или отцепляли"),
-            Map.entry("fk_train_wagon_change_effect_closed_wagon_responsible",
+            Map.entry("fk_trip_route_wagon_change_effect_closed_wagon_responsible",
                     "Вагон нельзя удалить: его прицепляли или отцепляли"),
-            Map.entry("fk_train_wagon_change_effect_wagon_status",
+            Map.entry("fk_trip_route_wagon_change_effect_wagon_status",
                     "Вагон нельзя удалить: его прицепляли или отцепляли"));
 
     /** Сообщение по имени ключа; ключ неизвестен или пуст - {@link #DEFAULT}. */

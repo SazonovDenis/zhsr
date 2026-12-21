@@ -8,7 +8,7 @@ import kz.zhsr.app.dto.ref.TripRef;
 import kz.zhsr.app.dto.wagon.ResponsibleCandidate;
 import kz.zhsr.app.constants.CategoryCode;
 import kz.zhsr.core.constants.CrewDuty;
-import kz.zhsr.core.constants.TrainWagonKind;
+import kz.zhsr.core.constants.TripRouteWagonKind;
 import kz.zhsr.core.constants.TripStatus;
 import org.springframework.stereotype.Service;
 
@@ -53,7 +53,7 @@ public class ResponsibleService {
      *
      * @param station станция: сотрудники её узла; null - у рейса станция прибытия, иначе без них
      * @param trip    рейс: его бригада; null - без неё
-     * @param wagons  id вагонов: бригады рейсов поезда вагонов; пусто - без них
+     * @param wagons  id вагонов: бригады рейсов, в маршрутах рейса которых есть вагоны; пусто - без них
      */
     public List<ResponsibleCandidate> candidates(Long station, Long trip, List<Long> wagons) throws Exception {
         return candidates(station, null, trip, wagons);
@@ -77,14 +77,15 @@ public class ResponsibleService {
                                                    boolean ourOnly) throws Exception {
         currentUserService.get();
         if (station == null && trip != null) {
-            DbRec arrival = db.loadSqlRec(WagonSql.tripArrivalStation(), Map.of("trip", trip));
+            DbRec arrival = db.loadSqlRec(WagonSql.tripArrivalStation(), Map.of("trip", trip,
+                    "cancelled", TripStatus.CANCELLED));
             station = arrival == null ? null : arrival.getLong("station");
         }
         Set<Long> trips = new LinkedHashSet<>();
         if (trip != null) {
             trips.add(trip);
         }
-        trips.addAll(trainTrips(wagons));
+        trips.addAll(wagonTrips(wagons));
 
         Map<Long, ResponsibleCandidate> res = new LinkedHashMap<>();
         if (!trips.isEmpty()) {
@@ -175,25 +176,22 @@ public class ResponsibleService {
     }
 
     /**
-     * Рейсы поездов вагонов: у каждого поезда - последний закончившийся, выполняющийся и ближайший запланированный.
+     * Рейсы вагонов: рейсы в статусе «план» и «выполняется», в маршрутах рейса которых вагоны есть по плану или по
+     * факту, и рейс последнего выполненного маршрута рейса вагонов.
      */
-    private List<Long> trainTrips(List<Long> wagons) throws Exception {
+    private List<Long> wagonTrips(List<Long> wagons) throws Exception {
         if (wagons == null || wagons.isEmpty()) {
             return List.of();
         }
         List<Long> res = new ArrayList<>();
-        for (DbRec train : db.loadSql(WagonSql.currentTrainsOf(), Map.of("wagons", wagons,
-                "fact", TrainWagonKind.FACT))) {
-            List<DbRec> trips = db.loadList("trip", Map.of("train", train.getLong("train"), "trip_status_type",
-                    List.of(TripStatus.PLANNED, TripStatus.IN_PROGRESS, TripStatus.DONE)));
-            trips.stream().filter(t -> t.getLong("trip_status_type") == TripStatus.IN_PROGRESS)
-                    .forEach(t -> res.add(t.getLong("id")));
-            trips.stream().filter(t -> t.getLong("trip_status_type") == TripStatus.DONE && t.get("arrived_dt") != null)
-                    .max(Comparator.comparing(t -> t.getDateTimeTZ("arrived_dt")))
-                    .ifPresent(t -> res.add(t.getLong("id")));
-            trips.stream().filter(t -> t.getLong("trip_status_type") == TripStatus.PLANNED)
-                    .min(Comparator.comparing(t -> t.getDateTimeTZ("planned_dt")))
-                    .ifPresent(t -> res.add(t.getLong("id")));
+        for (DbRec r : db.loadSql(WagonSql.activeWagonTrips(), Map.of("wagons", wagons,
+                "active", List.of(TripStatus.PLANNED, TripStatus.IN_PROGRESS)))) {
+            res.add(r.getLong("trip"));
+        }
+        DbRec done = db.loadSqlRec(WagonSql.lastDoneWagonTrip(), Map.of("wagons", wagons,
+                "fact", TripRouteWagonKind.FACT, "done", TripStatus.DONE));
+        if (done != null) {
+            res.add(done.getLong("trip"));
         }
         return res;
     }

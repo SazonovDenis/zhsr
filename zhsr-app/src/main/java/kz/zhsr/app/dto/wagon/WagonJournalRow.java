@@ -1,7 +1,7 @@
 package kz.zhsr.app.dto.wagon;
 
 import kz.zhsr.app.dto.ref.CheckTemplateRef;
-import kz.zhsr.app.dto.ref.TripRef;
+import kz.zhsr.app.dto.ref.TripRouteRef;
 import kz.zhsr.app.dto.ref.UserRef;
 import lombok.Getter;
 import lombok.Setter;
@@ -60,8 +60,8 @@ public class WagonJournalRow {
     private int basisType;
     /** номер акта - у актов передачи; иначе null */
     private String actNumber;
-    /** рейс - у отправления, прибытия, отцепки и прицепки; иначе null */
-    private TripRef basisTrip;
+    /** маршрут рейса - у отправления, прибытия, отцепки и прицепки в маршруте рейса, у чек-листа в рейсе; иначе null */
+    private TripRouteRef basisTripRoute;
     /** кто провёл документ; null - документа нет */
     private UserRef byUsr;
     /** основания, примечания из документа (прицепка, отцепка, ручная правка); null - нет */
@@ -72,7 +72,7 @@ public class WagonJournalRow {
     private CheckTemplateRef checkListTemplate;
     /** число нарушений чек-листа - у BASIS_CHECK; иначе null */
     private Integer violationCount;
-    /** основание-документ: train_wagon_change.id у BASIS_DETACH и BASIS_ATTACH, transfer_act.id у BASIS_TRANSFER;
+    /** основание-документ: trip_route_wagon_change.id у BASIS_DETACH и BASIS_ATTACH, transfer_act.id у BASIS_TRANSFER;
      * иначе null */
     private Long act;
     /** текущий сотрудник может отменить основание: акт (Ф-АКТ-06), прицепку или отцепку (Ф-АКТ-01) */

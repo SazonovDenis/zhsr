@@ -159,7 +159,7 @@ import { computed, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 
 import type { TripCrew, TripResponsibles } from '@/api/trips'
-import { fetchTripCrew, fetchTripResponsibles, saveTripResponsibles } from '@/api/trips'
+import { fetchTripResponsibles, fetchTripRouteCrew, saveTripResponsibles } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
 import type { ChoiceItem } from '@/shared/components/choice/choice'
@@ -489,13 +489,13 @@ async function load() {
   error.value = null
   try {
     const [d, crew] = await busy.run(
-      Promise.all([fetchTripResponsibles(Number(props.id), layer.value), fetchTripCrew(Number(props.id))]),
+      Promise.all([fetchTripResponsibles(Number(props.id), layer.value), fetchTripRouteCrew(Number(props.id))]),
     )
     data.value = d
     draft.value = currentDraft(d)
     tripCrew.value = crew
-    subtitle.value = `${crew.trip.trainNumber} • ${crew.trip.name}`
-    tripTimes.value = { plannedDt: crew.trip.plannedDt, arrival: crew.trip.arrival }
+    subtitle.value = `${crew.tripRoute.routeNumber} • ${crew.tripRoute.name}`
+    tripTimes.value = { plannedDt: crew.tripRoute.plannedDt, arrival: crew.tripRoute.arrival }
   } catch (e) {
     error.value = shownError(e)
   }
@@ -513,7 +513,7 @@ async function save() {
   error.value = null
   try {
     const at = d.plan || !time.value ? null : isoDateTime(new Date(time.value))
-    await saveTripResponsibles(d.trip, at, changes.value, layer.value)
+    await saveTripResponsibles(d.tripRoute, at, changes.value, layer.value)
     Notify.create({ message: t('Ответственные переназначены'), position: 'bottom' })
     goBack()
   } catch (e) {

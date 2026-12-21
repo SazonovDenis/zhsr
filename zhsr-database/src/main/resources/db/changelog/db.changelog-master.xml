@@ -27,89 +27,21 @@
     -->
 
     <include file="db/changelog/01-nsi-tables.xml"/>
+    <include file="db/changelog/02-location-tables.xml"/>
+    <include file="db/changelog/03-repair-tables.xml"/>
+    <include file="db/changelog/04-check-tables.xml"/>
+    <include file="db/changelog/05-trip-tables.xml"/>
+    <include file="db/changelog/06-transfer-tables.xml"/>
+    <include file="db/changelog/07-telegram-tables.xml"/>
 
     <include file="db/changelog/01-nsi-indexes.xml"/>
+    <include file="db/changelog/02-location-indexes.xml"/>
+    <include file="db/changelog/03-repair-indexes.xml"/>
+    <include file="db/changelog/04-check-indexes.xml"/>
+    <include file="db/changelog/05-trip-indexes.xml"/>
+    <include file="db/changelog/06-transfer-indexes.xml"/>
+    <include file="db/changelog/07-telegram-indexes.xml"/>
 
     <include file="db/changelog/01-nsi-data.xml"/>
-
-    <include file="db/changelog/02-location-tables.xml"/>
-
-    <include file="db/changelog/02-location-indexes.xml"/>
-
-    <include file="db/changelog/03-repair-tables.xml"/>
-
-    <include file="db/changelog/03-repair-indexes.xml"/>
-
-    <include file="db/changelog/04-check-tables.xml"/>
-
-    <include file="db/changelog/04-check-indexes.xml"/>
-
-    <include file="db/changelog/05-station-point.xml"/>
-
-    <include file="db/changelog/06-depot-name.xml"/>
-
-    <include file="db/changelog/07-transfer-act-work-type.xml"/>
-
-    <include file="db/changelog/08-train-wagon-seq.xml"/>
-
-    <include file="db/changelog/09-train-geo-location.xml"/>
-
-    <include file="db/changelog/10-train-wagon-num.xml"/>
-
-    <include file="db/changelog/11-train-wagon-change-item.xml"/>
-
-    <include file="db/changelog/12-section.xml"/>
-
-    <include file="db/changelog/13-section-point.xml"/>
-
-    <include file="db/changelog/14-transfer-act-names.xml"/>
-
-    <include file="db/changelog/15-transfer-act-created-by.xml"/>
-
-    <include file="db/changelog/16-check-list-absorbs-equip.xml"/>
-
-    <include file="db/changelog/17-trip-crew-period.xml"/>
-
-    <include file="db/changelog/18-transfer-act-check-list.xml"/>
-
-    <include file="db/changelog/19-transfer-act-any-places.xml"/>
-
-    <include file="db/changelog/20-trip-ready.xml"/>
-
-    <include file="db/changelog/21-telegram.xml"/>
-
-    <include file="db/changelog/22-tg-message-photos.xml"/>
-
-    <include file="db/changelog/23-tg-subscription-wagon-optional.xml"/>
-
-    <include file="db/changelog/24-pk-id.xml"/>
-
-    <include file="db/changelog/25-wagon-class.xml"/>
-
-    <include file="db/changelog/26-route-wagon.xml"/>
-
-    <include file="db/changelog/27-trip-crew-usr-optional.xml"/>
-
-    <include file="db/changelog/28-organization.xml"/>
-
-    <include file="db/changelog/29-section-depot.xml"/>
-
-    <include file="db/changelog/30-branch.xml"/>
-
-    <include file="db/changelog/31-depot-yard-section.xml"/>
-
-    <include file="db/changelog/32-depot-yard-no-station.xml"/>
-
-    <include file="db/changelog/33-usr-relation-station-yard.xml"/>
-
-    <include file="db/changelog/34-our-organization.xml"/>
-
-    <include file="db/changelog/31-category.xml"/>
-
-    <include file="db/changelog/32-category-checks.xml"/>
-
-    <include file="db/changelog/34-usr-location-depot-yard.xml"/>
-
-    <include file="db/changelog/35-transfer-plan.xml"/>
 
 </databaseChangeLog>

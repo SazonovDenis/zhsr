@@ -7,12 +7,11 @@ import CellTripRoute from './cells/CellTripRoute.vue'
 /** Колонки таблицы «Рейсы». */
 export const tripsColumns = defineColumns<TripRow>([
   {
-    field: 'name',
+    field: 'routeNumbers',
     title: 'Маршрут',
     width: 'minmax(10rem, 1fr)',
     cell: CellTripRoute,
     sortable: true,
-    sortField: 'trainNumber',
   },
   // ширина постоянная, не тянется: состояние, время отправления и опоздание помещаются, длинное «в пути» — переносом
   { field: 'plannedDt', title: 'Отправление', width: '14rem', cell: CellTripDeparture, sortable: true },

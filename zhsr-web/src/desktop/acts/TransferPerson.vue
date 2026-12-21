@@ -11,16 +11,16 @@
       addable
       :disabled="disabled || locked"
     />
-    <InfoBox v-if="warning.length" kind="warning">
+    <InfoPanel v-if="warning.length" kind="warning">
       <span v-for="(part, i) in warning" :key="i" :class="part.bold ? 'text-weight-bold' : 'text-weight-regular'">{{
         part.text
       }}</span>
-    </InfoBox>
-    <InfoBox v-if="roleWarning.length" kind="warning">
+    </InfoPanel>
+    <InfoPanel v-if="roleWarning.length" kind="warning">
       <span v-for="(part, i) in roleWarning" :key="i" :class="part.bold ? 'text-weight-bold' : 'text-weight-regular'">{{
         part.text
       }}</span>
-    </InfoBox>
+    </InfoPanel>
   </div>
 </template>
 
@@ -44,7 +44,7 @@ import {
   userWarning,
 } from '@/shared/transferUser'
 import { currentUser, isMe } from '@/shared/user'
-import InfoBox from '@/shared/components/InfoBox.vue'
+import InfoPanel from '@/shared/components/InfoPanel.vue'
 
 /**
  * Сдающий или принявший вагоны в акте (v-model — id сотрудника): выбором в CbUser из сотрудников (load); нужного нет —
@@ -97,7 +97,7 @@ const rows = computed<CbUserItem[]>(() => {
     const here = props.place !== null && station !== null && station === props.place.station
     const label = userLocationLabel(u)
     // порядок групп: расположение акта, кто в рейсе, другие расположения, расположение не известно
-    const rank = here ? 0 : u.trip ? 1 : station !== null ? 2 : 3
+    const rank = here ? 0 : u.tripRoute ? 1 : station !== null ? 2 : 3
     return {
       rank,
       label,

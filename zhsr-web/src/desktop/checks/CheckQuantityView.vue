@@ -26,8 +26,8 @@
               {{ dictManager.getValue('WagonType', detail.wagon.wagonType) }}
             </template>
           </span>
-          <span>{{ t('Рейс') }}</span>
-          <span>{{ detail.trip ? tripRefDatedText(detail.trip) : '—' }}</span>
+          <span>{{ t('Маршрут рейса') }}</span>
+          <span>{{ detail.tripRoute ? tripRouteRefDatedText(detail.tripRoute) : '—' }}</span>
           <span>{{ t('Составил') }}</span>
           <span><UserName :user="detail.createdByUsr" /></span>
           <!-- опись, обнулившая имущество при передаче без имущества: вместо нарушений и заявки — пояснение; «при
@@ -142,7 +142,7 @@ import { dictManager } from '@/shared/dict/DictManager'
 import { formatDateTime } from '@/shared/format'
 import { date } from 'quasar'
 import PhotoStrip from '@/shared/requests/PhotoStrip.vue'
-import { tripRefDatedText } from '@/shared/trips/tripRefText'
+import { tripRouteRefDatedText } from '@/shared/trips/tripRefText'
 import SidePanelFields from '../frame/SidePanelFields.vue'
 
 /**

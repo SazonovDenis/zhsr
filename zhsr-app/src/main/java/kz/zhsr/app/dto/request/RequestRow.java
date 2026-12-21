@@ -1,6 +1,7 @@
 package kz.zhsr.app.dto.request;
 
 import kz.zhsr.app.dto.ref.TripRef;
+import kz.zhsr.app.dto.ref.TripRouteRef;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.ref.WagonRef;
 import lombok.Getter;
@@ -22,12 +23,14 @@ public class RequestRow {
     private Long locationType;
     /** место вагона по виду расположения - станция, депо или парк отстоя; null - вагон в рейсе */
     private Long place;
-    /** рейс, в составе которого вагон едет сейчас; null - вагон не в рейсе */
+    /** маршрут рейса, в составе которого вагон едет сейчас; null - вагон не в рейсе */
+    private TripRouteRef wagonTripRoute;
+    /** рейс маршрута рейса wagonTripRoute; null - вагон не в рейсе */
     private TripRef wagonTrip;
     /** станция расположения вагона - станция, станция депо или парка отстоя; null - вагон в рейсе */
     private Long wagonSection;
-    /** рейс заявки; null - без рейса */
-    private TripRef trip;
+    /** маршрут рейса заявки; null - без рейса */
+    private TripRouteRef tripRoute;
     /** служба-исполнитель, определена типом неисправности (repair_request_info.service) */
     private long service;
     /** неисправность (fault_type) */

@@ -29,14 +29,17 @@ final class WagonSql {
                 """;
     }
 
-    /** Станция прибытия рейса: последняя остановка маршрута. Параметр trip. */
+    /**
+     * Станция прибытия рейса: последняя остановка последнего неотменённого маршрута рейса. Параметры trip, cancelled -
+     * статус «отменён».
+     */
     static String tripArrivalStation() {
         return """
                 select route_station.station
-                from trip
-                join route_station on route_station.route = trip.route and route_station.have_stop
-                where trip.id = :trip
-                order by route_station.seq desc
+                from trip_route
+                join route_station on route_station.route = trip_route.route and route_station.have_stop
+                where trip_route.trip = :trip and trip_route.trip_status_type <> :cancelled
+                order by trip_route.seq desc, route_station.seq desc
                 limit 1
                 """;
     }
@@ -57,17 +60,40 @@ final class WagonSql {
                 join trip on trip.id = trip_crew.trip
                 join usr on usr.id = trip_crew.usr
                 where trip_crew.trip = any(:trips) and not usr.disabled
-                  and (trip_crew.dend is null or trip_crew.dend = trip.arrived_dt)
+                  and (trip_crew.dend is null
+                       or trip_crew.dend = (select max(trip_route.arrived_dt) from trip_route
+                                            where trip_route.trip = trip_crew.trip))
                 order by usr.full_name, usr.login, trip.planned_dt
                 """;
     }
 
-    /** Поезда, в которых вагоны сейчас по факту. Параметры wagons, fact - слой «факт» участия в поезде. */
-    static String currentTrainsOf() {
+    /**
+     * Рейсы, в маршрутах рейса которых вагоны есть по плану или по факту, в статусе «план» и «выполняется».
+     * Параметры wagons, active - статусы.
+     */
+    static String activeWagonTrips() {
         return """
-                select distinct train_wagon.train
-                from train_wagon
-                where train_wagon.wagon = any(:wagons) and train_wagon.kind = :fact and train_wagon.dend is null
+                select distinct trip_route.trip
+                from trip_route_wagon
+                join trip_route on trip_route.id = trip_route_wagon.trip_route
+                join trip on trip.id = trip_route.trip
+                where trip_route_wagon.wagon = any(:wagons) and trip.trip_status_type = any(:active)
+                """;
+    }
+
+    /**
+     * Рейс последнего выполненного маршрута рейса, в составе которого вагоны были по факту. Параметры wagons, fact -
+     * слой «факт», done - статус «выполнен».
+     */
+    static String lastDoneWagonTrip() {
+        return """
+                select trip_route.trip
+                from trip_route_wagon
+                join trip_route on trip_route.id = trip_route_wagon.trip_route
+                where trip_route_wagon.wagon = any(:wagons) and trip_route_wagon.kind = :fact
+                  and trip_route.trip_status_type = :done
+                order by trip_route.arrived_dt desc
+                limit 1
                 """;
     }
 
@@ -76,8 +102,8 @@ final class WagonSql {
         return """
                 select wagon_location.id, wagon_location.dbeg, wagon_location.dend, wagon_location.location_type,
                        coalesce(wagon_location.station, wagon_location.depot, wagon_location.yard,
-                                wagon_location.trip) as place,
-                       wagon_location.trip
+                                wagon_location.trip_route) as place,
+                       wagon_location.trip_route
                 from wagon_location
                 where wagon_location.wagon = :wagon
                 order by wagon_location.dbeg
@@ -152,18 +178,21 @@ final class WagonSql {
                 """;
     }
 
-    /** Факты прицепки и отцепки вагона в рейсе и записи журналов, которые они открыли. Параметр wagon. */
+    /** Факты прицепки и отцепки вагона и записи журналов, которые они открыли. Параметр wagon. */
     static String changes() {
         return """
-                select train_wagon_change.id, train_wagon_change_item.change_type, train_wagon_change.trip,
-                       train_wagon_change.usr, train_wagon_change.comment, train_wagon_change_effect.wagon_location,
-                       train_wagon_change_effect.wagon_status, train_wagon_change_effect.wagon_responsible,
-                       train_wagon_change_effect.closed_wagon_responsible
-                from train_wagon_change
-                join train_wagon_change_item on train_wagon_change_item.train_wagon_change = train_wagon_change.id
-                join train_wagon_change_effect
-                    on train_wagon_change_effect.train_wagon_change_item = train_wagon_change_item.id
-                where train_wagon_change_item.wagon = :wagon and train_wagon_change_effect.wagon_location is not null
+                select trip_route_wagon_change.id, trip_route_wagon_change_item.change_type,
+                       trip_route_wagon_change.trip_route, trip_route_wagon_change.usr, trip_route_wagon_change.comment,
+                       trip_route_wagon_change_effect.wagon_location, trip_route_wagon_change_effect.wagon_status,
+                       trip_route_wagon_change_effect.wagon_responsible,
+                       trip_route_wagon_change_effect.closed_wagon_responsible
+                from trip_route_wagon_change
+                join trip_route_wagon_change_item
+                    on trip_route_wagon_change_item.trip_route_wagon_change = trip_route_wagon_change.id
+                join trip_route_wagon_change_effect
+                    on trip_route_wagon_change_effect.trip_route_wagon_change_item = trip_route_wagon_change_item.id
+                where trip_route_wagon_change_item.wagon = :wagon
+                  and trip_route_wagon_change_effect.wagon_location is not null
                 """;
     }
 

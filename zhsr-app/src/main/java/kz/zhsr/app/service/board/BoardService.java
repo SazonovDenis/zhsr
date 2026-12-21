@@ -158,13 +158,13 @@ public class BoardService {
                     distance = (int) Math.max(0, Math.round(run.stopKm[i] - run.km));
                     standsAt = standsAt(run, names);
                 }
-                rows.add(new BoardRow(run.trip.getLong("id"), stop.getInt("seq"), route.getString("train_number"),
+                rows.add(new BoardRow(run.trip.getLong("id"), stop.getInt("seq"), route.getString("route_number"),
                         route.getString("name"), names.name(run.stops.get(far).getLong("station")), via, planned,
                         forecast, delay, state, distance, standsAt, trainStatus(run, now, state, delay)));
             }
         }
         rows.sort(Comparator.comparing(BoardRow::forecast).thenComparing(BoardRow::planned)
-                .thenComparing(BoardRow::trainNumber));
+                .thenComparing(BoardRow::routeNumber));
         // для карты: поезда списка этого вида табло, цвет - по состоянию на этой станции; ещё не отправившиеся - на
         // начальной станции. Рейс в списке может быть несколько раз: берётся ближайшая строка
         Map<Long, BoardRow> byTrip = new HashMap<>();
@@ -205,7 +205,7 @@ public class BoardService {
                 passed = passed(thinned, km);
                 ahead = ahead(line, km);
             }
-            trains.add(new BoardTrain(id, route.getString("train_number"), route.getString("name"), point,
+            trains.add(new BoardTrain(id, route.getString("route_number"), route.getString("name"), point,
                     row.delayMin(), row.trainStatus(), shape, passed, ahead));
         }
         return new Board(names.station(station), kind, rows, trains);
@@ -248,7 +248,7 @@ public class BoardService {
 
     /** Карточка поезда. Рейс не найден или не пассажирский - 404. */
     public BoardTrip trip(long id) throws Exception {
-        List<DbRec> found = db.loadList("trip", Map.of("id", id));
+        List<DbRec> found = db.loadList("trip_route", Map.of("id", id));
         if (found.isEmpty()) {
             throw ApiException.notFound("Рейс не найден");
         }
@@ -280,7 +280,7 @@ public class BoardService {
             MapPoint end = new MapPoint(line.points().getLast()[0], line.points().getLast()[1]);
             points.add(end);
         }
-        return new BoardTrip(id, route.getString("train_number"), route.getString("name"), run.planned,
+        return new BoardTrip(id, route.getString("route_number"), route.getString("name"), run.planned,
                 run.trip.getDateTimeTZ("departed_dt"), run.cancelled, run.delayMin,
                 run.point == null ? null : new MapPoint(run.point[0], run.point[1]), run.km,
                 trainStatus(run, OffsetDateTime.now(), BoardState.SCHEDULED, run.delayMin), stops, points);
@@ -298,14 +298,14 @@ public class BoardService {
                 continue;
             }
             DbRec route = runs.routes.get(run.trip.getLong("route"));
-            res.add(new BoardTrain(run.trip.getLong("id"), route.getString("train_number"), route.getString("name"),
+            res.add(new BoardTrain(run.trip.getLong("id"), route.getString("route_number"), route.getString("name"),
                     new MapPoint(run.point[0], run.point[1]), run.delayMin,
                     trainStatus(run, now, BoardState.SCHEDULED, run.delayMin), List.of(), 0, null));
         }
         return res;
     }
 
-    /** Рейс вагона: идущий либо ближайший плановый рейс поезда, в составе которого вагон; нет такого - 404. */
+    /** Маршрут рейса вагона: идущий либо ближайший плановый, в составе которого вагон; нет такого - 404. */
     public BoardWagon wagon(String number) throws Exception {
         List<DbRec> found = db.loadSql(TripWagonSql.wagonTrip(), TripWagonSql.wagonTripParams(number));
         if (found.isEmpty()) {

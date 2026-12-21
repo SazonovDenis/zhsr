@@ -77,7 +77,7 @@ import TextInput from '@/shared/components/form/TextInput.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
 import { dictManager } from '@/shared/dict/DictManager'
 import { wagonBadge } from '@/shared/requests/requestView'
-import { tripRefText } from '@/shared/trips/tripRefText'
+import { tripRouteRefText } from '@/shared/trips/tripRefText'
 import { placeText } from '@/shared/wagonPlace'
 import type { WagonMode } from '../requests/useWizardWagon'
 import { useWizardWagon } from '../requests/useWizardWagon'
@@ -116,7 +116,7 @@ function badgeOf(w: RequestWagon): string {
 
 /** Где вагон сейчас. */
 function placeOf(w: RequestWagon): string {
-  return placeText(w.locationType, w.place, w.trip ? tripRefText(w.trip) : null)
+  return placeText(w.locationType, w.place, w.tripRoute ? tripRouteRefText(w.tripRoute) : null)
 }
 
 /** Строки списка: выбранный вагон, которого нет в списке (вагон исправляемой записи), — первым. */

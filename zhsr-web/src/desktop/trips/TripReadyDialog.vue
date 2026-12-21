@@ -2,7 +2,7 @@
   <FormDialog
     v-model:show="show"
     min-height="sm"
-    :title="ready ? 'Готовность рейса' : 'Отмена готовности рейса'"
+    :title="ready ? 'Готовность маршрута рейса' : 'Отмена готовности маршрута рейса'"
     :ok-text="ready ? 'Отметить готовность' : 'Отменить готовность'"
     :running="running"
     :error="error"
@@ -12,8 +12,8 @@
       <div>
         {{
           ready
-            ? t('Отметить рейс {trip} готовым?', { trip: tripName })
-            : t('Отменить отметку готовности рейса {trip}?', { trip: tripName })
+            ? t('Отметить маршрут {trip} готовым?', { trip: tripName })
+            : t('Отменить отметку готовности маршрута {trip}?', { trip: tripName })
         }}
       </div>
       <!-- ролей несколько (администратор, сотрудник с несколькими ролями) — выбор роли -->
@@ -50,7 +50,7 @@ import { shownError } from '@/shared/errors'
  * @prop roles роли, за которые отмечается или отменяется готовность, в порядке отметок; не пусто
  * @prop ready true — отметить готовность, false — отменить отметку
  */
-const props = defineProps<{ tripId: number; tripName: string; roles: number[]; ready: boolean }>()
+const props = defineProps<{ tripRoute: number; tripName: string; roles: number[]; ready: boolean }>()
 
 const show = defineModel<boolean>('show', { default: false })
 const emit = defineEmits<{ done: [crew: TripCrew] }>()
@@ -67,7 +67,7 @@ async function save() {
   error.value = null
   running.value = true
   try {
-    const crew = await markTripReady(props.tripId, role.value, props.ready)
+    const crew = await markTripReady(props.tripRoute, role.value, props.ready)
     // готовность меняет счётчик пункта меню «Рейсы»
     bus.emit('state-refresh')
     emit('done', crew)

@@ -20,7 +20,7 @@ import kz.zhsr.app.service.ApiException;
 import kz.zhsr.core.constants.CrewDuty;
 import kz.zhsr.core.constants.RequestStatus;
 import kz.zhsr.core.constants.ServiceType;
-import kz.zhsr.core.constants.TrainWagonKind;
+import kz.zhsr.core.constants.TripRouteWagonKind;
 import org.springframework.stereotype.Service;
 
 import java.time.DayOfWeek;
@@ -115,7 +115,7 @@ public class AnalyticsService {
     public List<UncheckedWagonRow> uncheckedWagons(OffsetDateTime at) throws Exception {
         OffsetDateTime time = at == null ? OffsetDateTime.now() : at;
         List<UncheckedWagonRow> rows = DbRecMapper.toList(
-                db.loadSql(AnalyticsSql.lastChecks(), Map.of("fact", TrainWagonKind.FACT, "equip", CheckTemplateCode.EQUIPMENT,
+                db.loadSql(AnalyticsSql.lastChecks(), Map.of("fact", TripRouteWagonKind.FACT, "equip", CheckTemplateCode.EQUIPMENT,
                         "at", time, "day", time.atZoneSameInstant(ZoneId.systemDefault()).toLocalDate())), UncheckedWagonRow.class);
         refResolver.resolve(rows);
         return rows;

@@ -1,0 +1,490 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- Рейсы: уникальность, внешние ключи, проверки, индексы -->
+
+    <!-- trip -->
+    <!-- ссылки на справочники -->
+    <changeSet id="05-trip-indexes-fk_trip_trip_status_type" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip" baseColumnNames="trip_status_type"
+                                 constraintName="fk_trip_trip_status_type" referencedTableName="trip_status_type"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <!-- рейсы в статусе «план» (1) и «выполняется» (2): второй проход списка вагонов - рейсы вагона -->
+    <changeSet id="05-trip-indexes-ix_trip_active" author="zhsr">
+        <sql>create index ix_trip_active on trip (trip_status_type) where trip_status_type in (1, 2)</sql>
+    </changeSet>
+
+    <!-- списки рейсов: сортировка и отбор за период -->
+    <changeSet id="05-trip-indexes-ix_trip_planned_dt" author="zhsr">
+        <sql>create index ix_trip_planned_dt on trip (planned_dt)</sql>
+    </changeSet>
+
+    <!-- train_wagon -->
+    <!-- поезд с вагонами (и бывшими) не удаляется: история поездов вагонов не теряется -->
+    <changeSet id="05-trip-indexes-fk_train_wagon_train" author="zhsr">
+        <addForeignKeyConstraint baseTableName="train_wagon" baseColumnNames="train"
+                                 constraintName="fk_train_wagon_train" referencedTableName="train"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_train_wagon_wagon" author="zhsr">
+        <addForeignKeyConstraint baseTableName="train_wagon" baseColumnNames="wagon"
+                                 constraintName="fk_train_wagon_wagon" referencedTableName="wagon"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ck_train_wagon_period" author="zhsr">
+        <sql>alter table train_wagon add constraint ck_train_wagon_period check (dend is null or dend &gt; dbeg)</sql>
+    </changeSet>
+
+    <!-- вагон в каждый момент - не больше чем в одном поезде по факту -->
+    <changeSet id="05-trip-indexes-ex_train_wagon_overlap" author="zhsr">
+        <sql>
+            alter table train_wagon add constraint ex_train_wagon_overlap exclude using gist (wagon with =, tstzrange(dbeg, dend) with &amp;&amp;) where (kind = 2)
+        </sql>
+    </changeSet>
+
+    <!-- открытые записи поезда: текущие и ожидаемые вагоны -->
+    <changeSet id="05-trip-indexes-ix_train_wagon_train" author="zhsr">
+        <sql>create index ix_train_wagon_train on train_wagon (train, kind, dbeg)</sql>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ix_train_wagon_wagon" author="zhsr">
+        <sql>create index ix_train_wagon_wagon on train_wagon (wagon, kind, dbeg)</sql>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ck_train_wagon_kind" author="zhsr">
+        <sql>alter table train_wagon add constraint ck_train_wagon_kind check (kind in (1, 2))</sql>
+    </changeSet>
+
+    <!-- wagon_run -->
+    <changeSet id="05-trip-indexes-fk_wagon_run_wagon" author="zhsr">
+        <addForeignKeyConstraint baseTableName="wagon_run" baseColumnNames="wagon" constraintName="fk_wagon_run_wagon"
+                                 referencedTableName="wagon" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ck_wagon_run_km" author="zhsr">
+        <sql>alter table wagon_run add constraint ck_wagon_run_km check (km &gt;= 0)</sql>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ix_wagon_run_wagon" author="zhsr">
+        <sql>create index ix_wagon_run_wagon on wagon_run (wagon)</sql>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_wagon_run_trip_route" author="zhsr">
+        <addForeignKeyConstraint baseTableName="wagon_run" baseColumnNames="trip_route"
+                                 constraintName="fk_wagon_run_trip_route" referencedTableName="trip_route"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_wagon_run_trip_route_wagon_change" author="zhsr">
+        <addForeignKeyConstraint baseTableName="wagon_run" baseColumnNames="trip_route_wagon_change"
+                                 constraintName="fk_wagon_run_trip_route_wagon_change"
+                                 referencedTableName="trip_route_wagon_change" referencedColumnNames="id"
+                                 onDelete="CASCADE"/>
+    </changeSet>
+
+    <!-- одно участие в маршруте рейса (факт прицепки) - один участок -->
+    <changeSet id="05-trip-indexes-ux_wagon_run_trip_route_trip_route_wagon_change" author="zhsr">
+        <sql>
+            create unique index ux_wagon_run_trip_route_trip_route_wagon_change on wagon_run (trip_route, trip_route_wagon_change)
+        </sql>
+    </changeSet>
+
+    <!-- trip_crew -->
+    <changeSet id="05-trip-indexes-fk_trip_crew_trip" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_crew" baseColumnNames="trip" constraintName="fk_trip_crew_trip"
+                                 referencedTableName="trip" referencedColumnNames="id" onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_trip_crew_crew_duty_type" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_crew" baseColumnNames="crew_duty_type"
+                                 constraintName="fk_trip_crew_crew_duty_type" referencedTableName="crew_duty_type"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_trip_crew_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_crew" baseColumnNames="usr" constraintName="fk_trip_crew_usr"
+                                 referencedTableName="usr" referencedColumnNames="id"/>
+    </changeSet>
+
+    <!-- ЛНП и ПЭМ - не больше одного на дежурстве в рейсе; id из crew_duty_type.tsv: 2 - ЛНП, 3 - ПЭМ -->
+    <changeSet id="05-trip-indexes-ux_trip_crew_trip_crew_duty_type" author="zhsr">
+        <sql>
+            create unique index ux_trip_crew_trip_crew_duty_type on trip_crew (trip, crew_duty_type) where crew_duty_type in (2, 3) and dend is null
+        </sql>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ck_trip_crew_period" author="zhsr">
+        <sql>
+            alter table trip_crew add constraint ck_trip_crew_period check (dend is null or dbeg is null or dend &gt;= dbeg)
+        </sql>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ix_trip_crew_usr" author="zhsr">
+        <createIndex tableName="trip_crew" indexName="ix_trip_crew_usr">
+            <column name="usr"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ex_trip_crew_trip_usr_duty_period" author="zhsr">
+        <sql>
+            alter table trip_crew add constraint ex_trip_crew_trip_usr_duty_period
+                exclude using gist (trip with =, usr with =, crew_duty_type with =, tstzrange(dbeg, dend) with &amp;&amp;)
+        </sql>
+    </changeSet>
+
+    <!-- trip_route -->
+    <!-- маршруты рейса удаляются вместе с рейсом -->
+    <changeSet id="05-trip-indexes-fk_trip_route_trip" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route" baseColumnNames="trip" constraintName="fk_trip_route_trip"
+                                 referencedTableName="trip" referencedColumnNames="id" onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_trip_route_route" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route" baseColumnNames="route" constraintName="fk_trip_route_route"
+                                 referencedTableName="route" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_trip_route_trip_status_type" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route" baseColumnNames="trip_status_type"
+                                 constraintName="fk_trip_route_trip_status_type" referencedTableName="trip_status_type"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_trip_route_departed_by_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route" baseColumnNames="departed_by_usr"
+                                 constraintName="fk_trip_route_departed_by_usr" referencedTableName="usr"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_trip_route_arrived_by_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route" baseColumnNames="arrived_by_usr"
+                                 constraintName="fk_trip_route_arrived_by_usr" referencedTableName="usr"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ck_trip_route_seq" author="zhsr">
+        <sql>alter table trip_route add constraint ck_trip_route_seq check (seq &gt; 0)</sql>
+    </changeSet>
+
+    <!-- порядок в рейсе не повторяется; проверяется в конце транзакции: перестановка маршрутов меняет seq у нескольких
+         строк; ограничение служит и поиску маршрутов рейса -->
+    <changeSet id="05-trip-indexes-uq_trip_route_trip_seq" author="zhsr">
+        <sql>
+            alter table trip_route add constraint uq_trip_route_trip_seq unique (trip, seq) deferrable initially deferred
+        </sql>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ix_trip_route_route_planned_dt" author="zhsr">
+        <sql>create index ix_trip_route_route_planned_dt on trip_route (route, planned_dt)</sql>
+    </changeSet>
+
+    <!-- id из trip_status_type.tsv: 1 - план, 2 - выполняется -->
+    <changeSet id="05-trip-indexes-ix_trip_route_active" author="zhsr">
+        <sql>create index ix_trip_route_active on trip_route (trip_status_type) where trip_status_type in (1, 2)</sql>
+    </changeSet>
+
+    <!-- trip_route_wagon_change -->
+    <changeSet id="05-trip-indexes-fk_trip_route_wagon_change_route_station" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route_wagon_change" baseColumnNames="route_station"
+                                 constraintName="fk_trip_route_wagon_change_route_station"
+                                 referencedTableName="route_station" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_trip_route_wagon_change_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route_wagon_change" baseColumnNames="usr"
+                                 constraintName="fk_trip_route_wagon_change_usr" referencedTableName="usr"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <!-- отработанный план: запись плана не удаляется, удаление факта возвращает её в «ожидает» -->
+    <changeSet id="05-trip-indexes-fk_trip_route_wagon_change_trip_route_wagon_change_plan" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route_wagon_change" baseColumnNames="trip_route_wagon_change_plan"
+                                 constraintName="fk_trip_route_wagon_change_trip_route_wagon_change_plan"
+                                 referencedTableName="trip_route_wagon_change" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ck_trip_route_wagon_change_kind" author="zhsr">
+        <sql>
+            alter table trip_route_wagon_change add constraint ck_trip_route_wagon_change_kind check (kind in (1, 2) and (kind = 1) = (plan_status is not null) and (plan_status is null or plan_status in (1, 2, 3)) and (kind = 2 or trip_route_wagon_change_plan is null))
+        </sql>
+    </changeSet>
+
+    <!-- план отрабатывает один факт -->
+    <changeSet id="05-trip-indexes-ux_trip_route_wagon_change_trip_route_wagon_change_plan" author="zhsr">
+        <sql>
+            create unique index ux_trip_route_wagon_change_trip_route_wagon_change_plan on trip_route_wagon_change (trip_route_wagon_change_plan) where trip_route_wagon_change_plan is not null
+        </sql>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_trip_route_wagon_change_station" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route_wagon_change" baseColumnNames="station"
+                                 constraintName="fk_trip_route_wagon_change_station" referencedTableName="station"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_trip_route_wagon_change_trip_route" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route_wagon_change" baseColumnNames="trip_route"
+                                 constraintName="fk_trip_route_wagon_change_trip_route" referencedTableName="trip_route"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <!-- на маршруте рейса - остановка маршрута, вне рейса - станция -->
+    <changeSet id="05-trip-indexes-ck_trip_route_wagon_change_place" author="zhsr">
+        <sql>
+            alter table trip_route_wagon_change add constraint ck_trip_route_wagon_change_place check ((trip_route is null) = (route_station is null) and num_nonnulls(route_station, station) = 1)
+        </sql>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ix_trip_route_wagon_change_trip_route" author="zhsr">
+        <sql>
+            create index ix_trip_route_wagon_change_trip_route on trip_route_wagon_change (trip_route, kind, dt) where trip_route is not null
+        </sql>
+    </changeSet>
+
+    <!-- trip_route_wagon_change_item -->
+    <!-- строки операции удаляются вместе с ней -->
+    <changeSet id="05-trip-indexes-fk_trip_route_wagon_change_item_trip_route_wagon_change" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route_wagon_change_item" baseColumnNames="trip_route_wagon_change"
+                                 constraintName="fk_trip_route_wagon_change_item_trip_route_wagon_change"
+                                 referencedTableName="trip_route_wagon_change" referencedColumnNames="id"
+                                 onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_trip_route_wagon_change_item_wagon" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route_wagon_change_item" baseColumnNames="wagon"
+                                 constraintName="fk_trip_route_wagon_change_item_wagon" referencedTableName="wagon"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-uq_trip_route_wagon_change_item_trip_route_wagon_change_wagon" author="zhsr">
+        <addUniqueConstraint tableName="trip_route_wagon_change_item" columnNames="trip_route_wagon_change, wagon"
+                             constraintName="uq_trip_route_wagon_change_item_trip_route_wagon_change_wagon"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-uq_trip_route_wagon_change_item_trip_route_wagon_change_seq" author="zhsr">
+        <addUniqueConstraint tableName="trip_route_wagon_change_item" columnNames="trip_route_wagon_change, seq"
+                             constraintName="uq_trip_route_wagon_change_item_trip_route_wagon_change_seq"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-uq_trip_route_wagon_change_item_trip_route_wagon_change_num" author="zhsr">
+        <addUniqueConstraint tableName="trip_route_wagon_change_item" columnNames="trip_route_wagon_change, num"
+                             constraintName="uq_trip_route_wagon_change_item_trip_route_wagon_change_num"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ck_trip_route_wagon_change_item_change_type" author="zhsr">
+        <sql>
+            alter table trip_route_wagon_change_item add constraint ck_trip_route_wagon_change_item_change_type check (change_type in (1, 2, 3) and (change_type = 2) = (seq is null) and (change_type = 2) = (num is null) and (seq is null or seq &gt; 0) and (num is null or num &gt; 0))
+        </sql>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ix_trip_route_wagon_change_item_wagon" author="zhsr">
+        <sql>create index ix_trip_route_wagon_change_item_wagon on trip_route_wagon_change_item (wagon)</sql>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_trip_route_wagon_change_item_train" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route_wagon_change_item" baseColumnNames="train"
+                                 constraintName="fk_trip_route_wagon_change_item_train" referencedTableName="train"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <!-- change_type: 1 - прицепка, 2 - отцепка, 3 - порядок и нумерация (TripRouteWagonChangeType) -->
+    <changeSet id="05-trip-indexes-ck_trip_route_wagon_change_item_train" author="zhsr">
+        <sql>
+            alter table trip_route_wagon_change_item add constraint ck_trip_route_wagon_change_item_train check ((change_type in (1, 2)) = (train is not null))
+        </sql>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ix_trip_route_wagon_change_item_train" author="zhsr">
+        <sql>
+            create index ix_trip_route_wagon_change_item_train on trip_route_wagon_change_item (train) where train is not null
+        </sql>
+    </changeSet>
+
+    <!-- trip_route_wagon_change_effect -->
+    <!-- удаляется вместе со строкой операции -->
+    <changeSet id="05-trip-indexes-fk_trip_route_wagon_change_effect_trip_route_wagon_change_item" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route_wagon_change_effect"
+                                 baseColumnNames="trip_route_wagon_change_item"
+                                 constraintName="fk_trip_route_wagon_change_effect_trip_route_wagon_change_item"
+                                 referencedTableName="trip_route_wagon_change_item" referencedColumnNames="id"
+                                 onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_trip_route_wagon_change_effect_wagon_location" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route_wagon_change_effect" baseColumnNames="wagon_location"
+                                 constraintName="fk_trip_route_wagon_change_effect_wagon_location"
+                                 referencedTableName="wagon_location" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_trip_route_wagon_change_effect_wagon_status" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route_wagon_change_effect" baseColumnNames="wagon_status"
+                                 constraintName="fk_trip_route_wagon_change_effect_wagon_status"
+                                 referencedTableName="wagon_status" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_trip_route_wagon_change_effect_wagon_responsible" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route_wagon_change_effect" baseColumnNames="wagon_responsible"
+                                 constraintName="fk_trip_route_wagon_change_effect_wagon_responsible"
+                                 referencedTableName="wagon_responsible" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_trip_route_wagon_change_effect_closed_wagon_responsible" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route_wagon_change_effect"
+                                 baseColumnNames="closed_wagon_responsible"
+                                 constraintName="fk_trip_route_wagon_change_effect_closed_wagon_responsible"
+                                 referencedTableName="wagon_responsible" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-uq_trip_route_wagon_change_effect_trip_route_wagon_change_item" author="zhsr">
+        <addUniqueConstraint tableName="trip_route_wagon_change_effect" columnNames="trip_route_wagon_change_item"
+                             constraintName="uq_trip_route_wagon_change_effect_trip_route_wagon_change_item"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-uq_trip_route_wagon_change_effect_wagon_location" author="zhsr">
+        <addUniqueConstraint tableName="trip_route_wagon_change_effect" columnNames="wagon_location"
+                             constraintName="uq_trip_route_wagon_change_effect_wagon_location"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-uq_trip_route_wagon_change_effect_wagon_status" author="zhsr">
+        <addUniqueConstraint tableName="trip_route_wagon_change_effect" columnNames="wagon_status"
+                             constraintName="uq_trip_route_wagon_change_effect_wagon_status"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-uq_trip_route_wagon_change_effect_wagon_responsible" author="zhsr">
+        <addUniqueConstraint tableName="trip_route_wagon_change_effect" columnNames="wagon_responsible"
+                             constraintName="uq_trip_route_wagon_change_effect_wagon_responsible"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ck_trip_route_wagon_change_effect_refs" author="zhsr">
+        <sql>
+            alter table trip_route_wagon_change_effect add constraint ck_trip_route_wagon_change_effect_refs check (num_nonnulls(wagon_location, wagon_status, wagon_responsible, closed_wagon_responsible) &gt; 0)
+        </sql>
+    </changeSet>
+
+    <!-- trip_route_wagon -->
+    <changeSet id="05-trip-indexes-fk_trip_route_wagon_trip_route" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route_wagon" baseColumnNames="trip_route"
+                                 constraintName="fk_trip_route_wagon_trip_route" referencedTableName="trip_route"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_trip_route_wagon_wagon" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route_wagon" baseColumnNames="wagon"
+                                 constraintName="fk_trip_route_wagon_wagon" referencedTableName="wagon"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ck_trip_route_wagon_kind" author="zhsr">
+        <sql>
+            alter table trip_route_wagon add constraint ck_trip_route_wagon_kind check (kind in (1, 2) and seq &gt; 0)
+        </sql>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ck_trip_route_wagon_num" author="zhsr">
+        <sql>alter table trip_route_wagon add constraint ck_trip_route_wagon_num check (num &gt; 0)</sql>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ck_trip_route_wagon_period" author="zhsr">
+        <sql>
+            alter table trip_route_wagon add constraint ck_trip_route_wagon_period check (dend is null or dend &gt; dbeg)
+        </sql>
+    </changeSet>
+
+    <!-- вагон в каждый момент - не больше чем в одном маршруте рейса по факту -->
+    <changeSet id="05-trip-indexes-ex_trip_route_wagon_overlap" author="zhsr">
+        <sql>
+            alter table trip_route_wagon add constraint ex_trip_route_wagon_overlap exclude using gist (wagon with =, tstzrange(dbeg, dend) with &amp;&amp;) where (kind = 2)
+        </sql>
+    </changeSet>
+
+    <!-- позиция и номер в составе в каждый момент - у одного вагона; проверяются в конце транзакции -->
+    <changeSet id="05-trip-indexes-ex_trip_route_wagon_seq" author="zhsr">
+        <sql>
+            alter table trip_route_wagon add constraint ex_trip_route_wagon_seq exclude using gist (trip_route with =, kind with =, seq with =, tstzrange(dbeg, dend) with &amp;&amp;) deferrable initially deferred
+        </sql>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ex_trip_route_wagon_num" author="zhsr">
+        <sql>
+            alter table trip_route_wagon add constraint ex_trip_route_wagon_num exclude using gist (trip_route with =, kind with =, num with =, tstzrange(dbeg, dend) with &amp;&amp;) deferrable initially deferred
+        </sql>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ix_trip_route_wagon_trip_route" author="zhsr">
+        <sql>create index ix_trip_route_wagon_trip_route on trip_route_wagon (trip_route, kind, dbeg)</sql>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ix_trip_route_wagon_wagon" author="zhsr">
+        <sql>create index ix_trip_route_wagon_wagon on trip_route_wagon (wagon, kind, dbeg)</sql>
+    </changeSet>
+
+    <!-- trip_route_geo_location -->
+    <changeSet id="05-trip-indexes-fk_trip_route_geo_location_trip_route" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route_geo_location" baseColumnNames="trip_route"
+                                 constraintName="fk_trip_route_geo_location_trip_route" referencedTableName="trip_route"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ix_trip_route_geo_location_trip_route_dt" author="zhsr">
+        <createIndex tableName="trip_route_geo_location" indexName="ix_trip_route_geo_location_trip_route_dt">
+            <column name="trip_route"/>
+            <column name="dt"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- trip_route_ready -->
+    <changeSet id="05-trip-indexes-fk_trip_route_ready_trip_route" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route_ready" baseColumnNames="trip_route"
+                                 constraintName="fk_trip_route_ready_trip_route" referencedTableName="trip_route"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_trip_route_ready_role_type" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route_ready" baseColumnNames="role_type"
+                                 constraintName="fk_trip_route_ready_role_type" referencedTableName="role_type"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-fk_trip_route_ready_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="trip_route_ready" baseColumnNames="usr"
+                                 constraintName="fk_trip_route_ready_usr" referencedTableName="usr"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ck_trip_route_ready_period" author="zhsr">
+        <sql>
+            alter table trip_route_ready add constraint ck_trip_route_ready_period check (dend is null or dend &gt; dbeg)
+        </sql>
+    </changeSet>
+
+    <!-- периоды роли в рейсе не пересекаются; индекс исключения служит и поиску по рейсу -->
+    <changeSet id="05-trip-indexes-ex_trip_route_ready_overlap" author="zhsr">
+        <sql>
+            alter table trip_route_ready add constraint ex_trip_route_ready_overlap
+                exclude using gist (trip_route with =, role_type with =, tstzrange(dbeg, dend) with &amp;&amp;)
+        </sql>
+    </changeSet>
+
+    <!-- у роли в рейсе одна текущая запись -->
+    <changeSet id="05-trip-indexes-ux_trip_route_ready_current" author="zhsr">
+        <sql>
+            create unique index ux_trip_route_ready_current on trip_route_ready (trip_route, role_type) where dend is null
+        </sql>
+    </changeSet>
+
+    <changeSet id="05-trip-indexes-ix_trip_route_ready_usr" author="zhsr">
+        <createIndex tableName="trip_route_ready" indexName="ix_trip_route_ready_usr">
+            <column name="usr"/>
+        </createIndex>
+    </changeSet>
+
+</databaseChangeLog>

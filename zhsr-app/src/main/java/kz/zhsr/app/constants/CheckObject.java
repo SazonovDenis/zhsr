@@ -16,7 +16,7 @@ public final class CheckObject {
     public static final int USR = 2;
 
     /**
-     * Рейс: check_list.trip.
+     * Рейс: check_list.trip_route.
      */
     public static final int TRIP = 3;
 

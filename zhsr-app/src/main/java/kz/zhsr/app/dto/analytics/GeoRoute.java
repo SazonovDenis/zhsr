@@ -12,8 +12,8 @@ import java.util.List;
 @Setter
 public class GeoRoute {
     private long id;
-    /** номер поезда */
-    private String trainNumber;
+    /** номер маршрута */
+    private String routeNumber;
     private String name;
     /** точки линии по порядку: долгота, широта, километр от начала линии */
     private List<double[]> points = List.of();

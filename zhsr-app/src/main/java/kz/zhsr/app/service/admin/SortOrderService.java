@@ -55,7 +55,7 @@ public class SortOrderService {
         adminService.requireAdmin();
         List<String> group = GROUPS.get(table);
         if (group == null) {
-            throw ApiException.notFound("У таблицы " + table + " нет порядка показа");
+            throw ApiException.notFound("У таблицы {table} нет порядка показа", "table", table);
         }
         DbRec rec = db.loadRec(table, id);
         if (rec == null) {

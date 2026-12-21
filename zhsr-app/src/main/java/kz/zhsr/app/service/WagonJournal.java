@@ -54,12 +54,12 @@ public class WagonJournal {
      * Вызывается внутри транзакции.
      *
      * @param station     станция, если расположение - станция
-     * @param trip        рейс, если расположение - рейс
+     * @param tripRoute   маршрут рейса, если расположение - рейс
      * @param usrs        новые ответственные (usr); пусто - ответственный не назначен
      */
-    public Opened move(long wagon, OffsetDateTime time, long locationType, Long station, Long trip, long status,
+    public Opened move(long wagon, OffsetDateTime time, long locationType, Long station, Long tripRoute, long status,
                        List<Long> usrs) throws Exception {
-        Opened opened = moveKeepResponsible(wagon, time, locationType, station, trip, status);
+        Opened opened = moveKeepResponsible(wagon, time, locationType, station, tripRoute, status);
         return new Opened(opened.location(), opened.status(), assign(wagon, time, usrs));
     }
 
@@ -68,7 +68,7 @@ public class WagonJournal {
      *
      * @return открытые записи; responsibles - null
      */
-    public Opened moveKeepResponsible(long wagon, OffsetDateTime time, long locationType, Long station, Long trip,
+    public Opened moveKeepResponsible(long wagon, OffsetDateTime time, long locationType, Long station, Long tripRoute,
                                       long status) throws Exception {
         DbRec wagonStatus = db.loadRec("wagon_status", current(wagon));
         if (wagonStatus == null) {
@@ -77,12 +77,12 @@ public class WagonJournal {
         if (!time.isAfter(wagonStatus.getDateTimeTZ("dbeg"))) {
             throw ApiException.badRequest("Время должно быть позже последнего изменения вагонов");
         }
-        long locationId = openLocation(wagon, time, locationType, station, null, null, trip);
+        long locationId = openLocation(wagon, time, locationType, station, null, null, tripRoute);
         db.updateRec("wagon_status", Map.of("id", wagonStatus.getLong("id"), "dend", time));
         long statusId = db.insertRec("wagon_status",
                 Map.of("wagon", wagon, "dbeg", time, "wagon_status_type", status));
 
-        Map<String, Object> info = locationInfo(time, locationType, station, null, null, trip);
+        Map<String, Object> info = locationInfo(time, locationType, station, null, null, tripRoute);
         info.put("dbeg_status", time);
         info.put("wagon_status_type", status);
         db.updateRec("wagon_info", info, Map.of("wagon", wagon));
@@ -122,12 +122,12 @@ public class WagonJournal {
     }
 
     /**
-     * Сменить ответственных (факт), как {@link #assign(long, OffsetDateTime, List)}, и отметить у открытой записи рейс.
+     * Сменить ответственных (факт), как {@link #assign(long, OffsetDateTime, List)}, и отметить у открытой записи маршрут рейса.
      *
-     * @param trip  рейс, в котором сменили ответственных; null - не рейс
+     * @param tripRoute маршрут рейса, в котором сменили ответственных; null - не рейс
      * @param point стадия рейса - WagonResponsibleTripPoint, если смену записала отметка рейса; null - не отметка
      */
-    public Responsibles assign(long wagon, OffsetDateTime time, List<Long> usrs, Long trip, Integer point)
+    public Responsibles assign(long wagon, OffsetDateTime time, List<Long> usrs, Long tripRoute, Integer point)
             throws Exception {
         DbRec last = db.loadSqlRec(WagonSql.lastResponsibleFact(),
                 Map.of("wagon", wagon, "fact", WagonResponsibleKind.FACT));
@@ -143,7 +143,7 @@ public class WagonJournal {
                 evictRecord(closed);
             }
         }
-        Long opened = openFact(wagon, time, usrs, trip, point);
+        Long opened = openFact(wagon, time, usrs, tripRoute, point);
         updateResponsibleInfo(wagon, opened);
         evictUsrs(usrSet(usrs));
         return new Responsibles(opened, closed);
@@ -243,13 +243,13 @@ public class WagonJournal {
     // --- план ответственных: записи слоя «план»; план ищется по вагону, рейсу и стадии рейса
 
     /**
-     * Задать план ответственных вагона на стадию point рейса trip (статус «ожидает»): есть такой - сменить состав, нет -
+     * Задать план ответственных вагона на стадию point маршрута рейса tripRoute (статус «ожидает»): есть такой - сменить состав, нет -
      * создать с началом dbeg (время стадии по плану рейса). Пустой состав - план «ответственных нет». Вызывается внутри
      * транзакции.
      */
-    public void setPlan(long wagon, long trip, int point, OffsetDateTime dbeg, List<Long> usrs) throws Exception {
+    public void setPlan(long wagon, long tripRoute, int point, OffsetDateTime dbeg, List<Long> usrs) throws Exception {
         evictUsrs(usrSet(usrs));
-        DbRec plan = waitingPlan(wagon, trip, point);
+        DbRec plan = waitingPlan(wagon, tripRoute, point);
         if (plan != null) {
             evictRecord(plan.getLong("id"));
             db.deleteRec("wagon_responsible_usr", Map.of("wagon_responsible", plan.getLong("id")));
@@ -260,7 +260,7 @@ public class WagonJournal {
         values.put("wagon", wagon);
         values.put("kind", WagonResponsibleKind.PLAN);
         values.put("plan_status", WagonResponsiblePlanStatus.WAITING);
-        values.put("trip", trip);
+        values.put("trip_route", tripRoute);
         values.put("trip_point", point);
         values.put("dbeg", dbeg);
         values.put("created_by_usr", currentUserService.get().id());
@@ -268,25 +268,25 @@ public class WagonJournal {
         insertUsrs(db.insertRec("wagon_responsible", values), usrSet(usrs));
     }
 
-    /** Отменить ожидающий план вагона на стадию point рейса trip; нет - ничего. Вызывается внутри транзакции. */
-    public void cancelPlan(long wagon, long trip, int point) throws Exception {
-        switchPlan(wagon, trip, point, WagonResponsiblePlanStatus.WAITING, WagonResponsiblePlanStatus.CANCELLED);
+    /** Отменить ожидающий план вагона на стадию point маршрута рейса tripRoute; нет - ничего. Вызывается внутри транзакции. */
+    public void cancelPlan(long wagon, long tripRoute, int point) throws Exception {
+        switchPlan(wagon, tripRoute, point, WagonResponsiblePlanStatus.WAITING, WagonResponsiblePlanStatus.CANCELLED);
     }
 
     /**
-     * Ожидающий план вагона на стадию point рейса trip и его состав; нет - null.
+     * Ожидающий план вагона на стадию point маршрута рейса tripRoute и его состав; нет - null.
      *
      * @return состав плана; пустой - план «ответственных нет»
      */
-    public List<Long> waitingPlanUsrs(long wagon, long trip, int point) throws Exception {
-        DbRec plan = waitingPlan(wagon, trip, point);
+    public List<Long> waitingPlanUsrs(long wagon, long tripRoute, int point) throws Exception {
+        DbRec plan = waitingPlan(wagon, tripRoute, point);
         return plan == null ? null : usrsOf(plan.getLong("id"));
     }
 
-    /** Перевести план вагона на стадию point рейса trip из status в newStatus; нет такого - ничего. */
-    public void switchPlan(long wagon, long trip, int point, int status, int newStatus) throws Exception {
+    /** Перевести план вагона на стадию point маршрута рейса tripRoute из status в newStatus; нет такого - ничего. */
+    public void switchPlan(long wagon, long tripRoute, int point, int status, int newStatus) throws Exception {
         DbRec plan = db.loadRec("wagon_responsible", Map.of("wagon", wagon, "kind", WagonResponsibleKind.PLAN,
-                "plan_status", status, "trip", trip, "trip_point", point));
+                "plan_status", status, "trip_route", tripRoute, "trip_point", point));
         if (plan != null) {
             db.updateRec("wagon_responsible", Map.of("id", plan.getLong("id"), "plan_status", newStatus));
             evictRecord(plan.getLong("id"));
@@ -294,13 +294,13 @@ public class WagonJournal {
     }
 
     /**
-     * Отменить смену ответственных (факт), которую записала отметка стадии point рейса trip временем time: открытая
+     * Отменить смену ответственных (факт), которую записала отметка стадии point маршрута рейса tripRoute временем time: открытая
      * отметкой запись удаляется, закрытая ею - снова открыта. Вызывается внутри транзакции.
      *
      * @throws ApiException 409 - после этого ответственных меняли снова
      */
-    public void unassignMark(long wagon, long trip, int point, OffsetDateTime time) throws Exception {
-        DbRec opened = markFact(wagon, trip, point);
+    public void unassignMark(long wagon, long tripRoute, int point, OffsetDateTime time) throws Exception {
+        DbRec opened = markFact(wagon, tripRoute, point);
         DbRec closed = db.loadRec("wagon_responsible", Map.of("wagon", wagon, "kind", WagonResponsibleKind.FACT,
                 "dend", time));
         unassign(wagon, new Responsibles(opened == null ? null : opened.getLong("id"),
@@ -308,14 +308,14 @@ public class WagonJournal {
     }
 
     /**
-     * Перенести время смены ответственных (факт), которую записала отметка стадии point рейса trip временем from:
+     * Перенести время смены ответственных (факт), которую записала отметка стадии point маршрута рейса tripRoute временем from:
      * открытая отметкой запись начинается, а закрытая ею заканчивается временем to. Вызывается внутри транзакции.
      *
      * @throws ApiException 400 - время не между прежней сменой и следующей
      */
-    public void retimeMark(long wagon, long trip, int point, OffsetDateTime from, OffsetDateTime to)
+    public void retimeMark(long wagon, long tripRoute, int point, OffsetDateTime from, OffsetDateTime to)
             throws Exception {
-        DbRec opened = markFact(wagon, trip, point);
+        DbRec opened = markFact(wagon, tripRoute, point);
         DbRec closed = db.loadRec("wagon_responsible", Map.of("wagon", wagon, "kind", WagonResponsibleKind.FACT,
                 "dend", from));
         if ((closed != null && !to.isAfter(closed.getDateTimeTZ("dbeg")))
@@ -330,15 +330,15 @@ public class WagonJournal {
         }
     }
 
-    private DbRec waitingPlan(long wagon, long trip, int point) throws Exception {
+    private DbRec waitingPlan(long wagon, long tripRoute, int point) throws Exception {
         return db.loadRec("wagon_responsible", Map.of("wagon", wagon, "kind", WagonResponsibleKind.PLAN,
-                "plan_status", WagonResponsiblePlanStatus.WAITING, "trip", trip, "trip_point", point));
+                "plan_status", WagonResponsiblePlanStatus.WAITING, "trip_route", tripRoute, "trip_point", point));
     }
 
-    /** Запись факта, которую открыла отметка стадии point рейса trip; отметка сняла всех или не меняла - null. */
-    private DbRec markFact(long wagon, long trip, int point) throws Exception {
+    /** Запись факта, которую открыла отметка стадии point маршрута рейса tripRoute; отметка сняла всех или не меняла - null. */
+    private DbRec markFact(long wagon, long tripRoute, int point) throws Exception {
         return db.loadRec("wagon_responsible", Map.of("wagon", wagon, "kind", WagonResponsibleKind.FACT,
-                "trip", trip, "trip_point", point));
+                "trip_route", tripRoute, "trip_point", point));
     }
 
     private List<Long> usrsOf(long record) throws Exception {
@@ -355,7 +355,7 @@ public class WagonJournal {
         return openFact(wagon, time, usrs, null, null);
     }
 
-    private Long openFact(long wagon, OffsetDateTime time, List<Long> usrs, Long trip, Integer point)
+    private Long openFact(long wagon, OffsetDateTime time, List<Long> usrs, Long tripRoute, Integer point)
             throws Exception {
         Set<Long> set = usrSet(usrs);
         if (set.isEmpty()) {
@@ -364,7 +364,7 @@ public class WagonJournal {
         Map<String, Object> values = new HashMap<>();
         values.put("wagon", wagon);
         values.put("kind", WagonResponsibleKind.FACT);
-        values.put("trip", trip);
+        values.put("trip_route", tripRoute);
         values.put("trip_point", point);
         values.put("dbeg", time);
         values.put("created_by_usr", currentUserService.get().id());
@@ -522,7 +522,7 @@ public class WagonJournal {
     }
 
     private long openLocation(long wagon, OffsetDateTime time, long locationType, Long station, Long depot, Long yard,
-                              Long trip) throws Exception {
+                              Long tripRoute) throws Exception {
         DbRec location = db.loadRec("wagon_location", current(wagon));
         // текущей записи нет - расположение не задано: запись будет первой
         if (location != null) {
@@ -531,7 +531,7 @@ public class WagonJournal {
             }
             db.updateRec("wagon_location", Map.of("id", location.getLong("id"), "dend", time));
         }
-        Map<String, Object> values = new HashMap<>(locationValues(locationType, station, depot, yard, trip));
+        Map<String, Object> values = new HashMap<>(locationValues(locationType, station, depot, yard, tripRoute));
         values.values().removeIf(Objects::isNull);
         values.put("wagon", wagon);
         values.put("dbeg", time);
@@ -542,30 +542,30 @@ public class WagonJournal {
     private static Map<String, Object> locationInfo(DbRec location) {
         if (location == null) {
             Map<String, Object> info = new HashMap<>();
-            for (String field : List.of("location_type", "station", "depot", "yard", "trip", "dbeg_location")) {
+            for (String field : List.of("location_type", "station", "depot", "yard", "trip_route", "dbeg_location")) {
                 info.put(field, null);
             }
             return info;
         }
         return locationInfo(location.getDateTimeTZ("dbeg"), location.getLong("location_type"),
                 location.getLong("station"), location.getLong("depot"), location.getLong("yard"),
-                location.getLong("trip"));
+                location.getLong("trip_route"));
     }
 
     private static Map<String, Object> locationInfo(OffsetDateTime time, long locationType, Long station, Long depot,
-                                                    Long yard, Long trip) {
-        Map<String, Object> info = locationValues(locationType, station, depot, yard, trip);
+                                                    Long yard, Long tripRoute) {
+        Map<String, Object> info = locationValues(locationType, station, depot, yard, tripRoute);
         info.put("dbeg_location", time);
         return info;
     }
 
-    private static Map<String, Object> locationValues(long locationType, Long station, Long depot, Long yard, Long trip) {
+    private static Map<String, Object> locationValues(long locationType, Long station, Long depot, Long yard, Long tripRoute) {
         Map<String, Object> values = new HashMap<>();
         values.put("location_type", locationType);
         values.put("station", station);
         values.put("depot", depot);
         values.put("yard", yard);
-        values.put("trip", trip);
+        values.put("trip_route", tripRoute);
         return values;
     }
 

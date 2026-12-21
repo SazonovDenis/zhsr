@@ -24,9 +24,10 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Готовность рейса с точки зрения ролей (trip_ready): роли {@link TripReadyRole#ORDER} отмечают рейс готовым и
- * отменяют отметку. Запись действует с dbeg по dend (не включая); dend пуст - текущая запись; отметка и отмена
- * закрывают текущую запись роли и открывают новую. Права и состояние рейса проверяет {@link TripService#markReady}.
+ * Готовность маршрута рейса с точки зрения ролей (trip_route_ready): роли {@link TripReadyRole#ORDER} отмечают маршрут
+ * рейса готовым и отменяют отметку. Запись действует с dbeg по dend (не включая); dend пуст - текущая запись; отметка
+ * и отмена закрывают текущую запись роли и открывают новую. Права и состояние маршрута рейса проверяет
+ * {@link TripService#markReady}.
  */
 @Service
 public class TripReadyService {
@@ -43,20 +44,23 @@ public class TripReadyService {
         this.tgNotify = tgNotify;
     }
 
-    /** Текущие отметки рейса, по времени. */
-    public List<TripReady> current(long trip) throws Exception {
-        return DbRecMapper.toList(db.loadSql(TripReadySql.current(), Map.of("trips", List.of(trip))), TripReady.class);
+    /** Текущие отметки маршрута рейса, по времени. */
+    public List<TripReady> current(long tripRoute) throws Exception {
+        return DbRecMapper.toList(db.loadSql(TripReadySql.current(), Map.of("tripRoutes", List.of(tripRoute))),
+                TripReady.class);
     }
 
-    /** Роли, отметившие рейсы готовыми: рейс - роли; рейса без отметок «готов» в ответе нет. */
-    public Map<Long, Set<Long>> readyRoles(List<Long> trips) throws Exception {
+    /**
+     * Роли, отметившие маршруты рейса готовыми: маршрут рейса - роли; маршрута рейса без отметок «готов» в ответе нет.
+     */
+    public Map<Long, Set<Long>> readyRoles(List<Long> tripRoutes) throws Exception {
         Map<Long, Set<Long>> res = new HashMap<>();
-        if (trips.isEmpty()) {
+        if (tripRoutes.isEmpty()) {
             return res;
         }
-        for (DbRec r : db.loadSql(TripReadySql.current(), Map.of("trips", trips))) {
+        for (DbRec r : db.loadSql(TripReadySql.current(), Map.of("tripRoutes", tripRoutes))) {
             if (r.getBoolean("ready")) {
-                res.computeIfAbsent(r.getLong("trip"), k -> new HashSet<>()).add(r.getLong("role_type"));
+                res.computeIfAbsent(r.getLong("trip_route"), k -> new HashSet<>()).add(r.getLong("role_type"));
             }
         }
         return res;
@@ -64,17 +68,18 @@ public class TripReadyService {
 
     /**
      * Записать отметку роли: текущая запись роли закрывается, открывается новая временем сейчас. Роли, отметки которых
-     * рейс начал ждать, получают сообщение в Telegram ({@link TgNotify#tripReadyWait}).
+     * маршрут рейса начал ждать, получают сообщение в Telegram ({@link TgNotify#tripReadyWait}).
      */
-    void save(long trip, long role, long usr, boolean ready) throws Exception {
+    void save(long tripRoute, long role, long usr, boolean ready) throws Exception {
         OffsetDateTime now = OffsetDateTime.now();
-        Set<Long> before = readyRoles(List.of(trip)).getOrDefault(trip, Set.of());
+        Set<Long> before = readyRoles(List.of(tripRoute)).getOrDefault(tripRoute, Set.of());
         Map<String, Object> current = new HashMap<>();
-        current.put("trip", trip);
+        current.put("trip_route", tripRoute);
         current.put("role_type", role);
         current.put("dend", null);
-        db.updateRec("trip_ready", Map.of("dend", now), current);
-        db.insertRec("trip_ready", Map.of("trip", trip, "role_type", role, "usr", usr, "ready", ready, "dbeg", now));
+        db.updateRec("trip_route_ready", Map.of("dend", now), current);
+        db.insertRec("trip_route_ready", Map.of("trip_route", tripRoute, "role_type", role, "usr", usr,
+                "ready", ready, "dbeg", now));
         Set<Long> after = new HashSet<>(before);
         if (ready) {
             after.add(role);
@@ -83,17 +88,17 @@ public class TripReadyService {
         }
         List<Long> waitedBefore = awaited(before);
         List<Long> started = awaited(after).stream().filter(r -> !waitedBefore.contains(r)).toList();
-        tgNotify.tripReadyWait(trip, started, usr, now);
+        tgNotify.tripReadyWait(tripRoute, started, usr, now);
     }
 
     /**
-     * Новый рейс: ждёт отметки первых по порядку ролей (формирования - планировщика вагонов), они получают сообщение в
-     * Telegram.
+     * Новый маршрут рейса: ждёт отметки первых по порядку ролей (формирования - планировщика вагонов), они получают
+     * сообщение в Telegram.
      *
-     * @param by кто создал рейс
+     * @param by кто создал маршрут рейса
      */
-    void created(long trip, long by) throws Exception {
-        tgNotify.tripReadyWait(trip, awaited(Set.of()), by, OffsetDateTime.now());
+    void created(long tripRoute, long by) throws Exception {
+        tgNotify.tripReadyWait(tripRoute, awaited(Set.of()), by, OffsetDateTime.now());
     }
 
     /** Роли, отметки которых ждёт рейс с отметками marked ({@link #awaits}), по порядку {@link TripReadyRole#ORDER}. */
@@ -102,10 +107,10 @@ public class TripReadyService {
     }
 
     /**
-     * Сколько рейсов ждут отметки вошедшего сотрудника (счётчик пункта меню «Рейсы»): видимые ему рейсы в статусе
-     * «План», у которых его роль из {@link TripReadyRole#ORDER} не отметила готовность, а все роли раньше неё по
-     * порядку отметили или отметила роль после неё. Роль ЛНП - только рейсы, где сотрудник действующий начальник поезда. Рейс считается один
-     * раз, сколько бы ролей сотрудника его ни ждали.
+     * Сколько рейсов ждут отметки вошедшего сотрудника (счётчик пункта меню «Рейсы»): видимые ему рейсы с маршрутом
+     * рейса в статусе «План», у которого его роль из {@link TripReadyRole#ORDER} не отметила готовность, а все роли
+     * раньше неё по порядку отметили или отметила роль после неё. Роль ЛНП - только рейсы, где сотрудник действующий
+     * ЛНП. Рейс считается один раз, сколько бы ролей сотрудника и маршрутов рейса его ни ждали.
      */
     public int todoCount() throws Exception {
         CurrentUser me = currentUserService.get();
@@ -113,35 +118,45 @@ public class TripReadyService {
         if (roles.isEmpty()) {
             return 0;
         }
-        SqlQuery q = ListSql.trips(new TripFilter(null, null, null, null, null, null, null,
-                List.of(TripStatus.PLANNED), null), visibility.access(me, null), new ListSort(null, false));
+        SqlQuery q = ListSql.trips(new TripFilter(null, null, null, null, null, null,
+                List.of(TripStatus.PLANNED, TripStatus.IN_PROGRESS), null), visibility.access(me, null),
+                new ListSort(null, false));
         List<Long> trips = List.copyOf(UtDb.<Long>uniqueValues(db.loadSql(q.sql(), q.params()), "id"));
         if (trips.isEmpty()) {
             return 0;
         }
-        Map<Long, Set<Long>> ready = readyRoles(trips);
+        Map<Long, List<DbRec>> routes = UtDb.collectGroupBy_records(db.loadSql(TripReadySql.plannedRoutes(),
+                Map.of("trips", trips, "planned", TripStatus.PLANNED)), "trip");
+        Map<Long, Set<Long>> ready = readyRoles(routes.values().stream().flatMap(List::stream)
+                .map(r -> r.getLong("id")).toList());
         Set<Long> chief = roles.contains(RoleType.LNP)
                 ? new HashSet<>(UtDb.<Long>uniqueValues(db.loadSql(TripReadySql.chiefTrips(),
                         Map.of("trips", trips, "usr", me.id(), "duty", CrewDuty.LNP)), "trip"))
                 : Set.of();
         int count = 0;
         for (long trip : trips) {
-            Set<Long> marked = ready.getOrDefault(trip, Set.of());
-            for (long role : roles) {
-                if (role == RoleType.LNP && !chief.contains(trip)) {
-                    continue;
-                }
-                if (awaits(marked, role)) {
-                    count++;
-                    break;
-                }
+            if (waits(routes.getOrDefault(trip, List.of()), ready, roles, chief.contains(trip))) {
+                count++;
             }
         }
         return count;
     }
 
+    /** Какой-нибудь маршрут рейса из routes ждёт отметки одной из ролей roles; ЛНП - если сотрудник ЛНП рейса. */
+    private static boolean waits(List<DbRec> routes, Map<Long, Set<Long>> ready, List<Long> roles, boolean chief) {
+        for (DbRec r : routes) {
+            Set<Long> marked = ready.getOrDefault(r.getLong("id"), Set.of());
+            for (long role : roles) {
+                if ((role != RoleType.LNP || chief) && awaits(marked, role)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /**
-     * Рейс ждёт отметки роли: роль не отметила, и либо все роли раньше неё по порядку отметили, либо отметила
+     * Маршрут рейса ждёт отметки роли: роль не отметила, и либо все роли раньше неё по порядку отметили, либо отметила
      * какая-нибудь роль после неё.
      */
     private static boolean awaits(Set<Long> marked, long role) {

@@ -5,7 +5,7 @@
     :title="change ? 'Исправить план порядка и нумерации' : 'Порядок и нумерация вагонов'"
     ok-text="Сохранить"
     width="70rem"
-    hint="Фактом меняются порядок и номера вагонов, которые сейчас в поезде; планом — вагонов ожидаемого состава на плановое время. Порядок задают кнопки «Вверх» и «Вниз», номер в поезде — карандаш у номера. При перестановке номер остаётся у вагона. Стёртый номер заменяется номером по порядку. Номера в поезде не повторяются."
+    hint="Фактом меняются порядок и номера вагонов, которые сейчас в составе маршрута рейса; планом — вагонов ожидаемого состава на плановое время. Порядок задают кнопки «Вверх» и «Вниз», номер в составе — карандаш у номера. При перестановке номер остаётся у вагона. Стёртый номер заменяется номером по порядку. Номера в составе не повторяются."
     :running="running"
     :error="error"
     @ok="save"
@@ -14,10 +14,9 @@
       ref="fields"
       :card="card"
       :groups="groups"
-      :station="change ? change.station : card.station"
+      :trip-route="tripRoute"
       :fact-allowed="!change"
       :at="at"
-      :trip="trip"
       :plan="!!change"
       :initial="initial"
       train-wagon-seq
@@ -51,7 +50,7 @@
 <script setup lang="ts">
 import { computed, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
 
-import type { TrainCard, TrainChange } from '@/api/trains'
+import type { TripComposition, CompositionChange } from '@/api/composition'
 import type { WagonRow } from '@/api/wagons'
 import { fetchWagons } from '@/api/wagons'
 import { t } from '@/boot/i18n'
@@ -87,39 +86,41 @@ interface SeqRow extends WagonRow {
  * позициям; повторы номеров проверяются при сохранении. Факт — вагоны
  * текущего состава, план — ожидаемого состава на плановое время. Смена вида или времени сохраняет заданные взаимный
  * порядок и номера. С записью change — исправление ожидающего плана: поля, порядок и номера — из плана. Открывается
- * через openDialog, результат — поезд после изменения.
+ * через openDialog, результат — состав рейса после изменения.
  *
- * @prop card   поезд
- * @prop groups рейсы поезда с остановками (loadStopGroups)
- * @prop at     плановое время по умолчанию, ISO
- * @prop trip   рейс, предложенный для плана первым; null — вне рейса
- * @prop change исправляемый план порядка и нумерации; null — новое изменение
- * @prop submit сохранить по выбору окна (wagons — все вагоны в новом порядке): поезд после изменения; ошибку окно
+ * @prop card      состав рейса
+ * @prop groups    маршруты рейса с остановками (stopGroups)
+ * @prop at        плановое время по умолчанию, ISO
+ * @prop tripRoute маршрут рейса изменения; у исправляемого плана — его маршрут рейса
+ * @prop change    исправляемый план порядка и нумерации; null — новое изменение
+ * @prop submit    сохранить по выбору окна (wagons — все вагоны в новом порядке): состав рейса после изменения; ошибку окно
  *              показывает у себя и не закрывается
  */
 const props = withDefaults(
   defineProps<{
-    card: TrainCard
+    card: TripComposition
     groups: StopGroup[]
     at: string
-    trip?: number | null
-    change?: TrainChange | null
-    submit: (choice: AttachChoice) => Promise<TrainCard>
+    tripRoute?: number | null
+    change?: CompositionChange | null
+    submit: (choice: AttachChoice) => Promise<TripComposition>
   }>(),
-  { trip: null, change: null },
+  { tripRoute: null, change: null },
 )
 
 const show = defineModel<boolean>('show', { default: false })
-const emit = defineEmits<{ done: [card: TrainCard] }>()
+const emit = defineEmits<{ done: [card: TripComposition] }>()
 // ожидание диалога: спиннер на таблице
 const busy = provideBusy()
+
+/** Маршрут рейса изменения. */
+const tripRoute = props.change?.tripRoute?.id ?? props.tripRoute ?? 0
 
 const initial: ChangeInitial | null = props.change
   ? {
       time: props.change.dt,
-      trip: props.change.trip?.id ?? null,
+      tripRoute,
       routeStation: props.change.routeStation,
-      station: props.change.station,
       seq: null,
       comment: props.change.comment ?? '',
       wagon: 0,
@@ -142,10 +143,19 @@ async function load() {
   loadError.value = null
   try {
     await busy.run(async () => {
-      const ids = props.card.trainWagons.map((w) => w.wagon)
+      const ids = props.card.compositionWagons.map((w) => w.wagon)
       const list = ids.length
         ? await fetchWagons(
-            { number: '', ids, station: null, trip: null, locationKinds: [], states: [], classes: [], at: moment.value },
+            {
+              number: '',
+              ids,
+              station: null,
+              trip: null,
+              locationKinds: [],
+              states: [],
+              classes: [],
+              at: moment.value,
+            },
             null,
           )
         : []
@@ -159,7 +169,7 @@ watch(moment, load, { immediate: true })
 
 /** Состав до изменения: факт — текущий, план — ожидаемый на плановое время. */
 const composition = computed(() =>
-  mode.value === 'fact' ? currentComposition(props.card) : expectedAt(props.card, moment.value),
+  mode.value === 'fact' ? currentComposition(props.card, tripRoute) : expectedAt(props.card, tripRoute, moment.value),
 )
 const compositionIds = computed(() => composition.value.map((m) => m.wagon.wagon))
 
@@ -172,7 +182,7 @@ const order = computed(() =>
 
 /** Номера, заданные пользователем или исправляемым планом, по id вагона; у остальных — номер в составе. */
 const chosenNums = shallowRef(
-  new Map<number, number>(props.change?.trainWagonChangeItem.map((x) => [x.wagon.id, x.num]) ?? []),
+  new Map<number, number>(props.change?.tripRouteWagonChangeItem.map((x) => [x.wagon.id, x.num]) ?? []),
 )
 const baseNums = computed(() => new Map(composition.value.map((m) => [m.wagon.wagon, m.state.num])))
 const numOf = (id: number) => chosenNums.value.get(id) ?? baseNums.value.get(id)!

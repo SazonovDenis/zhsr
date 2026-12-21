@@ -30,7 +30,7 @@ public record ListSort(String sort, Boolean desc) {
         }
         String expr = fields.get(sort);
         if (expr == null) {
-            throw ApiException.badRequest("Сортировка по полю '" + sort + "' не поддерживается");
+            throw ApiException.badRequest("Сортировка по полю '{field}' не поддерживается", "field", sort);
         }
         return " order by " + expr + (desc ? " desc" : "") + ", " + defaultSort;
     }

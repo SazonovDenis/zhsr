@@ -21,7 +21,7 @@ final class CheckSql {
      * Строка проверки: поля чек-листа, число нарушений и созданных заявок. Вагон соединён для поиска по номеру.
      */
     private static final String SELECT = """
-            select check_list.id, check_list.check_list_template, check_list.wagon, check_list.trip,
+            select check_list.id, check_list.check_list_template, check_list.wagon, check_list.trip_route,
                    check_list.usr, check_list.created_by_usr, check_list.created_dt, check_list.completed_dt,
                    check_list.repair_request,
                    (select count(*) from check_list_value
@@ -62,7 +62,8 @@ final class CheckSql {
             where.add("check_list.wagon = :wagon", "wagon", filter.wagon());
         }
         if (filter.trip() != null) {
-            where.add("check_list.trip = :trip", "trip", filter.trip());
+            where.add("check_list.trip_route in (select trip_route.id from trip_route where trip_route.trip = :trip)",
+                    "trip", filter.trip());
         }
         if (filter.usr() != null) {
             where.add("check_list.usr = :usr", "usr", filter.usr());
@@ -102,7 +103,8 @@ final class CheckSql {
         return """
                 select trip.id
                 from trip
-                where trip.id in (select check_list.trip from check_list where check_list.trip is not null)
+                where trip.id in (select trip_route.trip from trip_route
+                                  where trip_route.id in (select check_list.trip_route from check_list))
                    or trip.id = :trip
                 order by trip.planned_dt desc
                 """;

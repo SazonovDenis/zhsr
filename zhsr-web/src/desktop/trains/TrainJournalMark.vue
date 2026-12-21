@@ -10,8 +10,8 @@
     <span class="journal-mark__time">{{ formatDateTime(mark.dt).replace('\u00a0', ' ') }}</span>
     <span class="journal-mark__text">
       {{
-        t(mark.kind === 'departure' ? 'Отправление рейса {trip}' : 'Прибытие рейса {trip}', {
-          trip: mark.trip.trainNumber,
+        t(mark.kind === 'departure' ? 'Отправление маршрута {trip}' : 'Прибытие маршрута {trip}', {
+          trip: mark.tripRoute.routeNumber,
         })
       }}<template v-if="!mark.fact"> • {{ t('по расписанию') }}</template>
     </span>
@@ -24,7 +24,8 @@ import { formatDateTime } from '@/shared/format'
 import type { JournalMark } from '@/shared/trains/trainJournal'
 
 /**
- * Отметка рейса в журнале поезда: «Отправление рейса 655/656» или «Прибытие рейса …», у планового — «• по расписанию».
+ * Отметка маршрута рейса в журнале состава: «Отправление маршрута 655» или «Прибытие маршрута …», у планового — «• по
+ * расписанию».
  * Разделитель на шкале времени, а не запись журнала: без «+» и «−» и без меню. Время показывается всегда, даже если
  * оно то же, что у строки выше. Клик выбирает отметку — справа состав на этот момент.
  */

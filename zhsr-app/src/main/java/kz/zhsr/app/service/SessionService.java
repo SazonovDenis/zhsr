@@ -171,7 +171,7 @@ public class SessionService {
     }
 
     private static UserTrip userTrip(CurrentUser.Trip t) {
-        return t == null ? null : new UserTrip(t.id(), t.train(), t.name(), t.state(), t.departure(), t.arrival(),
+        return t == null ? null : new UserTrip(t.id(), t.tripRoute(), t.routeNumbers(), t.name(), t.state(), t.departure(), t.arrival(),
                 t.duty(), t.wagonNumbers(), t.plannedDt(), t.departedDt(), t.arrivedDt(), t.departureMarkedDt(),
                 t.arrivalMarkedDt());
     }

@@ -15,7 +15,7 @@
 </template>
 
 <script setup lang="ts">
-import type { PlanProblem } from '@/api/trains'
+import type { PlanProblem } from '@/api/composition'
 import FormDialog from '@/shared/components/dialog/FormDialog.vue'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import type { ShownError } from '@/shared/errors'

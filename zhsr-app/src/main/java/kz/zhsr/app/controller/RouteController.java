@@ -8,6 +8,7 @@ import kz.zhsr.app.dto.route.RouteDraft;
 import kz.zhsr.app.dto.route.RouteLeg;
 import kz.zhsr.app.dto.route.RouteSave;
 import kz.zhsr.app.dto.route.RouteStop;
+import kz.zhsr.app.dto.route.RouteWagonNormSave;
 import kz.zhsr.app.dto.route.RouteWagonSave;
 import kz.zhsr.app.dto.route.WagonRoutes;
 import kz.zhsr.app.service.RouteService;
@@ -53,6 +54,11 @@ public class RouteController {
     @PutMapping("/routes/{id}/wagons")
     public Route saveWagons(@PathVariable long id, @RequestBody RouteWagonSave body) throws Exception {
         return routeService.saveWagons(id, body);
+    }
+
+    @PutMapping("/routes/{id}/wagon-norms")
+    public Route saveWagonNorms(@PathVariable long id, @RequestBody RouteWagonNormSave body) throws Exception {
+        return routeService.saveWagonNorms(id, body);
     }
 
     @GetMapping("/routes/wagon-routes")

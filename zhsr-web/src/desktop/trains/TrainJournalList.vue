@@ -1,28 +1,5 @@
 <template>
   <section class="train-journal">
-    <!-- прошлое — факты: последние или за период; настоящее — текущее состояние и ожидающие планы; выбран рейс — одна
-         кнопка «Выбранный рейс», отжатие снимает выбор рейса -->
-    <div class="train-journal__modes">
-      <CbSegment
-        v-if="onlyTrip !== null"
-        :model-value="'trip'"
-        single
-        :values="TRIP_SIDE"
-        @update:model-value="emit('clear-trip')"
-      />
-      <CbSegment v-else v-model="side" single required :values="SIDES" @change="emit('select', null)" />
-      <template v-if="onlyTrip === null && side === 'past'">
-        <CbSegment v-model="pastMode" single required :values="PAST_MODES" />
-        <CbSegment
-          v-if="pastMode === 'period'"
-          v-model="period"
-          single
-          required
-          :values="PERIODS"
-          :max-button-count="4"
-        />
-      </template>
-    </div>
     <!-- подпись — как подпись состава справа -->
     <GroupTitle>{{ t('Журнал отцепок и прицепок') }}</GroupTitle>
 
@@ -34,21 +11,16 @@
       </div>
 
       <div ref="scrollEl" class="train-journal__list" @keydown="onArrow">
-        <!-- настоящее: «Текущее состояние» сверху, под ним планы -->
-        <!-- выбран рейс — строки «Текущее состояние» нет: момент по умолчанию — отметка отправления рейса -->
-        <JournalItem
-          v-if="side === 'future' && onlyTrip === null"
-          :change="null"
-          :selected="selected === null && selectedMark === null"
-          @select="emit('select', null)"
-        />
-        <div v-if="rows.length === 0" class="train-journal__empty q-px-md q-py-sm">
-          {{ onlyTrip !== null ? t('Записей нет') : side === 'past' ? t('Фактов нет') : t('Планов нет') }}
-        </div>
-        <!-- записи журнала и отметки рейсов (отправление, прибытие) — одной шкалой по времени -->
+        <div v-if="rows.length === 0" class="train-journal__empty q-px-md q-py-sm">{{ t('Записей нет') }}</div>
+        <!-- записи журнала, отметки маршрутов рейса и «Текущее состояние» — одной шкалой по времени -->
         <template v-for="(row, i) in rows" :key="row.key">
-          <!-- выбран рейс и «сейчас» — в периоде рейса: строка «Текущее состояние» на своём месте по времени -->
-          <JournalItem v-if="row.now" :change="null" :selected="nowSelected" @select="emit('select-now')" />
+          <JournalItem
+            v-if="row.now"
+            class="train-journal__now"
+            :change="null"
+            :selected="nowSelected"
+            @select="emit('select-now')"
+          />
           <JournalMark
             v-else-if="row.mark"
             :mark="row.mark"
@@ -63,16 +35,9 @@
             :has-menu="actionsOf(row.change).length > 0"
             @select="emit('select', changeKey(row.change!))"
             @menu="openMenu($event, row.change!)"
-            @trip="emit('pick-trip', $event)"
+            @trip="emit('pick-route', $event)"
           />
         </template>
-        <!-- прошлое: факты по времени, «Текущее состояние» внизу -->
-        <JournalItem
-          v-if="side === 'past' && onlyTrip === null"
-          :change="null"
-          :selected="selected === null && selectedMark === null"
-          @select="emit('select', null)"
-        />
       </div>
     </div>
     <RowMenu ref="menuEl" />
@@ -80,65 +45,62 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, useTemplateRef } from 'vue'
 
-import type { TrainCard, TrainChange } from '@/api/trains'
+import type { TripComposition, CompositionChange } from '@/api/composition'
 import { t } from '@/boot/i18n'
-import CbSegment from '@/shared/components/choice/CbSegment.vue'
-import type { ChoiceItem } from '@/shared/components/choice/choice'
 import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import RowMenu from '@/shared/components/table/RowMenu.vue'
 import { arrowTarget } from '@/shared/composables/listArrows'
 import type { JournalMark as Mark } from '@/shared/trains/trainJournal'
 import { nowMinute } from '@/shared/since'
-import { changeActions, changeKey, journalOf, tripMarksOf, tripMarksOfTrip } from '@/shared/trains/trainJournal'
-import type { JournalSide } from './journalSide'
+import { changeActions, changeKey, journalOf, tripRouteMarks } from '@/shared/trains/trainJournal'
 import JournalItem from './TrainJournalItem.vue'
 import JournalMark from './TrainJournalMark.vue'
 
 /**
- * Журнал поезда (Ф-ПОЕ-02): над ним переключатель «Настоящее» / «Прошлое», под переключателем подпись «Журнал отцепок
- * и прицепок». Прошлое
- * — факты по времени и внизу строка «Текущее состояние»; факты — последние для вагона (у каждого вагона — его
- * последняя прицепка или отцепка, ещё последние порядок и нумерация) или за период: неделя, месяц, 3 месяца, год. Время, равное времени записи выше, не повторяется. Настоящее — сверху строка «Текущее состояние», под ней ожидающие планы по времени. В рамке —
- * заголовки колонок «Время» и «Событие». Выбор записи — момент, на который справа показан состав: у факта — по факту,
- * у плана — ожидаемый; «Текущее состояние» — текущий состав. Смена прошлого и будущего выбирает «Текущее состояние».
- * Между записями — отметки рейсов поезда (TrainJournalMark): в прошлом — фактические отправления и прибытия, в
- * настоящем — плановые; клик по отметке — состав на её момент (событие select-mark). У записи — меню действий:
- * «Отметить выполнение» и «Отменить план» у плана, «Удалить факт» у факта; недоступные — с причиной. Номер рейса записи — мягкая
- * ссылка: выбрать этот рейс (событие pick-trip).
- * Список прокручен к строке «Текущее состояние». Журнал поезда сервер отдаёт целиком: период отбирает факты здесь.
+ * Журнал состава рейса (Ф-ПОЕ-02): подпись «Журнал отцепок и прицепок», в рамке — заголовки колонок «Время» и «Событие»
+ * и одной шкалой по времени записи всех маршрутов рейса (факты и ожидающие планы), отметки отправления и прибытия
+ * каждого неотменённого маршрута рейса (TrainJournalMark: фактические, иначе плановые) и строка «Текущее состояние» на
+ * своём месте по времени. Время, равное времени записи выше, не повторяется. Выбор записи — момент, на который справа
+ * показан состав: у факта — по факту, у плана — ожидаемый; «Текущее состояние» — текущий состав; отметка — состав
+ * маршрута рейса на её момент. У записи — меню действий: «Отметить выполнение» и «Отменить план» у плана, «Удалить
+ * факт» у факта; недоступные — с причиной. Номер маршрута записи — мягкая ссылка: выбрать этот маршрут рейса (событие
+ * pick-route). Список прокручен к строке «Текущее состояние».
  *
- * @prop card     поезд
- * @prop selected выбранная запись (changeKey); null — «Текущее состояние»
- * @prop only     показывать только эти записи (выбран рейс: записи рейса и записи вне рейса за его период); null —
- *                все
- * @prop selectedMark выбранная отметка рейса (JournalMark.key); null — не выбрана
- * @prop onlyTrip выбранный рейс: одна шкала без деления на настоящее и прошлое — записи only (факты и планы) и отметки
- *                этого рейса (отправление и прибытие — фактические, иначе плановые); «Текущее состояние» — на своём
- *                месте, если сейчас идёт рейс (событие select-now); вместо переключателя — кнопка «Выбранный рейс»,
- *                отжатие — событие clear-trip; null — рейс не выбран
- * @prop nowSelected выбрана строка «Текущее состояние» при выбранном рейсе
- * @model side    настоящее или прошлое
- * @model pastFrom начало периода прошлого (мс) для прошлых рейсов страницы; null — без границы
+ * @prop card        состав рейса
+ * @prop selected    выбранная запись (changeKey); null — не выбрана
+ * @prop selectedMark выбранная отметка (JournalMark.key); null — не выбрана
+ * @prop tripRoute   выбранный маршрут рейса: без выбора записи и отметки выделена его отметка отправления
+ * @prop nowSelected выбрана строка «Текущее состояние»
  */
 const props = withDefaults(
   defineProps<{
-    card: TrainCard
+    card: TripComposition
     selected: string | null
     disable?: boolean
-    only?: Set<string> | null
     selectedMark?: string | null
-    onlyTrip?: number | null
+    tripRoute?: number | null
     nowSelected?: boolean
   }>(),
-  { disable: false, only: null, selectedMark: null, onlyTrip: null, nowSelected: false },
+  { disable: false, selectedMark: null, tripRoute: null, nowSelected: false },
 )
 
-/** Выделена ли отметка: выбрана; при выбранном рейсе без выбора — его отметка отправления. */
+const emit = defineEmits<{
+  select: [key: string | null]
+  'select-mark': [mark: Mark]
+  'select-now': []
+  'pick-route': [tripRoute: number]
+  mark: [change: CompositionChange]
+  cancel: [change: CompositionChange]
+  undo: [change: CompositionChange]
+  edit: [change: CompositionChange]
+}>()
+
+/** Выделена ли отметка: выбрана; без выбора — отметка отправления выбранного маршрута рейса. */
 function isMarkSelected(m: Mark): boolean {
   if (props.selectedMark !== null) return props.selectedMark === m.key
-  return props.selected === null && !props.nowSelected && props.onlyTrip === m.trip.id && m.kind === 'departure'
+  return props.selected === null && !props.nowSelected && props.tripRoute === m.tripRoute.id && m.kind === 'departure'
 }
 
 /** Стрелки вверх и вниз — выбор соседней строки журнала. */
@@ -148,114 +110,27 @@ function onArrow(e: KeyboardEvent) {
   el?.click()
 }
 
-const side = defineModel<JournalSide>('side', { required: true })
-const emit = defineEmits<{
-  select: [key: string | null]
-  'select-mark': [mark: Mark]
-  'select-now': []
-  'clear-trip': []
-  'pick-trip': [trip: number]
-  mark: [change: TrainChange]
-  cancel: [change: TrainChange]
-  undo: [change: TrainChange]
-  edit: [change: TrainChange]
-}>()
-
-const TRIP_SIDE: ChoiceItem[] = [{ id: 'trip', text: 'Выбранный рейс' }]
-const SIDES: ChoiceItem[] = [
-  { id: 'future', text: 'Настоящее' },
-  { id: 'past', text: 'Прошлое' },
-]
-const PAST_MODES: ChoiceItem[] = [
-  { id: 'last', text: 'Последние для вагона' },
-  { id: 'period', text: 'За период' },
-]
-/** Периоды «За период»: сколько дней назад от сейчас. */
-const PERIOD_DAYS: Record<string, number> = { week: 7, month: 31, quarter: 92, year: 366 }
-const PERIODS: ChoiceItem[] = [
-  { id: 'week', text: 'Неделя' },
-  { id: 'month', text: 'Месяц' },
-  { id: 'quarter', text: '3 месяца' },
-  { id: 'year', text: 'Год' },
-]
-
-const pastMode = ref<string>('last')
-const period = ref<string>('week')
-/** Начало периода прошлого (мс) — для прошлых рейсов страницы; «Последние для вагона» — без границы (null). */
-const pastFrom = defineModel<number | null>('pastFrom', { default: null })
-watch(
-  [pastMode, period],
-  () =>
-    (pastFrom.value = pastMode.value === 'period' ? Date.now() - (PERIOD_DAYS[period.value] ?? 7) * 86_400_000 : null),
-  { immediate: true },
-)
-
-const journal = computed(() => {
-  const all = journalOf(props.card)
-  const only = props.only
-  if (!only) return all
-  return {
-    facts: all.facts.filter((c) => only.has(changeKey(c))),
-    plans: all.plans.filter((c) => only.has(changeKey(c))),
-  }
-})
-/** Показанные записи: прошлое — факты последние или за период, настоящее — текущее состояние и ожидающие планы. */
-const shown = computed<TrainChange[]>(() => {
-  // выбран рейс — факты и планы одной шкалой
-  if (props.onlyTrip !== null) return [...journal.value.facts, ...journal.value.plans]
-  if (side.value === 'future') return journal.value.plans
-  const facts = journal.value.facts
-  if (pastMode.value === 'last') {
-    // у каждого вагона — его последняя прицепка или отцепка, ещё — последние порядок и нумерация; порядок по времени
-    // сохраняется
-    const owner = (c: TrainChange) => c.wagon?.id ?? 'seq'
-    const last = new Map(facts.map((c) => [owner(c), changeKey(c)]))
-    return facts.filter((c) => last.get(owner(c)) === changeKey(c))
-  }
-  const from = Date.now() - (PERIOD_DAYS[period.value] ?? 7) * 86_400_000
-  return facts.filter((c) => new Date(c.dt).getTime() >= from)
-})
-
-/** Показанные отметки рейсов: те же сторона и период, что у записей; выбран рейс — только его отметки. */
-const marks = computed<Mark[]>(() => {
-  if (props.onlyTrip !== null) return tripMarksOfTrip(props.card, props.onlyTrip)
-  const past = side.value === 'past'
-  let list = tripMarksOf(props.card, past)
-  if (props.onlyTrip !== null) list = list.filter((m) => m.trip.id === props.onlyTrip)
-  if (past && pastMode.value === 'period') {
-    const from = Date.now() - (PERIOD_DAYS[period.value] ?? 7) * 86_400_000
-    list = list.filter((m) => new Date(m.dt).getTime() >= from)
-  }
-  return list
-})
-
-/** Строка журнала: запись, отметка рейса или (при выбранном рейсе) «Текущее состояние». */
+/** Строка журнала: запись, отметка маршрута рейса или «Текущее состояние». */
 interface JournalRow {
   key: string
   dt: string
-  change: TrainChange | null
+  change: CompositionChange | null
   mark: Mark | null
   now: boolean
 }
 
 /**
- * Записи и отметки одной шкалой по времени. В один момент с отправлением записи — перед отправлением: это прицепки и
- * отцепки на станции отправления, без отметки которых рейс не отправляется; в один момент с прибытием записи — после
- * прибытия. Выбран рейс и сейчас он идёт (между
- * отправлением и прибытием) — ещё строка «Текущее состояние» на своём месте по времени.
+ * Записи, отметки и «Текущее состояние» одной шкалой по времени. В один момент с отправлением записи — перед
+ * отправлением: это прицепки и отцепки на станции отправления, без отметки которых маршрут рейса не отправляется; в
+ * один момент с прибытием записи — после прибытия.
  */
 const rows = computed<JournalRow[]>(() => {
+  const { facts, plans } = journalOf(props.card)
   const list: JournalRow[] = [
-    ...marks.value.map((m) => ({ key: `m${m.key}`, dt: m.dt, change: null, mark: m, now: false })),
-    ...shown.value.map((c) => ({ key: `c${changeKey(c)}`, dt: c.dt, change: c, mark: null, now: false })),
+    ...tripRouteMarks(props.card).map((m) => ({ key: `m${m.key}`, dt: m.dt, change: null, mark: m, now: false })),
+    ...[...facts, ...plans].map((c) => ({ key: `c${changeKey(c)}`, dt: c.dt, change: c, mark: null, now: false })),
+    { key: 'now', dt: new Date(nowMinute.value).toISOString(), change: null, mark: null, now: true },
   ]
-  if (props.onlyTrip !== null) {
-    const dep = marks.value.find((m) => m.kind === 'departure')
-    const arr = marks.value.find((m) => m.kind === 'arrival')
-    const now = new Date(nowMinute.value)
-    if (dep && arr && new Date(dep.dt) <= now && now < new Date(arr.dt))
-      list.push({ key: 'now', dt: now.toISOString(), change: null, mark: null, now: true })
-  }
   return list.sort((a, b) => new Date(a.dt).getTime() - new Date(b.dt).getTime() || sameTimeOrder(a) - sameTimeOrder(b))
 })
 
@@ -268,7 +143,7 @@ function sameTimeOrder(row: JournalRow): number {
 const scrollEl = useTemplateRef<HTMLElement>('scrollEl')
 const menuEl = useTemplateRef<InstanceType<typeof RowMenu>>('menuEl')
 
-const actionsOf = (c: TrainChange) =>
+const actionsOf = (c: CompositionChange) =>
   changeActions(c, props.card.changes, {
     mark: (x) => emit('mark', x),
     cancel: (x) => emit('cancel', x),
@@ -276,7 +151,7 @@ const actionsOf = (c: TrainChange) =>
     edit: (x) => emit('edit', x),
   })
 
-function openMenu(e: MouseEvent, c: TrainChange) {
+function openMenu(e: MouseEvent, c: CompositionChange) {
   const items = actionsOf(c).map((a) => ({
     label: a.label,
     reason: a.reason || (props.disable ? t('Идёт другое действие') : ''),
@@ -286,14 +161,14 @@ function openMenu(e: MouseEvent, c: TrainChange) {
   void menuEl.value?.show(items, e.clientX, e.clientY, true)
 }
 
-/** К строке «Текущее состояние»: в прошлом она внизу, в будущем — вверху. */
+/** К строке «Текущее состояние»: она — в середине списка. */
 async function scrollToNow() {
   await nextTick()
   const list = scrollEl.value
-  if (list) list.scrollTop = side.value === 'past' ? list.scrollHeight : 0
+  const now = list?.querySelector<HTMLElement>('.train-journal__now')
+  if (list && now) list.scrollTop = Math.max(0, now.offsetTop - list.clientHeight / 2)
 }
 onMounted(scrollToNow)
-watch([side, pastMode, period], scrollToNow)
 </script>
 
 <style scoped lang="scss">

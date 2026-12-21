@@ -37,6 +37,8 @@ export type IconName =
   | 'analytics'
   | 'settings'
   | 'chevron-down'
+  // не из макета: лампочка InfoPanel, нарисована в том же стиле
+  | 'lightbulb'
   | 'arrow-back'
   | 'arrow-route'
   // не из макета: в макете у пользователя иконки нет, нарисована в том же стиле

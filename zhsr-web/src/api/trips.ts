@@ -3,19 +3,34 @@ import { TripResponsibleLayer } from '@/shared/constants/TripResponsibleLayer'
 import { dayStart, isoDateTime } from '@/shared/format'
 import { http } from './http'
 import type { UserRef } from './requests'
-import type { TrainChange, TrainRef, TrainWagon, WagonBusy, WagonProblem } from './trains'
+import type { CompositionChange, CompositionWagon, WagonBusy, WagonProblem } from './composition'
 import type { TripRef } from './wagons'
 import type { ResponsibleCandidate } from '@/shared/wagons/responsible'
 
 /**
- * API рейсов: список, создание, правка и отмена, формирование рейса (поезд и бригада), отправление и прибытие,
- * прицепка и отцепка в рейсе. Вагоны поезда меняет api/trains.ts.
+ * API рейсов: список, создание, правка и отмена (рейс — маршруты рейса по порядку), бригада рейса, отправление и
+ * прибытие маршрута рейса, прицепка и отцепка в пути. Состав маршрутов рейса меняет api/composition.ts.
  */
 
-/** Данные готовности рейса в статусе «План» к отправлению; тексты пунктов строит фронт. */
+/** Строка нормы вагонов маршрута, которая не выполнена. */
+export interface WagonNormShort {
+  /** тип вагона — id справочника WagonType */
+  wagonType: number
+  /** класс вагона — константы WagonClass */
+  wagonClass: number
+  /** сколько вагонов требует норма */
+  quantity: number
+  /** сколько таких вагонов едет в составе */
+  actual: number
+}
+
+/**
+ * Данные готовности маршрута рейса к отправлению (в пути — по текущему состоянию); тексты пунктов и что блокирует
+ * отправление (неготовность первого и следующего маршрута рейса) строит фронт.
+ */
 export interface TripReadiness {
-  /** поезд назначен */
-  train: boolean
+  /** маршрут рейса — trip_route.id */
+  id: number
   /** номера вагонов с ожидающими планами, которые надо отметить или отменить до отправления */
   pending: string[]
   /** номера вагонов прицепок и отцепок, выполненных фактом до отправления */
@@ -49,23 +64,75 @@ export interface TripReadiness {
   requestOpen: number
   /** из них критических */
   requestCritical: number
-  /** роли (RoleType), отметившие рейс готовым: без отметки ЛНП рейс не отправляется */
+  /** у маршрута есть норма вагонов: без нормы пункта нормы нет */
+  wagonNorm: boolean
+  /** норма вагонов маршрута, которая не выполнена */
+  wagonNormShort: WagonNormShort[]
+  /** роли (RoleType), отметившие маршрут рейса готовым: без отметки ЛНП маршрут рейса не отправляется */
   readyRoles: number[]
 }
 
-/** Строка таблицы рейсов: вариант выбора рейса и поля таблицы. */
-export interface TripRow extends TripOption {
+/** Маршрут рейса в строке рейса: маршрут, время и остановки. */
+export interface TripRouteItem {
+  /** маршрут рейса — trip_route.id */
+  id: number
+  /** рейс — trip.id */
+  trip: number
+  /** порядок в рейсе, с 1 */
+  seq: number
+  /** маршрут — id маршрута (api/routes.ts) */
+  route: number
+  routeNumber: string
+  /** название маршрута: «Алматы — Астана» */
+  name: string
   /** вид перевозки — id справочника TransportType */
   transportType: number
-  /** фактическое отправление, ISO с часовым поясом */
+  /** состояние маршрута рейса — id справочника TripState (константы TripStatus) */
+  tripStatusType: number
+  /** время в пути, мин */
+  duration: number
+  /** плановое отправление, ISO */
+  plannedDt: string
+  /** фактическое отправление, ISO; null — не отправлен */
   departedDt: string | null
-  /** фактическое прибытие, ISO с часовым поясом; null — рейс не прибыл */
+  /** фактическое прибытие, ISO; null — не прибыл */
   arrivedDt: string | null
   /** когда отмечено отправление, ISO; null — не отмечено */
   departureMarkedDt: string | null
   /** когда отмечено прибытие, ISO; null — не отмечено */
   arrivalMarkedDt: string | null
-  /** готовность к отправлению — у рейса в статусе «План»; у остальных null */
+  /** длина маршрута, км */
+  km: number
+  /** остановки маршрута по порядку — id справочника Station */
+  stops: number[]
+  /** готовность к отправлению — у маршрута рейса в статусе «План»; иначе null */
+  readiness: TripReadiness | null
+}
+
+/** Рейс как вариант выбора (комбо «Рейс»): рейс и его маршруты рейса. */
+export interface TripOption {
+  id: number
+  /** состояние рейса — константы TripStatus; вычисляется по маршрутам рейса */
+  tripStatusType: number
+  /** плановое отправление рейса, ISO */
+  plannedDt: string
+  /** номера неотменённых маршрутов рейса через стрелку: «655 → 656» */
+  routeNumbers: string
+  /** плановое прибытие рейса, ISO */
+  arrival: string
+  /** время в пути рейса, мин */
+  duration: number
+  /** маршруты рейса по порядку, в том числе отменённые */
+  tripRoutes: TripRouteItem[]
+}
+
+/** Строка таблицы рейсов: вариант выбора рейса и поля таблицы. */
+export interface TripRow extends TripOption {
+  /** фактическое отправление первого маршрута рейса, ISO; null — рейс не отправлен */
+  departedDt: string | null
+  /** фактическое прибытие выполненного рейса, ISO; иначе null */
+  arrivedDt: string | null
+  /** готовность следующего маршрута рейса — у рейса в статусе «План» и «Выполняется»; иначе null */
   readiness: TripReadiness | null
   /** пользователь записан начальником поезда в бригаде рейса */
   myLnp: boolean
@@ -74,12 +141,12 @@ export interface TripRow extends TripOption {
 }
 
 export interface TripFilter {
-  /** маршрут — id маршрута (api/routes.ts) */
+  /** один рейс — trip.id */
+  id?: number | null
+  /** маршрут — id маршрута (api/routes.ts): рейсы, у которых есть такой маршрут рейса */
   route: number | null
   /** станция — id справочника Station */
   station: number | null
-  /** поезд — id поезда: только его рейсы */
-  train?: number
   /** период по дате планового отправления: ISO-даты «2026-10-30» включительно; null — без ограничения */
   from: string | null
   to: string | null
@@ -87,18 +154,23 @@ export interface TripFilter {
   states: number[]
   /** депо: маршрут рейса идёт через станцию депо; null — без ограничения (сервер может ограничить по роли) */
   depot?: number | null
-  /** часть номера вагона: вагон в поезде рейса; остальные фильтры не отменяет */
+  /** часть номера вагона: вагон в составе маршрутов рейса; остальные фильтры не отменяет */
   wagon?: string
 }
 
-/** Новый рейс: маршрут, поезд и плановое отправление. Рейс создаётся в состоянии «План». */
-export interface TripDraft {
+/** Маршрут рейса в правке рейса: маршрут и плановое отправление. */
+export interface TripRouteDraft {
+  /** маршрут рейса — trip_route.id; null — новый */
+  id: number | null
   /** маршрут — id маршрута (api/routes.ts); null — ещё не выбран */
   route: number | null
   /** плановое отправление, ISO; null — ещё не задано */
   plannedDt: string | null
-  /** поезд — id поезда (api/trains.ts); null — поезд не назначен */
-  train: number | null
+}
+
+/** Новый или исправляемый рейс: маршруты рейса по порядку. */
+export interface TripDraft {
+  routes: TripRouteDraft[]
 }
 
 /**
@@ -116,31 +188,6 @@ export async function fetchTrips(filter: TripFilter, sort: TableSort | null): Pr
   return (await http.get<TripRow[]>('/trips', { params })).data
 }
 
-/** Рейс как вариант выбора (комбо «Рейс»): рейс и то, что строке варианта нужно от его маршрута. */
-export interface TripOption {
-  id: number
-  /** номер поезда */
-  trainNumber: string
-  /** маршрут — id маршрута (api/routes.ts) */
-  route: number
-  /** поезд рейса; null — поезд не назначен */
-  train: TrainRef | null
-  /** название маршрута: «Алматы — Астана» */
-  name: string
-  /** вид маршрута — id справочника RouteKind (константы RouteKind) */
-  routeKind: number
-  /** время в пути, мин */
-  duration: number
-  /** состояние рейса — id справочника TripState (константы TripStatus) */
-  tripStatusType: number
-  /** плановое отправление, ISO с часовым поясом */
-  plannedDt: string
-  /** длина маршрута, км */
-  km: number
-  /** остановки маршрута по порядку — id справочника Station */
-  stops: number[]
-}
-
 /**
  * Рейсы как варианты выбора: фильтр — как у списка рейсов; у каждого рейса — вид, длина и остановки его маршрута.
  */
@@ -155,9 +202,11 @@ export async function fetchTripOptions(filter: TripFilter): Promise<TripOption[]
 
 // значение DatePicker — время браузера без пояса, сервер принимает только с поясом
 const draftBody = (draft: TripDraft) => ({
-  route: draft.route,
-  plannedDt: draft.plannedDt ? isoDateTime(new Date(draft.plannedDt)) : null,
-  train: draft.train,
+  routes: draft.routes.map((r) => ({
+    id: r.id,
+    route: r.route,
+    plannedDt: r.plannedDt ? isoDateTime(new Date(r.plannedDt)) : null,
+  })),
 })
 
 /** Создать рейс в статусе «План». */
@@ -165,14 +214,24 @@ export async function createTrip(draft: TripDraft): Promise<TripRow> {
   return (await http.post<TripRow>('/trips', draftBody(draft))).data
 }
 
-/** Исправить маршрут, поезд и плановое отправление рейса в статусе «План». */
+/** Исправить маршруты рейса: маршрут и плановое отправление неотправленных, порядок, добавить и убрать. */
 export async function updateTrip(tripId: number, draft: TripDraft): Promise<TripRow> {
   return (await http.put<TripRow>(`/trips/${tripId}`, draftBody(draft))).data
 }
 
-/** Отменить рейс в статусе «План». */
+/** Записи журнала состава, которые изменит правка рейса: сдвинутые и отменённые планы. */
+export async function previewTripUpdate(tripId: number, draft: TripDraft): Promise<CompositionChange[]> {
+  return (await http.post<CompositionChange[]>(`/trips/${tripId}/update-preview`, draftBody(draft))).data
+}
+
+/** Отменить рейс в статусе «План»: все его маршруты рейса. */
 export async function cancelTrip(tripId: number): Promise<TripRow> {
   return (await http.post<TripRow>(`/trips/${tripId}/cancel`)).data
+}
+
+/** Отменить маршрут рейса в статусе «План»: его планы состава отменяются. */
+export async function cancelTripRoute(tripRoute: number): Promise<TripRow> {
+  return (await http.post<TripRow>(`/trip-routes/${tripRoute}/cancel`)).data
 }
 
 /** Сотрудник бригады рейса. */
@@ -183,27 +242,27 @@ export interface CrewMember {
   /** категория «старший проводник» — нужна для хвостовых вагонов */
   senior: boolean
   /**
-   * вагоны, за которые сотрудник отвечает на рейс (журнал ответственных: до отправления — план на рейс, в пути — факт),
-   * по номеру; пусто — сотрудник не распределён
+   * вагоны, за которые сотрудник отвечает на маршрут рейса (журнал ответственных: до отправления — план на маршрут
+   * рейса, в пути — факт), по номеру; пусто — сотрудник не распределён
    */
   wagons: string[]
   /** проверки сотрудника по рейсу: пометка шаблона (CheckTemplateCode.MEDICAL, BRIEFING) — id последнего чек-листа */
   checkLists: Record<string, number>
 }
 
-/** Вагон поезда рейса: до отправления — по ожидаемому составу, после — по факту. */
-export interface CrewWagon extends TrainWagon {
-  /** позиция в поезде: на отправлении (у прицепляемого в пути — при прицепке) */
+/** Вагон состава маршрута рейса: до отправления — по ожидаемому составу, после — по факту. */
+export interface CrewWagon extends CompositionWagon {
+  /** позиция в составе: на отправлении (у прицепляемого в пути — при прицепке) */
   seq: number
-  /** номер вагона в поезде тогда же */
+  /** номер вагона в составе тогда же */
   num: number
   /**
-   * вагон едет в поезде рейса: в рейсе «план» — на отправлении, «выполняется» — сейчас, «выполнен» — на прибытии;
+   * вагон едет в составе маршрута рейса: «план» — на отправлении, «выполняется» — сейчас, «выполнен» — на прибытии;
    * иначе отцеплен или прицепляется в пути
    */
   riding: boolean
-  /** прицепки и отцепки вагона в этом рейсе: факты и ожидающие планы, по времени */
-  changes: TrainChange[]
+  /** прицепки и отцепки вагона на этом маршруте рейса: факты и ожидающие планы, по времени */
+  changes: CompositionChange[]
 }
 
 /** Вагон для прицепки или отцепки в рейсе. */
@@ -211,9 +270,9 @@ export interface CouplingWagon {
   /** id вагона */
   wagon: number
   number: string
-  /** отцепка: позиция вагона в поезде; прицепка — null */
+  /** отцепка: позиция вагона в составе; прицепка — null */
   seq: number | null
-  /** отцепка: номер вагона в поезде; прицепка — null */
+  /** отцепка: номер вагона в составе; прицепка — null */
   num: number | null
   /** тип вагона — id справочника WagonType */
   wagonType: number
@@ -224,14 +283,60 @@ export interface CouplingWagon {
   station: number | null
   /** состояние вагона — id справочника WagonState */
   wagonStatusType: number
-  /** занятость вагона в другом поезде; null — вагон свободен */
+  /** занятость вагона в другом маршруте рейса; null — вагон свободен */
   busy: WagonBusy | null
   /** можно отцепить или прицепить; иначе показан, но отметить нельзя */
   available: boolean
 }
 
-/** Рейс, вагоны поезда рейса по порядку, бригада и прицепки и отцепки рейса. */
+/** Маршрут рейса в составе маршрута рейса и рейса целиком. */
+export interface TripRouteInfo {
+  /** маршрут рейса — trip_route.id */
+  id: number
+  /** рейс — trip.id */
+  trip: number
+  /** порядок в рейсе, с 1 */
+  seq: number
+  /** маршрут — id маршрута */
+  route: number
+  routeNumber: string
+  /** маршрут: «Алматы — Астана» */
+  name: string
+  /** состояние маршрута рейса — id справочника TripState */
+  tripStatusType: number
+  /** вид перевозки — id справочника TransportType */
+  transportType: number
+  /** время в пути, мин */
+  duration: number
+  /** плановое отправление, ISO */
+  plannedDt: string
+  /** фактическое отправление, ISO; null — не отправлен */
+  departedDt: string | null
+  /** фактическое прибытие, ISO; null — не прибыл */
+  arrivedDt: string | null
+  /** когда отмечено отправление, ISO; null — не отмечено */
+  departureMarkedDt: string | null
+  /** когда отмечено прибытие, ISO; null — не отмечено */
+  arrivalMarkedDt: string | null
+  /** отправление: фактическое, если было, иначе плановое; ISO */
+  departure: string
+  /** плановое прибытие, ISO */
+  arrival: string
+  /** станция отправления — id справочника Station; null — у маршрута нет остановок */
+  departureStation: number | null
+  /** станция прибытия — id справочника Station; null — у маршрута нет остановок */
+  arrivalStation: number | null
+  /** остановки маршрута по порядку — id справочника Station */
+  stops: number[]
+  /** остановки маршрута — route_station.id, по порядку stops */
+  routeStations: number[]
+  /** время стоянки на остановках по расписанию маршрута рейса, ISO, по порядку stops */
+  stopTimes: string[]
+}
+
+/** Маршрут рейса: вагоны его состава по порядку, бригада рейса и прицепки и отцепки маршрута рейса. */
 export interface TripCrew {
+  tripRoute: TripRouteInfo
   /** вошедший сотрудник записан начальником поезда рейса: действующим или сменённым в рейсе */
   wasChief: boolean
   /** время начала последнего чек-листа проверки бригады по пометке шаблона, ISO */
@@ -242,65 +347,49 @@ export interface TripCrew {
   crewTripChecks: string[]
   /** проверки рейса целиком: пометка шаблона — id последнего чек-листа без сотрудника; чек-листа нет — пометки нет */
   tripCheckLists: Record<string, number>
-  /** неготовность вагонов рейса — тот же расчёт, что в готовности рейса; у выполненного и отменённого рейса пусто */
+  /** неготовность вагонов маршрута рейса; у выполненного и отменённого пусто */
   problems: WagonProblem[]
-  trip: {
-    id: number
-    /** маршрут — id маршрута */
-    route: number
-    /** поезд рейса; null — поезд не назначен */
-    train: TrainRef | null
-    trainNumber: string
-    /** маршрут: «Алматы — Астана» */
-    name: string
-    /** состояние рейса — id справочника TripState */
-    tripStatusType: number
-    /** отправление: фактическое, если было, иначе плановое; ISO с часовым поясом */
-    departure: string
-    /** плановое прибытие, ISO с часовым поясом */
-    arrival: string
-    /** вид перевозки — id справочника TransportType */
-    transportType: number
-    /** время в пути, мин */
-    duration: number
-    /** плановое отправление, ISO с часовым поясом */
-    plannedDt: string
-    /** фактическое отправление, ISO с часовым поясом; null — рейс не отправлен */
-    departedDt: string | null
-    /** фактическое прибытие, ISO с часовым поясом; null — рейс не прибыл */
-    arrivedDt: string | null
-    /** когда отмечено отправление, ISO; null — не отмечено */
-    departureMarkedDt: string | null
-    /** когда отмечено прибытие, ISO; null — не отмечено */
-    arrivalMarkedDt: string | null
-    /** станция отправления — id справочника Station; null — у маршрута нет остановок */
-    departureStation: number | null
-    /** станция прибытия — id справочника Station; null — у маршрута нет остановок */
-    arrivalStation: number | null
-    /** остановки маршрута по порядку — id справочника Station */
-    stops: number[]
-    /** остановки маршрута — route_station.id, по порядку stops */
-    routeStations: number[]
-    /** время стоянки на остановках по расписанию рейса, ISO, по порядку stops */
-    stopTimes: string[]
-  }
-  /** вагоны поезда на время рейса: до отправления — ожидаемый состав, после — факт; сначала едущие, по позиции */
+  /** вагоны состава на время маршрута рейса: до отправления — ожидаемый состав, после — факт; по позиции */
   wagons: CrewWagon[]
+  /** бригада рейса — одна на все маршруты рейса; вагоны сотрудника — этого маршрута рейса */
   crew: CrewMember[]
   /** должности, которые рейсу не требуются (CrewDuty.LNP, CrewDuty.PEM): строка бригады без сотрудника */
   notRequired: number[]
-  /** текущие отметки готовности рейса ролями, по времени */
+  /** текущие отметки готовности маршрута рейса ролями, по времени */
   ready: TripReady[]
-  /** прицепки и отцепки рейса: факты и ожидающие планы, по времени */
-  changes: TrainChange[]
-  /** ожидающие планы, которые надо отметить или отменить до отправления: на станции отправления и вне рейса раньше */
-  pending: TrainChange[]
-  /** отменённые планы рейса, по времени: их можно вернуть */
-  cancelled: TrainChange[]
-  /** отработанные (подтверждённые) планы рейса, по времени */
-  done: TrainChange[]
-  /** время последнего факта прицепки или отцепки поезда рейса, ISO: удалить можно только факт этого времени */
+  /** прицепки и отцепки маршрута рейса: факты и ожидающие планы, по времени */
+  changes: CompositionChange[]
+  /** ожидающие планы, которые надо отметить или отменить до отправления */
+  pending: CompositionChange[]
+  /** отменённые планы маршрута рейса, по времени: их можно вернуть */
+  cancelled: CompositionChange[]
+  /** отработанные (подтверждённые) планы маршрута рейса, по времени */
+  done: CompositionChange[]
+  /** время последнего факта прицепки или отцепки маршрута рейса, ISO: удалить можно только факт этого времени */
   lastFactDt: string | null
+}
+
+/** Рейс целиком: маршруты рейса по порядку, у каждого — состав, бригада рейса и операции с составом. */
+export interface TripCard {
+  trip: {
+    id: number
+    /** состояние рейса — константы TripStatus, вычисляется по маршрутам рейса */
+    tripStatusType: number
+    /** плановое отправление рейса, ISO */
+    plannedDt: string
+    /** номера маршрутов рейса через стрелку: «655 → 656» */
+    routeNumbers: string
+    /** плановое прибытие рейса, ISO */
+    arrival: string
+    /** станция отправления первого маршрута рейса; null — у маршрута нет остановок */
+    departureStation: number | null
+    /** маршрут рейса, который отправляется следующим; null — такого нет */
+    nextTripRoute: number | null
+  }
+  /** маршруты рейса по порядку */
+  tripRoutes: TripCrew[]
+  /** неготовность рейса целиком: по всем маршрутам рейса */
+  problems: WagonProblem[]
 }
 
 /** Проводник для набора в бригаду рейса (диалог «Проводники…»). */
@@ -324,9 +413,14 @@ export interface StaffCandidate extends UserRef {
   busyUntil: string | null
 }
 
-/** Рейс, его состав и бригада. */
-export async function fetchTripCrew(tripId: number): Promise<TripCrew> {
-  return (await http.get<TripCrew>(`/trips/${tripId}/crew`)).data
+/** Рейс целиком: маршруты рейса с составом и бригада. */
+export async function fetchTripCard(tripId: number): Promise<TripCard> {
+  return (await http.get<TripCard>(`/trips/${tripId}/crew`)).data
+}
+
+/** Маршрут рейса: состав, бригада рейса и операции с составом. */
+export async function fetchTripRouteCrew(tripRoute: number): Promise<TripCrew> {
+  return (await http.get<TripCrew>(`/trip-routes/${tripRoute}/crew`)).data
 }
 
 /** Проводники станции отправления и уже назначенные в рейс — для набора проводников рейса. */
@@ -348,8 +442,8 @@ export async function setTripCrew(
     pemNotRequired: boolean
     conductors: number[]
   },
-): Promise<TripCrew> {
-  return (await http.put<TripCrew>(`/trips/${tripId}/crew`, crew)).data
+): Promise<TripCard> {
+  return (await http.put<TripCard>(`/trips/${tripId}/crew`, crew)).data
 }
 
 /** Сотрудники для должности начальника поезда или ПЭМ. duty — CrewDuty.LNP или CrewDuty.PEM. */
@@ -437,10 +531,11 @@ export interface WagonUsrs {
   usrs: number[]
 }
 
-/** Ответственные за вагоны рейса (Ф-РЕЙ-08): вагоны поезда рейса с ответственными слоя layer и кого можно назначить. */
+/** Ответственные за вагоны маршрута рейса: вагоны состава с ответственными слоя layer и кого можно назначить. */
 export interface TripResponsibles {
+  tripRoute: number
   trip: number
-  /** статус рейса — константы TripStatus */
+  /** статус маршрута рейса — константы TripStatus */
   tripStatusType: number
   /** что показано — константы TripResponsibleLayer */
   layer: number
@@ -450,12 +545,12 @@ export interface TripResponsibles {
   station: number | null
   /** почему пользователь не может менять ответственных; null — может */
   readonlyReason: string | null
-  /** вагоны поезда рейса, по позиции в поезде */
+  /** вагоны состава маршрута рейса, по позиции */
   wagons: {
     /** вагон: номер и тип — id справочника WagonType */
     wagon: { id: number; number: string; wagonType: number }
     seq: number
-    /** номер вагона в поезде */
+    /** номер вагона в составе */
     num: number
     /** начало показанных ответственных — записи факта или плана, ISO; null — ответственных нет */
     dbeg: string | null
@@ -466,108 +561,106 @@ export interface TripResponsibles {
   candidates: ResponsibleCandidate[]
 }
 
-/** Ответственные за вагоны рейса (Ф-РЕЙ-08). layer — константы TripResponsibleLayer. */
+/** Ответственные за вагоны маршрута рейса. layer — константы TripResponsibleLayer. */
 export async function fetchTripResponsibles(
-  tripId: number,
+  tripRoute: number,
   layer: number = TripResponsibleLayer.TRIP,
 ): Promise<TripResponsibles> {
-  return (await http.get<TripResponsibles>(`/trips/${tripId}/responsibles`, { params: { layer } })).data
+  return (await http.get<TripResponsibles>(`/trip-routes/${tripRoute}/responsibles`, { params: { layer } })).data
 }
 
 /**
- * Сменить ответственных за вагоны рейса (Ф-РЕЙ-08): только изменённые вагоны. layer — TripResponsibleLayer.TRIP,
- * AFTER или FACT. План записывается без времени, факт — одним временем time (ISO с часовым поясом; null — сейчас). У плана
- * после рейса пустой состав снимает план.
+ * Сменить ответственных за вагоны маршрута рейса: только изменённые вагоны. layer — TripResponsibleLayer.TRIP, AFTER
+ * или FACT. План записывается без времени, факт — одним временем time (ISO с часовым поясом; null — сейчас).
  */
 export async function saveTripResponsibles(
-  tripId: number,
+  tripRoute: number,
   time: string | null,
   wagons: WagonUsrs[],
   layer: number = TripResponsibleLayer.TRIP,
 ): Promise<TripResponsibles> {
-  return (await http.post<TripResponsibles>(`/trips/${tripId}/responsibles`, { layer, time, wagons })).data
+  return (await http.post<TripResponsibles>(`/trip-routes/${tripRoute}/responsibles`, { layer, time, wagons })).data
 }
 
 /**
- * Отметить отправление рейса. time — ISO с часовым поясом. Отправление отрабатывает план ответственных на рейс;
- * responsibles — правки плана в окне отправления: записываются вместо плана у своих вагонов; null — только план.
+ * Отметить отправление маршрута рейса. time — ISO с часовым поясом. Отправление отрабатывает план ответственных;
+ * responsibles — правки плана в окне отправления; null — только план.
  */
 export async function markDeparture(
-  tripId: number,
+  tripRoute: number,
   time: string,
   responsibles: WagonUsrs[] | null = null,
 ): Promise<TripCrew> {
-  return (await http.post<TripCrew>(`/trips/${tripId}/depart`, { time, responsibles })).data
+  return (await http.post<TripCrew>(`/trip-routes/${tripRoute}/depart`, { time, responsibles })).data
 }
 
 /**
- * Отметить прибытие рейса. time — ISO с часовым поясом. Прибытие отрабатывает план ответственных после рейса;
- * responsibles — правки в окне прибытия: записываются вместо плана (у вагона без плана — вместо текущих) у своих
- * вагонов; null — только план.
+ * Отметить прибытие маршрута рейса. time — ISO с часовым поясом. Прибытие отрабатывает план ответственных после
+ * маршрута рейса; responsibles — правки в окне прибытия; null — только план.
  */
 export async function markArrival(
-  tripId: number,
+  tripRoute: number,
   time: string,
   responsibles: WagonUsrs[] | null = null,
 ): Promise<TripCrew> {
-  return (await http.post<TripCrew>(`/trips/${tripId}/arrive`, { time, responsibles })).data
+  return (await http.post<TripCrew>(`/trip-routes/${tripRoute}/arrive`, { time, responsibles })).data
 }
 
 /** Исправить время отправления (10 минут после отметки). time — ISO с часовым поясом. */
-export async function retimeDeparture(tripId: number, time: string): Promise<TripCrew> {
-  return (await http.put<TripCrew>(`/trips/${tripId}/depart`, { time })).data
+export async function retimeDeparture(tripRoute: number, time: string): Promise<TripCrew> {
+  return (await http.put<TripCrew>(`/trip-routes/${tripRoute}/depart`, { time })).data
 }
 
-/** Текущая отметка готовности рейса ролью. */
+/** Текущая отметка готовности маршрута рейса ролью. */
 export interface TripReady {
   /** роль (RoleType) — одна из TRIP_READY_ROLES */
   roleType: number
   /** кто поставил отметку */
   usr: UserRef
-  /** true — рейс готов, false — отметка отменена */
+  /** true — готов, false — отметка отменена */
   ready: boolean
   /** когда поставлена отметка, ISO */
   dbeg: string
 }
 
-/** Отметить готовность рейса ролью (ready = true) или отменить отметку (ready = false). */
-export async function markTripReady(tripId: number, role: number, ready: boolean): Promise<TripCrew> {
-  return (await http.post<TripCrew>(`/trips/${tripId}/ready`, { role, ready })).data
+/** Отметить готовность маршрута рейса ролью (ready = true) или отменить отметку (ready = false). */
+export async function markTripReady(tripRoute: number, role: number, ready: boolean): Promise<TripCrew> {
+  return (await http.post<TripCrew>(`/trip-routes/${tripRoute}/ready`, { role, ready })).data
 }
 
-/** Отменить отправление (10 минут после отметки): рейс снова «план». */
-export async function cancelDeparture(tripId: number): Promise<TripCrew> {
-  return (await http.delete<TripCrew>(`/trips/${tripId}/depart`)).data
+/** Отменить отправление (10 минут после отметки): маршрут рейса снова «план». */
+export async function cancelDeparture(tripRoute: number): Promise<TripCrew> {
+  return (await http.delete<TripCrew>(`/trip-routes/${tripRoute}/depart`)).data
 }
 
 /** Исправить время прибытия (10 минут после отметки). time — ISO с часовым поясом. */
-export async function retimeArrival(tripId: number, time: string): Promise<TripCrew> {
-  return (await http.put<TripCrew>(`/trips/${tripId}/arrive`, { time })).data
+export async function retimeArrival(tripRoute: number, time: string): Promise<TripCrew> {
+  return (await http.put<TripCrew>(`/trip-routes/${tripRoute}/arrive`, { time })).data
 }
 
-/** Отменить прибытие (10 минут после отметки): рейс снова «выполняется». */
-export async function cancelArrival(tripId: number): Promise<TripCrew> {
-  return (await http.delete<TripCrew>(`/trips/${tripId}/arrive`)).data
+/** Отменить прибытие (10 минут после отметки): маршрут рейса снова «выполняется». */
+export async function cancelArrival(tripRoute: number): Promise<TripCrew> {
+  return (await http.delete<TripCrew>(`/trip-routes/${tripRoute}/arrive`)).data
 }
 
 /**
- * Вагоны для прицепки или отцепки в рейсе: для отцепки — едущие в поезде, для прицепки — станции, её депо и парка
- * отстоя. type — константы TrainWagonChangeType.
+ * Вагоны для прицепки или отцепки в пути: для отцепки — едущие в составе маршрута рейса, для прицепки — станции, её
+ * депо и парка отстоя. type — константы TripRouteWagonChangeType.
  */
 export async function fetchCouplingWagons(
-  tripId: number,
+  tripRoute: number,
   type: number,
   station: number | null,
 ): Promise<CouplingWagon[]> {
   const params = { type, station }
-  return (await http.get<CouplingWagon[]>(`/trips/${tripId}/coupling-wagons`, { params })).data
+  return (await http.get<CouplingWagon[]>(`/trip-routes/${tripRoute}/coupling-wagons`, { params })).data
 }
 
-/** Прицепить или отцепить вагоны в рейсе сразу, без плана. */
+/** Прицепить или отцепить вагоны в пути сразу, без плана. */
 export async function coupleWagons(
-  tripId: number,
+  tripRoute: number,
   body: {
-    /** константы TrainWagonChangeType */
+    /** константы TripRouteWagonChangeType */
     changeType: number
     /** промежуточная остановка маршрута — route_station.id */
     routeStation: number
@@ -577,15 +670,15 @@ export async function coupleWagons(
     wagons: number[]
     /** фактическое время, ISO */
     time: string
-    /** прицепка: позиция первого вагона в поезде, с 1; null — в конец */
+    /** прицепка: позиция первого вагона в составе, с 1; null — в конец */
     seq: number | null
-    /** ответственные за вагоны; пусто — не назначены */
-    /** прицепка: номера вагонов в поезде, по одному на вагон */
+    /** прицепка: номера вагонов в составе, по одному на вагон */
     nums?: number[]
+    /** ответственные за вагоны; пусто — не назначены */
     responsibleUsrs: number[]
   },
 ): Promise<TripCrew> {
-  return (await http.post<TripCrew>(`/trips/${tripId}/coupling`, body)).data
+  return (await http.post<TripCrew>(`/trip-routes/${tripRoute}/coupling`, body)).data
 }
 
 /** Удалить рейс: на него ссылаются другие записи — ошибка 409 с причиной. */

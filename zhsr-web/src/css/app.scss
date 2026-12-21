@@ -243,3 +243,9 @@ button {
   color: $zs-text;
   -webkit-text-fill-color: $zs-text;
 }
+
+// заголовок диалога, за который диалог перетаскивается (dialogDrag); развёрнутый на весь экран не двигается
+.q-dialog__inner--minimized .zs-dialog-drag,
+.q-dialog__inner--minimized .q-dialog__title {
+  cursor: move;
+}

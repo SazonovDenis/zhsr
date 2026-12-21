@@ -91,7 +91,7 @@ import { useRouter } from 'vue-router'
 import { isNetworkError } from '@/api/http'
 import type { RequestDraft, StaffCandidate } from '@/api/requests'
 import { createRequest, fetchServiceStaff, updateRequest } from '@/api/requests'
-import type { TripRef, RequestWagon } from '@/api/wagons'
+import type { RequestWagon, TripRouteRef } from '@/api/wagons'
 import { t } from '@/boot/i18n'
 import FieldLabel from '@/shared/components/form/FieldLabel.vue'
 import NoteInput from '@/shared/components/form/NoteInput.vue'
@@ -100,7 +100,7 @@ import { dictChoices } from '@/shared/dict/dictChoices'
 import { dictManager } from '@/shared/dict/DictManager'
 import { provideBusy } from '@/shared/busy'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
-import { notifyError } from '@/shared/errors'
+import { errorText, notifyError } from '@/shared/errors'
 import { isOnline } from '@/shared/network'
 import type { DraftView } from '@/shared/offline/outbox'
 import {
@@ -159,7 +159,7 @@ const stepName = computed(() =>
 // вагон 0 и неисправность 0 — ещё не выбраны
 const draft = reactive<RequestDraft>({
   wagon: 0,
-  trip: null,
+  tripRoute: null,
   faultType: 0,
   severityType: Severity.MEDIUM,
   description: '',
@@ -221,7 +221,7 @@ const pickedWagon = shallowRef<RequestWagon | null>(null)
 const canChooseExecutor = computed(() => {
   const user = currentUser.value
   if (props.id || !user) return false
-  const wagonTrip = pickedWagon.value ? (pickedWagon.value.trip?.id ?? null) : (user.trip?.id ?? null)
+  const wagonTrip = pickedWagon.value ? (pickedWagon.value.tripRoute?.trip ?? null) : (user.trip?.id ?? null)
   return canAssignOnCreate(user, wagonTrip)
 })
 const staff = shallowRef<StaffCandidate[]>([])
@@ -238,7 +238,7 @@ const staffChoices = computed(() =>
 const executorTrip = computed(() => {
   const user = currentUser.value
   if (!user) return null
-  return staffTrip(user, pickedWagon.value ? (pickedWagon.value.trip?.id ?? null) : (user.trip?.id ?? null))
+  return staffTrip(user, pickedWagon.value ? (pickedWagon.value.tripRoute?.trip ?? null) : (user.trip?.id ?? null))
 })
 watch(
   // источники по отдельности: watch сравнивает каждый, а не новый массив — иначе любой пересчёт стирал выбранного
@@ -252,7 +252,7 @@ watch(
 
 // --- шаг вагона ---
 
-const requestTrip = shallowRef<TripRef | null>(null)
+const requestTrip = shallowRef<TripRouteRef | null>(null)
 
 // выбранный вагон для выбора вагона (WagonModePicker): номер и тип — из черновика
 const selectedWagon = computed(() =>
@@ -266,7 +266,7 @@ function onWagonPick(w: RequestWagon | null) {
 
 function clearWagon() {
   draft.wagon = 0
-  draft.trip = null
+  draft.tripRoute = null
   wagonNumber.value = ''
   wagonType.value = 0
   pickedWagon.value = null
@@ -277,15 +277,13 @@ function chooseWagon(w: RequestWagon) {
   wagonNumber.value = w.number
   wagonType.value = w.wagonType
   pickedWagon.value = w
-  draft.trip = w.trip?.id ?? null
+  draft.tripRoute = w.tripRoute?.id ?? null
 }
 
-// выбранный рейс для показа, пока черновик в очереди; у рейса пользователя плановое отправление — его отправление
-function chosenTrip(): TripRef | null {
-  const u = currentUser.value?.trip
-  const trips = [pickedWagon.value?.trip, requestTrip.value, u && { ...u, plannedDt: u.departure }]
-  const trip = trips.find((x) => x?.id === draft.trip)
-  return trip ? { id: trip.id, trainNumber: trip.trainNumber, name: trip.name, plannedDt: trip.plannedDt } : null
+// выбранный маршрут рейса для показа, пока черновик в очереди: маршрут рейса вагона или исправляемой заявки
+function chosenTrip(): TripRouteRef | null {
+  const trip = [pickedWagon.value?.tripRoute, requestTrip.value].find((x) => x?.id === draft.tripRoute)
+  return trip ? { ...toRaw(trip) } : null
 }
 
 // --- шаги ---
@@ -335,7 +333,7 @@ async function submit() {
   // guid и время — с первой попытки: сервер мог принять запись, а ответ — потеряться; у заявки и её фото одно время
   const at = isoDateTime(new Date())
   const data: RequestDraft = { ...draft, photos: [...draft.photos], clientGuid: randomGuid(), clientDt: at }
-  const view: DraftView = { wagonNumber: wagonNumber.value, wagonType: wagonType.value, trip: chosenTrip() }
+  const view: DraftView = { wagonNumber: wagonNumber.value, wagonType: wagonType.value, tripRoute: chosenTrip() }
   const author = currentUser.value?.id ?? 0
   try {
     if (isQueued.value) {
@@ -380,7 +378,7 @@ async function submit() {
       void router.replace({ name: 'pwa-requests' })
       return
     }
-    error.value = e instanceof Error ? t(e.message) : String(e)
+    error.value = errorText(e)
   } finally {
     running.value = false
   }
@@ -397,7 +395,7 @@ async function fillDraft() {
   const r = isQueued.value ? null : withQueuedEdit((await loadOffline(Number(props.id))).data)
   Object.assign(draft, {
     wagon: queued?.draft.wagon ?? r!.wagon.id,
-    trip: queued ? queued.draft.trip : (r!.trip?.id ?? null),
+    tripRoute: queued ? queued.draft.tripRoute : (r!.tripRoute?.id ?? null),
     faultType: queued?.draft.faultType ?? r!.faultType,
     severityType: queued?.draft.severityType ?? r!.severityType,
     description: queued?.draft.description ?? r!.description,
@@ -407,7 +405,7 @@ async function fillDraft() {
   faultFromList.value = !frequent.value.some((f) => f.id === draft.faultType)
   wagonNumber.value = queued?.wagonNumber ?? r!.wagon.number
   wagonType.value = queued?.wagonType ?? r!.wagon.wagonType
-  requestTrip.value = queued ? toRaw(queued.trip) : r!.trip
+  requestTrip.value = queued ? toRaw(queued.tripRoute) : r!.tripRoute
 }
 
 // загрузка — сразу в setup и в счёт ожидания страницы: спиннер виден с первой отрисовки
@@ -419,7 +417,7 @@ void busy
       try {
         await fillDraft()
       } catch (e) {
-        error.value = e instanceof Error ? t(e.message) : String(e)
+        error.value = errorText(e)
       }
     }
   })

@@ -1,5 +1,5 @@
 <template>
-  <div class="dialog-header q-py-md q-px-lg">
+  <div class="dialog-header zs-dialog-drag q-py-md q-px-lg">
     <template v-for="(action, index) in leftActions" :key="index">
       <q-btn flat dense no-caps :icon="action.icon" :label="action.title && t(action.title)" @click="run(action)" />
     </template>
@@ -29,7 +29,7 @@ import { t } from '@/boot/i18n'
 import type { DialogAction } from './types'
 import { isActionVisible } from './types'
 
-/** Заголовок диалога: текст, кнопки действий слева и справа от него и крестик закрытия. */
+/** Заголовок диалога: текст, кнопки действий слева и справа от него и крестик закрытия. За него диалог перетаскивается (dialogDrag). */
 const props = withDefaults(defineProps<{ title?: string; actions?: DialogAction[] }>(), {
   title: '',
   actions: () => [],

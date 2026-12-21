@@ -22,7 +22,7 @@
             <column name="wagon" type="bigint">
                 <constraints nullable="false"/>
             </column>
-            <column name="trip" type="bigint"/>
+            <column name="trip_route" type="bigint"/>
             <column name="created_by_usr" type="bigint">
                 <constraints nullable="false"/>
             </column>
@@ -119,8 +119,11 @@
          dbeg_executor и executor_usr пусты, пока исполнителя не назначали; executor_usr пуст, если исполнитель снят -->
     <changeSet id="03-repair-tables-repair_request_info" author="zhsr">
         <createTable tableName="repair_request_info">
-            <column name="repair_request" type="bigint">
+            <column name="id" type="bigint" autoIncrement="true">
                 <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="repair_request" type="bigint">
+                <constraints nullable="false"/>
             </column>
             <column name="dbeg_status" type="timestamptz">
                 <constraints nullable="false"/>
@@ -144,8 +147,11 @@
          received_dt - время поступления отправки: только чтобы удалять старые квитанции -->
     <changeSet id="03-repair-tables-offline_receipt" author="zhsr">
         <createTable tableName="offline_receipt">
-            <column name="client_guid" type="varchar(36)">
+            <column name="id" type="bigint" autoIncrement="true">
                 <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="client_guid" type="varchar(36)">
+                <constraints nullable="false"/>
             </column>
             <column name="repair_request" type="bigint"/>
             <column name="received_dt" type="timestamptz">

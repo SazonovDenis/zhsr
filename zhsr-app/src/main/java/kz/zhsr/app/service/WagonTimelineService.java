@@ -6,21 +6,21 @@ import kz.kis.kiscore.utils.UtDb;
 import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUserService;
-import kz.zhsr.app.constants.TrainWagonChangeType;
-import kz.zhsr.app.constants.TrainWagonPlanStatus;
+import kz.zhsr.app.constants.TripRouteWagonChangeType;
+import kz.zhsr.app.constants.TripRouteWagonPlanStatus;
 import kz.zhsr.app.constants.TransferKind;
 import kz.zhsr.app.constants.WagonLocationCause;
-import kz.zhsr.app.dto.ref.TrainRef;
-import kz.zhsr.app.dto.ref.TripRef;
+import kz.zhsr.app.dto.ref.TripRouteRef;
 import kz.zhsr.app.dto.ref.WagonRef;
 import kz.zhsr.app.dto.timeline.TimelineEvent;
 import kz.zhsr.app.dto.timeline.TimelineLane;
 import kz.zhsr.app.dto.timeline.TimelineSegment;
+import kz.zhsr.app.dto.timeline.TimelineTrip;
 import kz.zhsr.app.dto.timeline.TimelineWagon;
 import kz.zhsr.app.dto.timeline.WagonTimeline;
 import kz.zhsr.app.dto.wagon.TransferPlace;
 import kz.zhsr.core.constants.LocationType;
-import kz.zhsr.core.constants.TrainWagonKind;
+import kz.zhsr.core.constants.TripRouteWagonKind;
 import kz.zhsr.core.constants.TripStatus;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.stereotype.Service;
@@ -30,20 +30,23 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Таймлайн вагонов: события (прицепка, отцепка, передача) и расположения (в рейсе, на станции, в депо, в парке отстоя).
  * <p>
  * Первая полоса вагона - факт (журнал расположения и выполненные события), продолженный планами. Невыполненные планы
  * по времени продолжают полосу, если события можно выстроить без противоречий: прицепить можно вагон, который стоит на
- * станции прицепки и не в поезде; отцепить - вагон, который в этом поезде; передать - вагон не в поезде и в
- * расположении «откуда». Расположение к моменту события считается по порядку событий, как в {@link WagonProblems}:
- * рейсы поезда, в котором едет вагон, отправляют его в рейс и приводят на станцию прибытия. Событие, которое нельзя
- * продолжить ни от одной полосы, начинает новую полосу.
+ * станции прицепки и не прицеплен к маршруту рейса; отцепить - вагон, который прицеплен к этому маршруту рейса;
+ * передать - вагон, не прицепленный к маршруту рейса и в расположении «откуда». Расположение к моменту события
+ * считается по порядку событий, как в {@link WagonProblems}: маршрут рейса, к которому прицеплен вагон, отправляет его в
+ * рейс и приводит на станцию прибытия. Событие, которое нельзя продолжить ни от одной полосы, начинает новую полосу.
  */
 @Service
 public class WagonTimelineService {
@@ -56,44 +59,62 @@ public class WagonTimelineService {
     /**
      * Что показать.
      *
-     * @param wagons вагоны; пусто - вагоны рейса или поезда
-     * @param train  поезд: его вагоны сейчас; null - не задан
-     * @param trip   рейс: вагоны, которые так или иначе будут в нём; null - не задан
-     * @param from   начало периода; null - по правилу
-     * @param to     конец периода; null - по правилу
+     * @param wagons    вагоны; пусто - вагоны маршрута рейса или поезда
+     * @param train     поезд: его вагоны сейчас; null - не задан
+     * @param tripRoute маршрут рейса: вагоны, которые так или иначе будут в его составе; null - не задан
+     * @param from      начало периода; null - по правилу
+     * @param to        конец периода; null - по правилу
      * @param candidate операция, которую готовит окно: её план добавляется каждому вагону и раскладывается по полосам
      *                  так же, как записанные планы; null - нет
      * @param candidateWagons вагоны, которым готовится операция; пусто - всем вагонам запроса
+     * @param wagonCandidates операции окна отдельных вагонов (POST): каждая добавляется к планам своего вагона, как
+     *                        candidate; null - нет
+     * @param shownTripRoute  маршрут рейса окна: всегда показывается своей строкой (WagonTimeline.route), период по
+     *                        правилу его захватывает; null - нет
+     * @param operationAt     время операции окна: период по правилу его захватывает (выноска «Время операции» видна
+     *                        всегда); null - нет
      */
     public record Query(List<Long> wagons,
                         Long train,
-                        Long trip,
+                        Long tripRoute,
                         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime from,
                         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime to,
                         Candidate candidate,
-                        List<Long> candidateWagons) {
+                        List<Long> candidateWagons,
+                        List<WagonCandidate> wagonCandidates,
+                        Long shownTripRoute,
+                        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime operationAt) {
+    }
+
+    /**
+     * Операция окна одного вагона: формирующая операция перед прицепкой (отцепка от другого маршрута рейса, передача
+     * из депо) или сама прицепка.
+     */
+    public record WagonCandidate(long wagon, Candidate candidate) {
     }
 
     /**
      * Операция окна: прицепка, отцепка или передача.
      *
-     * @param cause   WagonLocationCause.ATTACH, DETACH или TRANSFER
-     * @param dt      время операции
-     * @param train   поезд прицепки или отцепки
-     * @param station станция прицепки или отцепки; null у отцепки - станция, на которой вагон
+     * @param cause     WagonLocationCause.ATTACH, DETACH или TRANSFER
+     * @param dt        время операции
+     * @param tripRoute маршрут рейса прицепки или отцепки
+     * @param station   станция прицепки или отцепки; null у отцепки - станция, на которой вагон
      * @param fromStation передача: откуда (одно из трёх полей)
      * @param toStation   передача: куда (одно из трёх полей)
+     * @param markPlan    отметка выполнения записанного плана (trip_route_wagon_change.id): новой операции нет, событие
+     *                    плана на таймлайне помечается marked
      */
     public record Candidate(Integer cause,
                             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime dt,
-                            Long train, Long station,
+                            Long tripRoute, Long station,
                             Long fromStation, Long fromDepot, Long fromYard,
-                            Long toStation, Long toDepot, Long toYard) {
+                            Long toStation, Long toDepot, Long toYard, Long markPlan) {
     }
 
     /** Невыполненный план вагона: прицепка, отцепка или передача. */
-    private record Plan(int cause, OffsetDateTime dt, Long train, long fromType, Long fromPlace, long toType,
-                        Long toPlace, boolean candidate, Long trip) {
+    private record Plan(int cause, OffsetDateTime dt, Long tripRoute, long fromType, Long fromPlace, long toType,
+                        Long toPlace, boolean candidate, boolean marked) {
 
         /** Порядок событий одного времени: отцепка, передача, прицепка. */
         int rank() {
@@ -104,12 +125,17 @@ public class WagonTimelineService {
     /** Полоса в построении: участки и состояние после последнего. */
     private static final class Lane {
         final List<TimelineSegment> segments = new ArrayList<>();
-        /** поезд, в котором вагон; null - не в поезде */
-        Long train;
-        /** время, раньше которого рейсы поезда уже учтены */
+        /** маршрут рейса, к которому вагон прицеплен и который ещё не прибыл; null - не прицеплен */
+        Long tripRoute;
+        /** время, раньше которого маршруты рейса уже учтены */
         OffsetDateTime cursor;
-        /** рейс (trip.id), на остановке которого вагон прицепили планом: вагон входит в рейс в пути */
-        Long joinTrip;
+        /** в полосе есть операция окна: в неё идут следующие операции окна вагона */
+        boolean window;
+        /**
+         * участок рейса после прицепки окна, когда маршрут рейса к её времени уже прибыл: схема показывает намерение -
+         * вагон в рейсе, - и участок остаётся без конца; null - нет
+         */
+        TimelineSegment held;
 
         TimelineSegment last() {
             return segments.isEmpty() ? null : segments.get(segments.size() - 1);
@@ -120,10 +146,10 @@ public class WagonTimelineService {
     private final CurrentUserService currentUserService;
     private final RefResolver refResolver;
     private final WagonProblems wagonProblems;
-    private final TrainJournalStore journalStore;
+    private final TripRouteJournalStore journalStore;
 
     public WagonTimelineService(Db db, CurrentUserService currentUserService, RefResolver refResolver,
-                                WagonProblems wagonProblems, TrainJournalStore journalStore) {
+                                WagonProblems wagonProblems, TripRouteJournalStore journalStore) {
         this.db = db;
         this.currentUserService = currentUserService;
         this.refResolver = refResolver;
@@ -134,20 +160,20 @@ public class WagonTimelineService {
     /**
      * Таймлайн вагонов (GET /wagon-timeline).
      * <p>
-     * Период по умолчанию. Рейс задан: начало - начало рейса и всё, что к нему относится (см. tripBounds: прицепки,
-     * стоянка на станции перед рейсом), и операция окна; предыдущий и следующий рейсы поезда период не расширяют. Конец выполненного рейса - его конец (или последняя отцепка рейса), у остальных -
-     * самое позднее из событий и рейсов планов, настоящего момента и конца рейса. Вагоны выбраны, рейса нет: начало -
-     * самое раннее из последней фактической прицепки, последней фактической передачи и текущего расположения (у вагона,
-     * отцепленного от рейса, - и начала этого рейса), но не раньше чем за сутки до настоящего момента или времени
-     * операции окна (что раньше); конец - как выше. Только поезд: начало - на два дня раньше
-     * первого невыполненного плана вагонов (или настоящего момента); конец - как выше.
+     * Период по умолчанию. Маршрут рейса задан: начало - отправление маршрута рейса, расширенное его прицепками и
+     * отцепками (см. tripBounds) и операцией окна. Конец выполненного маршрута рейса - его конец (или последняя отцепка),
+     * у остальных - самое позднее из событий и маршрутов рейса планов, настоящего момента и конца маршрута рейса. Вагоны
+     * выбраны, маршрута рейса нет: начало - самое раннее из последней фактической прицепки, последней фактической
+     * передачи и текущего расположения (у вагона, отцепленного от рейса, - и начала этого рейса), но не раньше чем за
+     * сутки до настоящего момента или времени операции окна (что раньше); конец - как выше. Только поезд: начало - на
+     * два дня раньше первого невыполненного плана вагонов (или настоящего момента); конец - как выше.
      * <p>
      * Период по умолчанию расширяется до начала каждой ветки: причина ветки (рейс или план) видна.
      */
     public WagonTimeline timeline(Query query) throws Exception {
         currentUserService.get();
         OffsetDateTime now = OffsetDateTime.now();
-        DbRec trip = query.trip() == null ? null : trip(query.trip());
+        DbRec trip = query.tripRoute() == null ? null : tripRoute(query.tripRoute());
         List<Long> wagons = wagonIds(query, trip);
         WagonTimeline res = new WagonTimeline();
         res.setNow(now);
@@ -157,34 +183,61 @@ public class WagonTimelineService {
             return res;
         }
 
-        WagonProblems.Data data = wagonProblems.load(wagons, null);
+        // маршруты рейса операций окна нужны таймлайну, даже если вагонов в них ещё нет: прицепка окна отправляет вагон
+        // в рейс по расписанию маршрута рейса
+        List<Long> extraRoutes = new ArrayList<>();
+        if (query.tripRoute() != null) {
+            extraRoutes.add(query.tripRoute());
+        }
+        if (query.candidate() != null && query.candidate().tripRoute() != null) {
+            extraRoutes.add(query.candidate().tripRoute());
+        }
+        List<WagonCandidate> perWagon = query.wagonCandidates() == null ? List.of() : query.wagonCandidates();
+        perWagon.stream().map(WagonCandidate::candidate).filter(Objects::nonNull).map(Candidate::tripRoute)
+                .filter(Objects::nonNull).forEach(extraRoutes::add);
+        WagonProblems.Data data = wagonProblems.load(wagons, extraRoutes.stream().distinct().toList());
         Map<Long, List<Plan>> plans = new HashMap<>();
         for (long wagon : wagons) {
-            List<Plan> list = plans(data, wagon);
+            Set<Long> marks = perWagon.stream()
+                    .filter(wc -> wc.wagon() == wagon && wc.candidate() != null && wc.candidate().markPlan() != null)
+                    .map(wc -> wc.candidate().markPlan()).collect(Collectors.toSet());
+            List<Plan> list = plans(data, wagon, marks);
+            List<Plan> added = new ArrayList<>();
             Plan candidate = candidate(query.candidate());
             boolean forWagon = query.candidateWagons() == null || query.candidateWagons().isEmpty()
                     || query.candidateWagons().contains(wagon);
             if (candidate != null && forWagon) {
-                // операция окна - среди планов по времени: она продолжает цепочку и готовит место следующим планам,
-                // а если вагон к её времени не там, уходит в свою полосу
-                list.add(candidate);
+                added.add(candidate);
+            }
+            for (WagonCandidate wc : perWagon) {
+                Plan p = wc.wagon() == wagon ? candidate(wc.candidate()) : null;
+                if (p != null) {
+                    added.add(p);
+                }
+            }
+            if (!added.isEmpty()) {
+                // операции окна - среди планов по времени: они продолжают цепочку и готовят место следующим планам,
+                // а если вагон к их времени не там, уходят в свою полосу
+                list.addAll(added);
                 list.sort(Comparator.comparing(Plan::dt).thenComparingInt(Plan::rank));
             }
             plans.put(wagon, list);
         }
         Map<Long, List<DbRec>> factChanges = UtDb.collectGroupBy_records(journalStore.wagonChanges(
-                Map.of("wagon", wagons, "kind", TrainWagonKind.FACT)), "wagon");
+                Map.of("wagon", wagons, "kind", TripRouteWagonKind.FACT)), "wagon");
         Map<Long, List<DbRec>> factTransfers = UtDb.collectGroupBy_records(db.loadList("transfer_wagon",
                 Map.of("wagon", wagons, "kind", TransferKind.FACT)), "wagon");
 
+        Map<Long, List<DbRec>> factRoutes = UtDb.collectGroupBy_records(db.loadList("trip_route_wagon",
+                Map.of("wagon", wagons, "kind", TripRouteWagonKind.FACT)), "wagon");
         Map<Long, List<DbRec>> factTrains = UtDb.collectGroupBy_records(db.loadList("train_wagon",
-                Map.of("wagon", wagons, "kind", TrainWagonKind.FACT)), "wagon");
+                Map.of("wagon", wagons, "kind", TripRouteWagonKind.FACT)), "wagon");
 
         boolean tripDone = trip != null && UtCnv.toLong(trip.getLong("trip_status_type")) == TripStatus.DONE;
         OffsetDateTime[] tripBounds = trip != null ? tripBounds(trip, wagons) : null;
         OffsetDateTime from = query.from() != null ? query.from()
-                : trip != null ? (query.candidate() != null && query.candidate().dt() != null
-                        ? earlier(tripBounds[0], query.candidate().dt()) : tripBounds[0])
+                : trip != null ? (candidateDt(query) != null
+                        ? earlier(tripBounds[0], candidateDt(query)) : tripBounds[0])
                 : defaultFrom(query, trip, wagons, plans, factChanges, factTransfers, now);
         // журнал расположения нужен и раньше начала периода: по нему видно, продолжает ли план или рейс цепочку
         OffsetDateTime since = from;
@@ -192,7 +245,7 @@ public class WagonTimelineService {
             for (Plan plan : plans.get(wagon)) {
                 since = earlier(since, plan.dt());
             }
-            for (DbRec planned : WagonProblems.plannedTrips(data, wagon)) {
+            for (DbRec planned : WagonProblems.plannedRoutes(data, wagon)) {
                 since = earlier(since, planned.getDateTimeTZ("beg"));
             }
         }
@@ -207,7 +260,8 @@ public class WagonTimelineService {
         for (long wagon : wagons) {
             List<Lane> lanes = lanes(data, trips, wagon, locations.getOrDefault(wagon, List.of()),
                     events(factChanges.getOrDefault(wagon, List.of()), factTransfers.getOrDefault(wagon, List.of())),
-                    factTrains.getOrDefault(wagon, List.of()), plans.get(wagon));
+                    factRoutes.getOrDefault(wagon, List.of()), factTrains.getOrDefault(wagon, List.of()),
+                    plans.get(wagon));
             for (Lane lane : lanes.subList(Math.min(1, lanes.size()), lanes.size())) {
                 causes = earlier(causes, lane.segments.get(0).getDbeg());
             }
@@ -230,9 +284,31 @@ public class WagonTimelineService {
         if (trip != null) {
             last = later(last, trip.getDateTimeTZ("fin"));
         }
-        OffsetDateTime to = query.to() != null ? query.to()
+        OffsetDateTime toByRule = query.to() != null ? query.to()
                 : tripDone ? tripBounds[1] : last;
-        OffsetDateTime shownFrom = query.from() != null ? from : causes;
+        OffsetDateTime fromByRule = query.from() != null ? from : causes;
+        // маршрут рейса окна - своей строкой, всегда; период по правилу - от его отправления до прибытия тоже
+        TimelineSegment route = shownRoute(query.shownTripRoute());
+        if (route != null) {
+            if (query.from() == null) {
+                fromByRule = earlier(fromByRule, route.getDbeg());
+            }
+            if (query.to() == null) {
+                toByRule = later(toByRule, route.getDend());
+            }
+            res.setRoute(route);
+        }
+        // время операции окна - в периоде по правилу всегда, даже без операции на ленте
+        if (query.operationAt() != null) {
+            if (query.from() == null) {
+                fromByRule = earlier(fromByRule, query.operationAt());
+            }
+            if (query.to() == null) {
+                toByRule = later(toByRule, query.operationAt());
+            }
+        }
+        OffsetDateTime to = toByRule;
+        OffsetDateTime shownFrom = fromByRule;
         for (TimelineWagon w : list) {
             w.setLanes(w.getLanes().stream().map(l -> clip(l, shownFrom, to)).filter(l -> !l.getSegments().isEmpty())
                     .toList());
@@ -240,87 +316,60 @@ public class WagonTimelineService {
         res.setFrom(shownFrom);
         res.setTo(to);
         res.setWagons(list);
+        res.setTrips(tripTimes(res));
         refResolver.resolve(res);
         return res;
+    }
+
+    /** План и факт отправления и прибытия маршрутов рейса участков и событий таймлайна - для подсказки. */
+    private List<TimelineTrip> tripTimes(WagonTimeline tl) throws Exception {
+        List<TimelineSegment> segs = new ArrayList<>();
+        tl.getWagons().forEach(w -> w.getLanes().forEach(l -> segs.addAll(l.getSegments())));
+        if (tl.getRoute() != null) {
+            segs.add(tl.getRoute());
+        }
+        Set<Long> ids = new HashSet<>();
+        for (TimelineSegment s : segs) {
+            if (s.getTripRoute() != null) {
+                ids.add(s.getTripRoute().getId());
+            }
+            s.getEvents().stream().filter(e -> e.getTripRoute() != null).forEach(e -> ids.add(e.getTripRoute().getId()));
+        }
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return db.loadSql(WagonTimelineSql.tripTimes(), Map.of("tripRoutes", List.copyOf(ids)), TimelineTrip.class);
     }
 
     // --- вагоны и период
 
     /**
-     * Период выбранного рейса: от начала до конца рейса, расширенный временем его прицепок и отцепок (операции с
-     * trip рейса), всеми прицепками поезда перед рейсом (после конца предыдущего рейса) и началом стоянки вагонов на
-     * станции перед рейсом; есть предыдущий рейс поезда - начало ровно в его конце (стоянка перед рейсом целиком, сам
-     * предыдущий рейс не входит), конец не позже начала следующего рейса поезда. У последнего
-     * выполненного рейса поезда конец не ограничивает следующий рейс: период определяет только выбранный рейс.
+     * Период выбранного маршрута рейса: от начала до конца, расширенный временем его прицепок и отцепок (выполненных и
+     * ожидающих) и началом стоянки его вагонов на станции перед отправлением, но не раньше первой прицепки (а без
+     * прицепок - не раньше чем за сутки до начала).
      *
      * @return {начало, конец}
      */
     private OffsetDateTime[] tripBounds(DbRec trip, List<Long> wagons) throws Exception {
         OffsetDateTime beg = trip.getDateTimeTZ("beg");
-        OffsetDateTime fin = trip.getDateTimeTZ("fin");
         OffsetDateTime from = beg;
-        OffsetDateTime to = fin;
-        for (DbRec change : db.loadList("train_wagon_change", Map.of("trip", trip.getLong("id")))) {
-            from = earlier(from, change.getDateTimeTZ("dt"));
-            to = later(to, change.getDateTimeTZ("dt"));
-        }
-        List<DbRec> others = trainTrips(trip.getLong("train")).stream()
-                .filter(t -> !t.getLong("id").equals(trip.getLong("id"))).toList();
-        // конец предыдущего рейса поезда: раньше него период не начинается
-        OffsetDateTime previous = null;
-        for (DbRec other : others) {
-            OffsetDateTime end = other.getDateTimeTZ("fin");
-            if (!end.isAfter(beg) && (previous == null || end.isAfter(previous))) {
-                previous = end;
+        OffsetDateTime to = trip.getDateTimeTZ("fin");
+        for (DbRec change : journalStore.wagonChanges(Map.of("trip_route", trip.getLong("id")))) {
+            boolean valid = change.getInt("kind") == TripRouteWagonKind.FACT
+                    || UtCnv.toLong(change.get("plan_status")) == TripRouteWagonPlanStatus.WAITING;
+            if (valid) {
+                from = earlier(from, change.getDateTimeTZ("dt"));
+                to = later(to, change.getDateTimeTZ("dt"));
             }
         }
-        // все прицепки поезда перед рейсом: выполненные и ожидающие
-        for (DbRec attach : journalStore.wagonChanges(Map.of("train", trip.getLong("train"), "wagon", wagons,
-                "change_type", TrainWagonChangeType.ATTACH))) {
-            OffsetDateTime dt = attach.getDateTimeTZ("dt");
-            boolean valid = attach.getInt("kind") == TrainWagonKind.FACT
-                    || UtCnv.toLong(attach.getLong("plan_status")) == TrainWagonPlanStatus.WAITING;
-            if (valid && !dt.isAfter(beg) && (previous == null || !dt.isBefore(previous))) {
-                from = earlier(from, dt);
-            }
-        }
-        // нахождение вагонов на станции перед рейсом - с начала стоянки, но не раньше конца предыдущего рейса
+        OffsetDateTime limit = from.isBefore(beg) ? from : beg.minus(HISTORY);
+        // нахождение вагонов на станции перед отправлением - с начала стоянки, но не раньше границы
         for (DbRec stay : db.loadSql(WagonTimelineSql.stationBefore(),
                 Map.of("wagons", wagons, "station", LocationType.STATION, "beg", beg))) {
             OffsetDateTime dt = stay.getDateTimeTZ("dbeg");
-            from = earlier(from, previous != null && dt.isBefore(previous) ? previous : dt);
-        }
-        if (previous != null) {
-            // стоянка перед рейсом начинается с прибытия предыдущего рейса - до секунды: сам предыдущий рейс не входит
-            from = previous;
-        }
-        boolean lastDone = db.loadList("trip", Map.of("train", trip.getLong("train"),
-                "trip_status_type", TripStatus.DONE)).stream()
-                .noneMatch(t -> t.getDateTimeTZ("departed_dt").isAfter(beg));
-        for (DbRec other : others) {
-            if (!lastDone && !other.getDateTimeTZ("beg").isBefore(fin) && other.getDateTimeTZ("beg").isBefore(to)) {
-                to = other.getDateTimeTZ("beg");
-            }
+            from = earlier(from, dt.isBefore(limit) ? limit : dt);
         }
         return new OffsetDateTime[]{from, to};
-    }
-
-    /** Неотменённые рейсы поезда с началом и концом. */
-    private List<DbRec> trainTrips(long train) throws Exception {
-        return db.loadSql(WagonTimelineSql.trainTrips(), Map.of("train", train, "cancelled", TripStatus.CANCELLED));
-    }
-
-    /** Конец предыдущего рейса поезда: самый поздний из закончившихся не позже начала рейса; нет - null. */
-    private OffsetDateTime previousEnd(DbRec trip) throws Exception {
-        OffsetDateTime beg = trip.getDateTimeTZ("beg");
-        OffsetDateTime res = null;
-        for (DbRec other : trainTrips(trip.getLong("train"))) {
-            OffsetDateTime end = other.getDateTimeTZ("fin");
-            if (!other.getLong("id").equals(trip.getLong("id")) && !end.isAfter(beg) && (res == null || end.isAfter(res))) {
-                res = end;
-            }
-        }
-        return res;
     }
 
     private List<Long> wagonIds(Query query, DbRec trip) throws Exception {
@@ -328,30 +377,37 @@ public class WagonTimelineService {
             return new ArrayList<>(new LinkedHashSet<>(query.wagons()));
         }
         if (trip != null) {
-            if (trip.getLong("train") == null) {
-                return List.of();
-            }
-            // вагоны, которые были в составе после предыдущего рейса: и ушедшие до отправления
-            OffsetDateTime previous = previousEnd(trip);
-            return db.loadSql(WagonTimelineSql.trainWagons(), Map.of("train", trip.getLong("train"),
-                    "beg", previous != null ? previous : trip.getDateTimeTZ("beg"),
-                    "fin", trip.getDateTimeTZ("fin"))).stream()
+            return db.loadSql(WagonTimelineSql.tripRouteWagons(), Map.of("tripRoute", trip.getLong("id"))).stream()
                     .map(r -> r.getLong("wagon")).toList();
         }
         if (query.train() != null) {
             return db.loadSql(WagonTimelineSql.currentTrainWagons(),
-                    Map.of("train", query.train(), "kind", TrainWagonKind.FACT)).stream()
+                    Map.of("train", query.train(), "kind", TripRouteWagonKind.FACT)).stream()
                     .map(r -> r.getLong("wagon")).toList();
         }
         return List.of();
     }
 
-    private DbRec trip(long id) throws Exception {
-        List<DbRec> rows = db.loadSql(WagonTimelineSql.trips(), Map.of("trips", List.of(id)));
+    private DbRec tripRoute(long id) throws Exception {
+        List<DbRec> rows = db.loadSql(WagonTimelineSql.tripRoutes(), Map.of("tripRoutes", List.of(id)));
         if (rows.isEmpty()) {
-            throw ApiException.notFound("Рейс не найден");
+            throw ApiException.notFound("Маршрут рейса не найден");
         }
         return rows.get(0);
+    }
+
+    /** Самое раннее время операций окна: общей и отдельных вагонов; операций нет - null. */
+    private static OffsetDateTime candidateDt(Query query) {
+        OffsetDateTime res = query.candidate() == null ? null : query.candidate().dt();
+        if (query.wagonCandidates() != null) {
+            for (WagonCandidate wc : query.wagonCandidates()) {
+                OffsetDateTime dt = wc.candidate() == null ? null : wc.candidate().dt();
+                if (dt != null) {
+                    res = res == null ? dt : earlier(res, dt);
+                }
+            }
+        }
+        return res;
     }
 
     private OffsetDateTime defaultFrom(Query query, DbRec trip, List<Long> wagons, Map<Long, List<Plan>> plans,
@@ -377,8 +433,8 @@ public class WagonTimelineService {
             previous.put(r.getLong("wagon"), r);
         }
         OffsetDateTime res = trip == null ? now : earlier(now, trip.getDateTimeTZ("beg"));
-        if (query.candidate() != null) {
-            res = earlier(res, query.candidate().dt());
+        if (candidateDt(query) != null) {
+            res = earlier(res, candidateDt(query));
         }
         for (long wagon : wagons) {
             res = earlier(res, start(current.get(wagon), previous.get(wagon),
@@ -386,8 +442,7 @@ public class WagonTimelineService {
         }
         if (trip == null) {
             // история назад - не дальше суток от настоящего момента или времени операции (что раньше)
-            OffsetDateTime anchor = query.candidate() != null && query.candidate().dt() != null
-                    ? earlier(now, query.candidate().dt()) : now;
+            OffsetDateTime anchor = candidateDt(query) != null ? earlier(now, candidateDt(query)) : now;
             res = later(res, anchor.minus(HISTORY));
         }
         return res;
@@ -403,7 +458,7 @@ public class WagonTimelineService {
         OffsetDateTime res = current == null ? now : current.getDateTimeTZ("dbeg");
         OffsetDateTime attach = null;
         for (DbRec change : changes) {
-            if (change.getInt("change_type") == TrainWagonChangeType.ATTACH) {
+            if (change.getInt("change_type") == TripRouteWagonChangeType.ATTACH) {
                 attach = later(attach == null ? change.getDateTimeTZ("dt") : attach, change.getDateTimeTZ("dt"));
             }
         }
@@ -422,11 +477,27 @@ public class WagonTimelineService {
         }
         if (current != null && previous != null && UtCnv.toLong(previous.getLong("location_type")) == LocationType.TRIP
                 && UtCnv.toLong(current.getLong("location_type")) != LocationType.TRIP
-                && changes.stream().anyMatch(c -> c.getInt("change_type") == TrainWagonChangeType.DETACH
+                && changes.stream().anyMatch(c -> c.getInt("change_type") == TripRouteWagonChangeType.DETACH
                 && c.getDateTimeTZ("dt").isEqual(current.getDateTimeTZ("dbeg")))) {
             res = earlier(res, previous.getDateTimeTZ("dbeg"));
         }
         return res;
+    }
+
+    /** Маршрут рейса окна участком «в рейсе» от отправления до прибытия (фактических или плановых); нет - null. */
+    private TimelineSegment shownRoute(Long tripRoute) throws Exception {
+        if (tripRoute == null) {
+            return null;
+        }
+        List<DbRec> recs = db.loadSql(WagonTimelineSql.tripRoutes(), Map.of("tripRoutes", List.of(tripRoute)));
+        if (recs.isEmpty()) {
+            return null;
+        }
+        DbRec r = recs.get(0);
+        TimelineSegment s = segment(Map.of(tripRoute, r), r.getDateTimeTZ("beg"), r.getDateTimeTZ("fin"),
+                LocationType.TRIP, tripRoute, false, null);
+        s.setInTrain(true);
+        return s;
     }
 
     private static OffsetDateTime earlier(OffsetDateTime a, OffsetDateTime b) {
@@ -437,15 +508,17 @@ public class WagonTimelineService {
         return b != null && b.isAfter(a) ? b : a;
     }
 
-    /** Рейсы поездов вагонов и рейсы журнала расположения: id рейса - запись с началом, концом и станциями. */
+    /**
+     * Маршруты рейса вагонов и маршруты рейса журнала расположения: id маршрута рейса - запись с началом, концом и
+     * станциями.
+     */
     private Map<Long, DbRec> trips(WagonProblems.Data data, Map<Long, List<DbRec>> locations) throws Exception {
-        Map<Long, DbRec> res = new HashMap<>();
-        data.trips().values().stream().flatMap(List::stream).forEach(t -> res.put(t.getLong("id"), t));
+        Map<Long, DbRec> res = new HashMap<>(data.routes());
         List<Long> missing = locations.values().stream().flatMap(List::stream)
-                .map(r -> r.getLong("trip")).filter(Objects::nonNull).filter(id -> !res.containsKey(id))
+                .map(r -> r.getLong("trip_route")).filter(Objects::nonNull).filter(id -> !res.containsKey(id))
                 .distinct().toList();
         if (!missing.isEmpty()) {
-            for (DbRec r : db.loadSql(WagonTimelineSql.trips(), Map.of("trips", missing))) {
+            for (DbRec r : db.loadSql(WagonTimelineSql.tripRoutes(), Map.of("tripRoutes", missing))) {
                 res.put(r.getLong("id"), r);
             }
         }
@@ -454,17 +527,18 @@ public class WagonTimelineService {
 
     // --- планы и факты
 
-    private static List<Plan> plans(WagonProblems.Data data, long wagon) {
+    /** Записанные планы вагона; marks - планы отцепки (trip_route_wagon_change.id), которые окно отметит выполненными. */
+    private static List<Plan> plans(WagonProblems.Data data, long wagon, Set<Long> marks) {
         List<Plan> res = new ArrayList<>();
         for (DbRec r : data.attaches().getOrDefault(wagon, List.of())) {
-            res.add(new Plan(WagonLocationCause.ATTACH, r.getDateTimeTZ("dt"), r.getLong("train"),
-                    LocationType.STATION, r.getLong("station"), LocationType.STATION, r.getLong("station"), false,
-                    r.getLong("trip")));
+            res.add(new Plan(WagonLocationCause.ATTACH, r.getDateTimeTZ("dt"), r.getLong("trip_route"),
+                    LocationType.STATION, r.getLong("place_station"), LocationType.STATION, r.getLong("place_station"),
+                    false, false));
         }
         for (DbRec r : data.detaches().getOrDefault(wagon, List.of())) {
-            res.add(new Plan(WagonLocationCause.DETACH, r.getDateTimeTZ("dt"), r.getLong("train"),
-                    LocationType.STATION, r.getLong("station"), LocationType.STATION, r.getLong("station"), false,
-                    null));
+            res.add(new Plan(WagonLocationCause.DETACH, r.getDateTimeTZ("dt"), r.getLong("trip_route"),
+                    LocationType.STATION, r.getLong("place_station"), LocationType.STATION, r.getLong("place_station"),
+                    false, marks.contains(r.getLong("id"))));
         }
         for (DbRec r : data.transfers().getOrDefault(wagon, List.of())) {
             TransferPlace from = new TransferPlace(r.getLong("from_station"), r.getLong("from_depot"),
@@ -472,7 +546,7 @@ public class WagonTimelineService {
             TransferPlace to = new TransferPlace(r.getLong("to_station"), r.getLong("to_depot"),
                     r.getLong("to_yard"));
             res.add(new Plan(WagonLocationCause.TRANSFER, r.getDateTimeTZ("dt"), null, from.locationType(),
-                    WagonProblems.placeId(from), to.locationType(), WagonProblems.placeId(to), false, null));
+                    WagonProblems.placeId(from), to.locationType(), WagonProblems.placeId(to), false, false));
         }
         res.sort(Comparator.comparing(Plan::dt).thenComparingInt(Plan::rank));
         return res;
@@ -480,7 +554,8 @@ public class WagonTimelineService {
 
     /** План операции окна; null - операции нет или она задана не полностью. */
     private static Plan candidate(Candidate c) {
-        if (c == null || c.cause() == null || c.dt() == null) {
+        // отметка выполнения записанного плана - своей операции нет: событие плана помечается (marks)
+        if (c == null || c.cause() == null || c.dt() == null || c.markPlan() != null) {
             return null;
         }
         if (c.cause() == WagonLocationCause.TRANSFER) {
@@ -493,26 +568,35 @@ public class WagonTimelineService {
             long fromType = from.filled() == 1 ? from.locationType() : LocationType.STATION;
             long toType = to.filled() == 1 ? to.locationType() : LocationType.STATION;
             return new Plan(c.cause(), c.dt(), null, fromType, from.filled() == 1 ? WagonProblems.placeId(from) : null,
-                    toType, to.filled() == 1 ? WagonProblems.placeId(to) : null, true, null);
+                    toType, to.filled() == 1 ? WagonProblems.placeId(to) : null, true, false);
         }
         boolean attach = c.cause() == WagonLocationCause.ATTACH;
         boolean detach = c.cause() == WagonLocationCause.DETACH;
-        if ((!attach && !detach) || c.train() == null || (attach && c.station() == null)) {
+        if ((!attach && !detach) || c.tripRoute() == null || (attach && c.station() == null)) {
             return null;
         }
-        return new Plan(c.cause(), c.dt(), c.train(), LocationType.STATION, c.station(), LocationType.STATION,
-                c.station(), true, null);
+        return new Plan(c.cause(), c.dt(), c.tripRoute(), LocationType.STATION, c.station(), LocationType.STATION,
+                c.station(), true, false);
     }
 
-    /** Выполненные прицепки, отцепки и передачи вагона по времени. Передача без времени приёма не состоялась. */
+    /**
+     * Выполненные прицепки, отцепки и передачи вагона по времени. Передача без времени приёма не состоялась. Операции
+     * вне рейса (отцепка от поезда, расформирование) расположение не меняют и событиями не показываются.
+     */
     private static List<TimelineEvent> events(List<DbRec> changes, List<DbRec> transfers) {
         List<TimelineEvent> res = new ArrayList<>();
         for (DbRec r : changes) {
-            boolean attach = r.getInt("change_type") == TrainWagonChangeType.ATTACH;
+            int type = r.getInt("change_type");
+            if (r.get("trip_route") == null || type == TripRouteWagonChangeType.SEQ_NUM) {
+                continue;
+            }
+            boolean attach = type == TripRouteWagonChangeType.ATTACH;
             res.add(event(attach ? WagonLocationCause.ATTACH : WagonLocationCause.DETACH, r.getDateTimeTZ("dt"), true,
-                    r.getLong("train"), LocationType.STATION, r.getLong("station")));
+                    r.getLong("trip_route"), LocationType.STATION, r.getLong("place_station")));
         }
-        for (DbRec r : transfers) {
+        List<DbRec> byTime = new ArrayList<>(transfers);
+        byTime.sort(Comparator.comparing((DbRec r) -> r.getLong("id")));
+        for (DbRec r : byTime) {
             if (time(r, "received_dt") == null) {
                 continue;
             }
@@ -521,16 +605,23 @@ public class WagonTimelineService {
             res.add(event(WagonLocationCause.TRANSFER, time(r, "received_dt"), true, null,
                     to.locationType(), WagonProblems.placeId(to)));
         }
-        res.sort(Comparator.comparing(TimelineEvent::getDt));
+        // одно время: формирующие операции раньше целевой - отцепка, передача, прицепка; внутри вида - по записи (id)
+        res.sort(Comparator.comparing(TimelineEvent::getDt).thenComparingInt(WagonTimelineService::rank));
         return res;
     }
 
-    private static TimelineEvent event(int cause, OffsetDateTime dt, boolean fact, Long train, long type, Long place) {
+    /** Порядок событий одного времени: отцепка, передача, прицепка. */
+    private static int rank(TimelineEvent e) {
+        return e.getCause() == WagonLocationCause.DETACH ? 0 : e.getCause() == WagonLocationCause.TRANSFER ? 1 : 2;
+    }
+
+    private static TimelineEvent event(int cause, OffsetDateTime dt, boolean fact, Long tripRoute, long type,
+                                       Long place) {
         TimelineEvent e = new TimelineEvent();
         e.setCause(cause);
         e.setDt(dt);
         e.setFact(fact);
-        e.setTrain(train == null ? null : new TrainRef(train));
+        e.setTripRoute(tripRoute == null ? null : new TripRouteRef(tripRoute));
         e.setLocationType(type);
         e.setPlace(place);
         return e;
@@ -543,7 +634,8 @@ public class WagonTimelineService {
      * расположению, идут одной полосой, остальные - отдельными ветками. Первая полоса - от фактов.
      */
     private List<Lane> lanes(WagonProblems.Data data, Map<Long, DbRec> trips, long wagon, List<DbRec> locations,
-                             List<TimelineEvent> facts, List<DbRec> factTrains, List<Plan> plans) {
+                             List<TimelineEvent> facts, List<DbRec> factRoutes, List<DbRec> factTrains,
+                             List<Plan> plans) {
         Lane first = new Lane();
         for (DbRec r : locations) {
             first.segments.add(segment(trips, r.getDateTimeTZ("dbeg"), time(r, "dend"),
@@ -556,36 +648,53 @@ public class WagonTimelineService {
             s.setInTrain(inTrain(factTrains, s.getDbeg()));
         }
         if (first.last() != null) {
-            // рейсы по плану, в том числе просроченные, - после начала последнего участка факта
+            // маршруты рейса по плану, в том числе просроченные, - после начала последнего участка факта
             first.cursor = first.last().getDbeg();
-            first.train = data.facts().getOrDefault(wagon, List.of()).stream().map(r -> r.getLong("train"))
-                    .findFirst().orElse(null);
+            // маршрут рейса, к которому вагон прицеплен по факту: последний участок факта - рейс - это он; иначе
+            // открытое участие в составе по факту (вагон в поезде после прибытия, до отцепки)
+            TimelineSegment lastFact = first.last();
+            first.tripRoute = lastFact.getLocationType() == LocationType.TRIP && lastFact.getPlace() != null
+                    ? lastFact.getPlace()
+                    : data.facts().getOrDefault(wagon, List.of()).stream().map(r -> r.getLong("trip_route"))
+                            .findFirst().orElse(null);
         }
         List<Lane> lanes = new ArrayList<>(List.of(first));
         // планы и неотмеченные рейсы - по времени; при равном времени план раньше рейса
-        List<DbRec> planned = WagonProblems.plannedTrips(data, wagon);
+        List<DbRec> planned = WagonProblems.plannedRoutes(data, wagon);
         int p = 0;
         int t = 0;
         while (p < plans.size() || t < planned.size()) {
             if (t >= planned.size()
                     || p < plans.size() && !plans.get(p).dt().isAfter(planned.get(t).getDateTimeTZ("beg"))) {
                 Plan plan = plans.get(p++);
-                if (lanes.stream().noneMatch(lane -> accept(data, trips, lane, plan))
-                        && !insertEarlier(trips, first, factTrains, plan)) {
+                if (plan.candidate()) {
+                    // операция окна - так, как её задумал пользователь: продолжает цепочку факта или свою ветку
+                    // операций окна; чужие ветки планов (другие рейсы) она не продолжает. Кроме отцепки: она обрывает
+                    // рейс в той полосе, где вагон в этом рейсе, и следующие операции окна идут в эту же полосу
+                    boolean detach = plan.cause() == WagonLocationCause.DETACH;
+                    Lane lane = lanes.stream().filter(l -> l == first || l.window || detach)
+                            .filter(l -> accept(data, trips, l, plan)).findFirst().orElse(null);
+                    if (lane == null) {
+                        lane = newLane(trips, plan);
+                        lanes.add(lane);
+                    }
+                    lane.window = true;
+                } else if (lanes.stream().noneMatch(lane -> accept(data, trips, lane, plan))
+                        && !insertEarlier(trips, first, factRoutes, plan)) {
                     lanes.add(newLane(trips, plan));
                 }
             } else {
                 DbRec trip = planned.get(t++);
                 if (!shown(lanes, trip.getLong("id"))
-                        && lanes.stream().noneMatch(lane -> continueTrip(data, trips, lane, trip))
-                        && !insertEarlier(trips, first, factTrains, trip)) {
+                        && lanes.stream().noneMatch(lane -> continueTrip(trips, lane, trip))
+                        && !insertEarlier(trips, first, factRoutes, trip)) {
                     lanes.add(newLane(trips, trip));
                 }
             }
         }
         for (Lane lane : lanes) {
             if (lane.last() != null) {
-                advance(data, trips, lane, null);
+                advance(trips, lane, null);
             }
         }
         return lanes.stream().filter(l -> !l.segments.isEmpty()).toList();
@@ -593,17 +702,16 @@ public class WagonTimelineService {
 
     private static boolean shown(List<Lane> lanes, long trip) {
         return lanes.stream().flatMap(l -> l.segments.stream())
-                .anyMatch(s -> s.getTrip() != null && s.getTrip().getId() == trip);
+                .anyMatch(s -> s.getTripRoute() != null && s.getTripRoute().getId() == trip);
     }
 
-    /** Продолжить полосу рейсом, если вагон к отправлению в поезде рейса и на станции отправления. */
-    private static boolean continueTrip(WagonProblems.Data data, Map<Long, DbRec> trips, Lane lane, DbRec trip) {
+    /** Продолжить полосу маршрутом рейса, если вагон к отправлению прицеплен к нему. */
+    private static boolean continueTrip(Map<Long, DbRec> trips, Lane lane, DbRec trip) {
         if (lane.last() == null) {
             return false;
         }
-        OffsetDateTime beg = trip.getDateTimeTZ("beg");
-        advance(data, trips, lane, beg);
-        if (!Objects.equals(lane.train, trip.getLong("train")) || !canDepart(lane, trip)) {
+        advance(trips, lane, trip.getDateTimeTZ("beg"));
+        if (!canDepart(lane, trip)) {
             return false;
         }
         openTrip(lane, trips, trip);
@@ -611,17 +719,13 @@ public class WagonTimelineService {
     }
 
     /**
-     * Рейс продолжает полосу: отправление не раньше последнего события полосы и со станции, где вагон, либо вагон
-     * прицепили планом на остановке этого рейса.
+     * Маршрут рейса продолжает полосу: вагон прицеплен к нему, маршрут рейса ещё не учтён (прибывает позже учтённого
+     * времени), а вагон не в пути.
      */
     private static boolean canDepart(Lane lane, DbRec trip) {
-        if (lane.joinTrip != null && lane.joinTrip.equals(trip.getLong("id"))) {
-            return true;
-        }
-        TimelineSegment last = lane.last();
-        return !trip.getDateTimeTZ("beg").isBefore(lane.cursor)
-                && last.getLocationType() == LocationType.STATION
-                && Objects.equals(last.getPlace(), trip.getLong("departure_station"));
+        return lane.tripRoute != null && lane.tripRoute.equals(trip.getLong("id"))
+                && lane.last().getLocationType() != LocationType.TRIP
+                && (lane.cursor == null || trip.getDateTimeTZ("fin").isAfter(lane.cursor));
     }
 
     private static void openTrip(Lane lane, Map<Long, DbRec> trips, DbRec trip) {
@@ -637,7 +741,7 @@ public class WagonTimelineService {
         Lane lane = new Lane();
         lane.segments.add(segment(trips, trip.getDateTimeTZ("beg"), null, LocationType.TRIP, trip.getLong("id"),
                 false, null));
-        lane.train = trip.getLong("train");
+        lane.tripRoute = trip.getLong("id");
         lane.last().setInTrain(true);
         lane.cursor = trip.getDateTimeTZ("beg");
         return lane;
@@ -647,25 +751,22 @@ public class WagonTimelineService {
      * Вставить среди участков факта план со временем раньше последнего из них: вагон к этому времени в нужном
      * расположении и состоянии, а следующий участок факта - в расположении после плана.
      */
-    private static boolean insertEarlier(Map<Long, DbRec> trips, Lane lane, List<DbRec> factTrains, Plan plan) {
+    private static boolean insertEarlier(Map<Long, DbRec> trips, Lane lane, List<DbRec> factRoutes, Plan plan) {
         int i = coverIndex(lane, plan.dt());
         if (plan.candidate() || i < 0 || i + 1 >= lane.segments.size()) {
             return false;
         }
         TimelineSegment cover = lane.segments.get(i);
-        Long train = factTrain(factTrains, plan.dt());
+        Long route = factRoute(factRoutes, plan.dt());
         boolean detach = plan.cause() == WagonLocationCause.DETACH;
         if (cover.getLocationType() == LocationType.TRIP
-                || (detach ? !Objects.equals(train, plan.train()) : train != null)
+                || (detach ? !Objects.equals(route, plan.tripRoute()) : route != null)
                 || (plan.fromPlace() != null && !isAt(cover, plan.fromType(), plan.fromPlace()))
                 || !isAt(lane.segments.get(i + 1), plan.toType(), plan.toPlace())) {
             return false;
         }
         if (cover.getDbeg().isEqual(plan.dt())) {
-            if (cover.getEvent() != null) {
-                return false;
-            }
-            cover.setEvent(planEvent(plan));
+            cover.addEvent(planEvent(plan));
             return true;
         }
         TimelineSegment tail = copy(cover, plan.dt(), planEvent(plan));
@@ -677,10 +778,10 @@ public class WagonTimelineService {
     }
 
     /**
-     * То же для неотмеченного рейса: во время рейса нет участков факта, вагон к отправлению на станции отправления в
-     * поезде рейса, а следующий участок факта - на станции прибытия.
+     * То же для неотмеченного маршрута рейса: во время маршрута рейса нет участков факта, вагон к отправлению на станции
+     * отправления прицеплен к маршруту рейса, а следующий участок факта - на станции прибытия.
      */
-    private static boolean insertEarlier(Map<Long, DbRec> trips, Lane lane, List<DbRec> factTrains, DbRec trip) {
+    private static boolean insertEarlier(Map<Long, DbRec> trips, Lane lane, List<DbRec> factRoutes, DbRec trip) {
         OffsetDateTime beg = trip.getDateTimeTZ("beg");
         OffsetDateTime fin = trip.getDateTimeTZ("fin");
         int i = coverIndex(lane, beg);
@@ -689,7 +790,7 @@ public class WagonTimelineService {
         }
         TimelineSegment cover = lane.segments.get(i);
         TimelineSegment next = lane.segments.get(i + 1);
-        if (!Objects.equals(factTrain(factTrains, beg), trip.getLong("train"))
+        if (!Objects.equals(factRoute(factRoutes, beg), trip.getLong("id"))
                 || cover.getLocationType() != LocationType.STATION
                 || !Objects.equals(cover.getPlace(), trip.getLong("departure_station"))
                 || next.getDbeg().isBefore(fin)
@@ -709,7 +810,7 @@ public class WagonTimelineService {
         }
         // участок нулевой длины убирается, его событие остаётся
         if (cover.getDbeg().isEqual(beg)) {
-            way.setEvent(cover.getEvent());
+            way.setEvents(cover.getEvents());
             lane.segments.remove(i);
         }
         return true;
@@ -724,12 +825,12 @@ public class WagonTimelineService {
         return res;
     }
 
-    /** Поезд, в составе которого вагон по факту в момент time; null - не в поезде. */
-    private static Long factTrain(List<DbRec> factTrains, OffsetDateTime time) {
-        for (DbRec r : factTrains) {
+    /** Маршрут рейса, к которому вагон прицеплен по факту в момент time; null - не прицеплен. */
+    private static Long factRoute(List<DbRec> factRoutes, OffsetDateTime time) {
+        for (DbRec r : factRoutes) {
             OffsetDateTime end = time(r, "dend");
             if (!r.getDateTimeTZ("dbeg").isAfter(time) && (end == null || end.isAfter(time))) {
-                return r.getLong("train");
+                return r.getLong("trip_route");
             }
         }
         return null;
@@ -756,11 +857,16 @@ public class WagonTimelineService {
         s.setFact(fact);
         s.setEvent(event);
         if (type == LocationType.TRIP && place != null) {
-            s.setTrip(new TripRef(place));
+            s.setTripRoute(new TripRouteRef(place));
             DbRec trip = trips.get(place);
             if (trip != null) {
                 s.setDepartureStation(trip.getLong("departure_station"));
                 s.setArrivalStation(trip.getLong("arrival_station"));
+                // рейс отправлен фактом (в пути или выполнен) - участок рейса фактом, даже если вагон в нём по плану:
+                // план вагона задним числом - к рейсу, который уже идёт
+                if (UtCnv.toLong(trip.get("trip_status_type")) != TripStatus.PLANNED) {
+                    s.setFact(true);
+                }
             }
         }
         return s;
@@ -770,10 +876,9 @@ public class WagonTimelineService {
     private static void insertFact(Lane lane, TimelineEvent e) {
         for (int i = 0; i < lane.segments.size(); i++) {
             TimelineSegment s = lane.segments.get(i);
+            // события одного времени - все, по порядку
             if (s.getDbeg().isEqual(e.getDt())) {
-                if (s.getEvent() == null) {
-                    s.setEvent(e);
-                }
+                s.addEvent(e);
                 return;
             }
             if (s.getDbeg().isBefore(e.getDt()) && (s.getDend() == null || e.getDt().isBefore(s.getDend()))) {
@@ -791,7 +896,7 @@ public class WagonTimelineService {
         res.setDbeg(dbeg);
         res.setLocationType(s.getLocationType());
         res.setPlace(s.getPlace());
-        res.setTrip(s.getTrip() == null ? null : new TripRef(s.getTrip().getId()));
+        res.setTripRoute(s.getTripRoute() == null ? null : new TripRouteRef(s.getTripRoute().getId()));
         res.setDepartureStation(s.getDepartureStation());
         res.setArrivalStation(s.getArrivalStation());
         res.setFact(s.isFact());
@@ -804,17 +909,22 @@ public class WagonTimelineService {
     private static void open(Lane lane, Map<Long, DbRec> trips, OffsetDateTime dbeg, long type, Long place,
                              TimelineEvent event) {
         TimelineSegment prev = lane.last();
-        TimelineEvent carried = event;
+        List<TimelineEvent> carried = new ArrayList<>();
         if (prev != null) {
             if (prev.getDbeg().isEqual(dbeg)) {
-                // участок нулевой длины убирается, его событие остаётся
+                // участок нулевой длины убирается, его события остаются - раньше нового
                 lane.segments.remove(prev);
-                carried = event != null ? event : prev.getEvent();
+                carried.addAll(prev.getEvents());
             } else {
                 prev.setDend(dbeg);
             }
         }
-        lane.segments.add(segment(trips, dbeg, null, type, place, false, carried));
+        if (event != null) {
+            carried.add(event);
+        }
+        TimelineSegment s = segment(trips, dbeg, null, type, place, false, null);
+        s.setEvents(carried);
+        lane.segments.add(s);
     }
 
     /** То же расположение, что у последнего участка. */
@@ -824,27 +934,45 @@ public class WagonTimelineService {
     }
 
     private static TimelineEvent planEvent(Plan plan) {
-        TimelineEvent e = event(plan.cause(), plan.dt(), false, plan.train(), plan.toType(), plan.toPlace());
+        TimelineEvent e = event(plan.cause(), plan.dt(), false, plan.tripRoute(), plan.toType(), plan.toPlace());
         e.setCandidate(plan.candidate());
+        e.setMarked(plan.marked());
         return e;
+    }
+
+    /**
+     * После прицепки окна к маршруту рейса, который к её времени уже отправился, вагон сразу в рейсе: схема показывает
+     * намерение пользователя. Рейс к этому времени уже прибыл - участок рейса без конца (выполнимость - дело проверок).
+     * Прицепка до отправления - вагон ждёт отправления на станции, рейс откроет advance.
+     */
+    private static void rideAfterAttach(Map<Long, DbRec> trips, Lane lane, Plan plan) {
+        DbRec trip = trips.get(plan.tripRoute());
+        if (trip == null || trip.getDateTimeTZ("beg").isAfter(plan.dt())) {
+            return;
+        }
+        open(lane, trips, plan.dt(), LocationType.TRIP, plan.tripRoute(), null);
+        lane.last().setInTrain(true);
+        if (!trip.getDateTimeTZ("fin").isAfter(plan.dt())) {
+            lane.held = lane.last();
+            lane.tripRoute = null;
+        }
     }
 
     /** Начать полосу с плана, который не продолжает ни одну из полос. */
     private static Lane newLane(Map<Long, DbRec> trips, Plan plan) {
         Lane lane = new Lane();
         lane.segments.add(segment(trips, plan.dt(), null, plan.toType(), plan.toPlace(), false, planEvent(plan)));
-        lane.train = plan.cause() == WagonLocationCause.ATTACH ? plan.train() : null;
-        lane.joinTrip = plan.cause() == WagonLocationCause.ATTACH ? plan.trip() : null;
-        lane.last().setInTrain(lane.train != null);
+        lane.tripRoute = plan.cause() == WagonLocationCause.ATTACH ? plan.tripRoute() : null;
+        lane.last().setInTrain(lane.tripRoute != null);
         lane.cursor = plan.dt();
         return lane;
     }
 
     /**
      * Продолжить полосу планом, если вагон к этому времени в нужном месте и состоянии: прицепка - вагон на станции
-     * прицепки и не в поезде; отцепка - вагон в этом поезде (на остановке станции отцепки или в пути); передача -
-     * вагон не в поезде (или поезд закончил рейсы) и в расположении «откуда». События идут по времени: раньше последнего участка план не
-     * продолжает.
+     * прицепки и не прицеплен к маршруту рейса; отцепка - вагон прицеплен к этому маршруту рейса (на остановке станции
+     * отцепки или в пути); передача - вагон не прицеплен к маршруту рейса и в расположении «откуда». События идут по
+     * времени: раньше последнего участка план не продолжает.
      */
     private boolean accept(WagonProblems.Data data, Map<Long, DbRec> trips, Lane lane, Plan plan) {
         if (lane.last() == null) {
@@ -855,7 +983,7 @@ public class WagonTimelineService {
                 && (plan.fromPlace() == null || plan.toPlace() == null)) {
             return false;
         }
-        advance(data, trips, lane, plan.dt());
+        advance(trips, lane, plan.dt());
         TimelineSegment last = lane.last();
         if (plan.dt().isBefore(last.getDbeg())) {
             return false;
@@ -863,17 +991,19 @@ public class WagonTimelineService {
         boolean inTrip = last.getLocationType() == LocationType.TRIP;
         switch (plan.cause()) {
             case WagonLocationCause.ATTACH -> {
-                if (lane.train != null || inTrip || !isAt(last, plan.fromType(), plan.fromPlace())) {
+                if (lane.tripRoute != null || inTrip || !isAt(last, plan.fromType(), plan.fromPlace())) {
                     return false;
                 }
                 split(lane, trips, plan.dt(), planEvent(plan));
-                lane.train = plan.train();
-                lane.joinTrip = plan.trip();
+                lane.tripRoute = plan.tripRoute();
                 lane.last().setInTrain(true);
                 lane.cursor = plan.dt();
+                if (plan.candidate()) {
+                    rideAfterAttach(trips, lane, plan);
+                }
             }
             case WagonLocationCause.DETACH -> {
-                if (!Objects.equals(lane.train, plan.train())) {
+                if (!Objects.equals(lane.tripRoute, plan.tripRoute())) {
                     return false;
                 }
                 // станция отцепки не задана: вагон отцепляется там, где он сейчас
@@ -885,13 +1015,12 @@ public class WagonTimelineService {
                 } else {
                     return false;
                 }
-                lane.train = null;
+                lane.tripRoute = null;
                 lane.last().setInTrain(false);
                 lane.cursor = plan.dt();
             }
             default -> {
-                // поезд, у которого рейсов больше нет, вагон уже не держит
-                if ((lane.train != null && hasTrips(data, lane)) || inTrip || !fromMatches(data, last, plan)) {
+                if (lane.tripRoute != null || inTrip || !fromMatches(data, last, plan)) {
                     return false;
                 }
                 open(lane, trips, plan.dt(), plan.toType(), plan.toPlace(), planEvent(plan));
@@ -935,12 +1064,15 @@ public class WagonTimelineService {
     }
 
     /**
-     * Рейсы поезда, в котором вагон, до времени until (null - все): вагон выходит в рейс на отправлении и приходит на
-     * станцию прибытия по окончании рейса.
+     * Маршрут рейса, к которому прицеплен вагон, до времени until (null - весь): вагон выходит в рейс на отправлении и
+     * приходит на станцию прибытия по прибытии; после прибытия вагон остаётся в поезде, но не прицеплен к маршруту рейса.
      */
-    private static void advance(WagonProblems.Data data, Map<Long, DbRec> trips, Lane lane, OffsetDateTime until) {
+    private static void advance(Map<Long, DbRec> trips, Lane lane, OffsetDateTime until) {
         while (true) {
             TimelineSegment last = lane.last();
+            if (last == lane.held) {
+                return;
+            }
             if (last.getLocationType() == LocationType.TRIP) {
                 DbRec trip = last.getPlace() == null ? null : trips.get(last.getPlace());
                 if (trip == null) {
@@ -952,33 +1084,21 @@ public class WagonTimelineService {
                 }
                 open(lane, trips, fin.isAfter(last.getDbeg()) ? fin : last.getDbeg(), LocationType.STATION,
                         trip.getLong("arrival_station"), null);
-                lane.last().setInTrain(lane.train != null);
+                lane.last().setInTrain(true);
+                lane.tripRoute = null;
                 lane.cursor = fin;
                 continue;
             }
-            if (lane.train == null) {
+            if (lane.tripRoute == null) {
                 return;
             }
-            DbRec next = nextTrip(data, lane);
-            if (next == null || (until != null && !next.getDateTimeTZ("beg").isBefore(until))) {
+            DbRec next = trips.get(lane.tripRoute);
+            if (next == null || !canDepart(lane, next)
+                    || (until != null && !next.getDateTimeTZ("beg").isBefore(until))) {
                 return;
             }
             openTrip(lane, trips, next);
         }
-    }
-
-    /** Остались ли у поезда вагона рейсы, которые кончаются после уже учтённого времени. */
-    private static boolean hasTrips(WagonProblems.Data data, Lane lane) {
-        return data.trips().getOrDefault(lane.train, List.of()).stream()
-                .anyMatch(t -> lane.cursor == null || t.getDateTimeTZ("fin").isAfter(lane.cursor));
-    }
-
-    /** Ближайший рейс поезда вагона после уже учтённого времени, который продолжает полосу. */
-    private static DbRec nextTrip(WagonProblems.Data data, Lane lane) {
-        return data.trips().getOrDefault(lane.train, List.of()).stream()
-                .filter(t -> t.getDateTimeTZ("fin").isAfter(lane.cursor) && canDepart(lane, t))
-                .min(Comparator.comparing(t -> t.getDateTimeTZ("beg")))
-                .orElse(null);
     }
 
     // --- период

@@ -10,13 +10,17 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
- * Ответственные за вагоны рейса (Ф-РЕЙ-08): вагоны поезда рейса с ответственными слоя layer и кого можно назначить.
+ * Ответственные за вагоны маршрута рейса (Ф-РЕЙ-08): вагоны его состава с ответственными слоя layer и кого можно
+ * назначить.
  */
 @Getter
 @Setter
 public class TripResponsibles {
+    /** маршрут рейса (trip_route.id) */
+    private long tripRoute;
     /** рейс (trip.id) */
     private long trip;
+    /** статус маршрута рейса */
     private long tripStatusType;
     /** что показано: TripResponsibleLayer - вычисляемое */
     private int layer;
@@ -26,13 +30,13 @@ public class TripResponsibles {
     private Long station;
     /** почему пользователь не может менять ответственных; null - может - вычисляемое */
     private String readonlyReason;
-    /** вагоны поезда рейса, ответственных которых можно менять, по позиции в поезде */
+    /** вагоны состава маршрута рейса, ответственных которых можно менять, по позиции в составе */
     private List<Wagon> wagons = List.of();
     /** кого можно назначить: бригада рейса, затем сотрудники депо станции; по ФИО */
     private List<ResponsibleCandidate> candidates = List.of();
 
     /**
-     * Вагон поезда рейса.
+     * Вагон состава маршрута рейса.
      */
     @Getter
     @Setter

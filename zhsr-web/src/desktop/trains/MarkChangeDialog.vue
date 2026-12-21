@@ -22,36 +22,15 @@
           <FormField label="Плановое время">
             <DatePicker :model-value="planTime" with-time disabled date-text="Плановое время" />
           </FormField>
-          <FormField v-if="!change.trip && station !== change.station" label="Станция по плану">
-            <CbList
-              :model-value="change.station"
-              single
-              disabled
-              no-clear
-              :values="dictChoices('Station')"
-              :source="dictSource('Station')"
-              style="width: 14rem"
-            />
-          </FormField>
           <!-- пустая ячейка сетки: поля факта начинаются с новой строки -->
-          <div v-else />
+          <div />
           <FormField label="Фактическое время">
             <DatePicker v-model="time" with-time date-text="Фактическое время" />
           </FormField>
-          <!-- вне рейса станцию можно исправить; в рейсе — станция остановки плана, неактивным полем -->
+          <!-- станция остановки плана, неактивным полем -->
           <FormField label="Станция">
             <CbList
-              v-if="!change.trip"
-              v-model="station"
-              single
-              no-clear
-              :values="dictChoices('Station')"
-              :source="dictSource('Station')"
-              style="width: 14rem"
-            />
-            <CbList
-              v-else
-              :model-value="change.station"
+              :model-value="changeStation(change)"
               single
               disabled
               no-clear
@@ -61,11 +40,11 @@
             />
           </FormField>
           <!-- позиция — по текущему составу; по умолчанию — позиция плана -->
-          <FormField v-if="attach" label="Позиция в поезде">
+          <FormField v-if="attach" label="Позиция в составе">
             <CbList v-model="position" single no-clear :values="seqChoices" style="width: 14rem" />
           </FormField>
           <!-- по умолчанию — номер плана; занят — номер по порядку -->
-          <FormField v-if="attach" label="Номер в поезде">
+          <FormField v-if="attach" label="Номер в составе">
             <TextInput v-model="num" mono inputmode="numeric" width="14rem" placeholder="по порядку" />
           </FormField>
         </FormSection>
@@ -82,8 +61,8 @@
         v-if="!seq"
         v-model="responsible"
         :reason="noResponsibleReason"
-        :station="change.station"
-        :trip="change.trip?.id ?? null"
+        :station="changeStation(change)"
+        :trip="change.tripRoute?.trip ?? null"
         :crew-only="false"
       />
     </div>
@@ -94,8 +73,8 @@
 import { date } from 'quasar'
 import { computed, ref, shallowRef } from 'vue'
 
-import type { TrainCard, TrainChange } from '@/api/trains'
-import { fetchTrain, markChange } from '@/api/trains'
+import type { TripComposition, CompositionChange } from '@/api/composition'
+import { changeStation, fetchTripComposition, markChange } from '@/api/composition'
 import { t } from '@/boot/i18n'
 import CbList from '@/shared/components/choice/CbList.vue'
 import type { ChoiceItem } from '@/shared/components/choice/choice'
@@ -112,43 +91,39 @@ import { formError, shownError } from '@/shared/errors'
 import { formatDateTime, isoDateTime } from '@/shared/format'
 import { useWagonProblems } from '@/shared/trains/useWagonProblems'
 import WagonProblemList from '@/shared/trains/WagonProblemList.vue'
-import { currentComposition, isAttach, isSeq, numNotes, seqNumText } from '@/shared/trains/trainJournal'
+import { currentComposition, isAttach, isSeq, lastFactDt, numNotes, seqNumText } from '@/shared/trains/trainJournal'
 import { freeNum, parseNum } from '@/shared/trains/wagonNums'
 import CouplingResponsibles from './CouplingResponsibles.vue'
 
 /**
  * Отметка исполнения плана прицепки, отцепки или порядка и нумерации вагонов (Ф-ПОЕ-02, Ф-АКТ-01): Система вносит факт
  * по плану (у порядка и нумерации — порядок и номера плана, без позиции и ответственных), план —
- * «отработан». Время, станцию плана вне рейса, позицию и номер прицепки и основания можно исправить: план сохраняет свои, отклонение
- * видно в журнале. У прицепки и отцепки справа — ответственные за вагон: выбор в рейсе в статусе «выполняется» и у
- * отцепки на станции отправления до отправления, в остальных случаях — пояснение, почему выбора нет. Позиции — по текущему составу поезда:
- * окно загружает поезд само. Открывается через openDialog, результат — поезд после отметки.
+ * «отработан». Время, позицию и номер прицепки и основания можно исправить: план сохраняет свои, отклонение видно в
+ * журнале. У прицепки и отцепки справа — ответственные за вагон: выбор в маршруте рейса в статусе «выполняется» и у
+ * отцепки на станции отправления до отправления, в остальных случаях — пояснение, почему выбора нет. Позиции — по
+ * текущему составу маршрута рейса: окно загружает состав рейса само. Открывается через openDialog, результат — состав
+ * рейса после отметки.
  */
-const props = defineProps<{ change: TrainChange; inProgress: boolean }>()
+const props = defineProps<{ change: CompositionChange; inProgress: boolean }>()
 
 const show = defineModel<boolean>('show', { default: false })
-const emit = defineEmits<{ done: [train: TrainCard] }>()
+const emit = defineEmits<{ done: [train: TripComposition] }>()
 
 const attach = isAttach(props.change)
 const seq = isSeq(props.change)
 // отцепка на станции отправления до отправления (другой план рейса до отправления не отмечают): ответственные по
 // желанию — выбранные станут ответственными за вагон
-const optionalResponsible = !props.inProgress && !!props.change.trip && !attach && !seq
+const optionalResponsible = !props.inProgress && !!props.change.tripRoute && !attach && !seq
 // прицепка и отцепка в рейсе в пути меняют журналы вагона; порядок и нумерация — нет
 const withResponsible = (props.inProgress && !seq) || optionalResponsible
 // почему при отметке прицепки или отцепки ответственных не выбирают — на русском; пусто — выбирают
-const noResponsibleReason = withResponsible
-  ? ''
-  : props.change.trip
-    ? 'Ответственные назначаются при отметке отправления рейса'
-    : 'Прицепка и отцепка вне рейса не меняют ответственных за вагоны'
+const noResponsibleReason = withResponsible ? '' : 'Ответственные назначаются при отметке отправления маршрута рейса'
 const title = computed(() => {
   if (seq) return t('Отметить порядок и нумерацию вагонов')
   return t(attach ? 'Отметить прицепку вагона {n}' : 'Отметить отцепку вагона {n}', { n: props.change.wagon!.number })
 })
 const time = ref(date.formatDate(new Date(), 'YYYY-MM-DDTHH:mm'))
 const planTime = date.formatDate(new Date(props.change.dt), 'YYYY-MM-DDTHH:mm')
-const station = ref<number | null>(props.change.station)
 const position = ref<number>(props.change.seq ?? Number.MAX_SAFE_INTEGER)
 const comment = ref(props.change.comment ?? '')
 const num = ref(String(props.change.num ?? ''))
@@ -156,26 +131,30 @@ const num = ref(String(props.change.num ?? ''))
 const responsible = ref<number[]>(props.change.responsibleUsrs.map((u) => u.id))
 const running = ref(false)
 const error = ref<ShownError | null>(null)
-const card = shallowRef<TrainCard | null>(null)
+const card = shallowRef<TripComposition | null>(null)
 
 const { rows: problemRows, error: problemsError } = useWagonProblems(() => {
-  if (seq) return null
+  if (seq || !props.change.tripRoute) return null
   const at = new Date(time.value)
   return {
-    train: props.change.train.id,
+    tripRoute: props.change.tripRoute.id,
     wagons: [props.change.wagon!.id],
     changeType: props.change.changeType,
     fact: true,
     time: Number.isNaN(at.getTime()) ? null : isoDateTime(at),
-    station: props.change.trip ? props.change.station : station.value,
     routeStation: props.change.routeStation,
     plan: props.change.id,
   }
 })
 
-/** Позиции прицепки по текущему составу: «перед №3 — 12345» … «в конец»; №3 — номер в поезде. */
+/** Маршрут рейса плана — trip_route.id. */
+const tripRoute = props.change.tripRoute?.id ?? 0
+/** Текущий состав маршрута рейса плана. */
+const composition = computed(() => (card.value ? currentComposition(card.value, tripRoute) : []))
+
+/** Позиции прицепки по текущему составу: «перед №3 — 12345» … «в конец»; №3 — номер в составе. */
 const seqChoices = computed<ChoiceItem[]>(() => {
-  const list = card.value ? currentComposition(card.value) : []
+  const list = composition.value
   return [
     ...list.map((w, i) => ({
       id: i + 1,
@@ -187,10 +166,10 @@ const seqChoices = computed<ChoiceItem[]>(() => {
 
 async function load() {
   try {
-    card.value = await fetchTrain(props.change.train.id)
-    const size = currentComposition(card.value).length
+    card.value = await fetchTripComposition(props.change.tripRoute!.trip)
+    const size = composition.value.length
     if (position.value > size) position.value = Number.MAX_SAFE_INTEGER
-    const used = new Set(currentComposition(card.value).map((m) => m.state.num))
+    const used = new Set(composition.value.map((m) => m.state.num))
     if (attach && used.has(props.change.num!)) {
       num.value = String(freeNum(used, Math.min(position.value, size + 1)))
     }
@@ -207,20 +186,19 @@ async function save() {
     error.value = formError(t('Время не может быть в будущем'))
     return
   }
-  const last = card.value?.lastFactDt
+  const last = card.value ? lastFactDt(card.value, tripRoute) : null
   if (last && at < new Date(last).getTime()) {
     error.value = formError(t('Время не раньше {time}', { time: formatDateTime(last) }))
     return
   }
-  const composition = card.value ? currentComposition(card.value) : []
-  const size = composition.length
+  const size = composition.value.length
   const chosenNum = attach ? parseNum(num.value) : null
   if (chosenNum === undefined) {
-    error.value = formError(t('Номер в поезде — число от 1'))
+    error.value = formError(t('Номер в составе — число от 1'))
     return
   }
-  if (chosenNum !== null && composition.some((m) => m.state.num === chosenNum)) {
-    error.value = formError(t('Номер {num} в поезде уже занят', { num: chosenNum }))
+  if (chosenNum !== null && composition.value.some((m) => m.state.num === chosenNum)) {
+    error.value = formError(t('Номер {num} в составе уже занят', { num: chosenNum }))
     return
   }
   error.value = null
@@ -230,7 +208,6 @@ async function save() {
       'done',
       await markChange(props.change, {
         time: isoDateTime(new Date(time.value)),
-        station: props.change.trip ? null : station.value,
         num: chosenNum,
         seq: attach ? (position.value <= size ? position.value : size + 1) : null,
         comment: comment.value.trim(),

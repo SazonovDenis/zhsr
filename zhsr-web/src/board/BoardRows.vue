@@ -28,7 +28,7 @@
         <div class="board-row__dir">
           <div class="board-row__city">{{ row.city }}</div>
           <div class="board-row__number">
-            № {{ row.trainNumber }}
+            № {{ row.routeNumber }}
             <template v-if="row.via.length > 0">
               • {{ t('через {stations}', { stations: row.via.join(', ') }) }}</template
             >

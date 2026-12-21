@@ -1,7 +1,8 @@
 import type { EntityTable } from 'dexie'
 import Dexie from 'dexie'
 
-import type { TripRef } from '@/api/wagons'
+import type { MsgParams } from '@/api/http'
+import type { TripRouteRef } from '@/api/wagons'
 
 /**
  * Локальная база приложения в IndexedDB (Dexie).
@@ -74,8 +75,8 @@ export interface OutboxRow {
   wagonNumber: string
   /** тип вагона — id справочника WagonType, для показа */
   wagonType: number
-  /** рейс — для показа: в черновике рейс — id */
-  trip: TripRef | null
+  /** маршрут рейса — для показа: в черновике маршрут рейса — id */
+  tripRoute: TripRouteRef | null
   /** текст примечания; у действия — комментарий; у назначения — имя исполнителя для показа */
   text: string
   /** действие над заявкой (RequestAction) — у записи action */
@@ -88,8 +89,9 @@ export interface OutboxRow {
   created: string
   /** автор — id сотрудника */
   author: number
-  /** текст отказа сервера; пусто — отказа не было */
+  /** отказ сервера — ключ сообщения (errorParams — его подстановки, msgText); пусто — отказа не было */
   error: string
+  errorParams?: MsgParams
   /** сервер отказал по существу: запись больше не отправляется, пока пользователь её не исправит или не отменит */
   refused: boolean
 }
@@ -122,7 +124,7 @@ class ZhsrDb extends Dexie {
         tx
           .table('outbox')
           .toCollection()
-          .modify((row: OutboxRow) => {
+          .modify((row: OutboxRow & { trip?: null }) => {
             row.kind = 'request'
             row.request = null
             row.wagonNumber ??= ''
@@ -176,6 +178,22 @@ class ZhsrDb extends Dexie {
           .toCollection()
           .modify((row: OutboxRow) => {
             row.refused = false
+          }),
+      )
+    // заявка относится не к рейсу, а к маршруту рейса: прежняя ссылка на рейс не переводится, заявка уходит без рейса
+    this.version(9)
+      .stores({})
+      .upgrade((tx) =>
+        tx
+          .table('outbox')
+          .toCollection()
+          .modify((row: OutboxRow & { trip?: unknown }) => {
+            delete row.trip
+            row.tripRoute = null
+            if ('trip' in row.draft) {
+              delete row.draft.trip
+              row.draft.tripRoute = null
+            }
           }),
       )
   }

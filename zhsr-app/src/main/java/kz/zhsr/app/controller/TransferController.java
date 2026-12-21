@@ -1,7 +1,8 @@
 package kz.zhsr.app.controller;
 
 import kz.zhsr.app.dto.common.ListSort;
-import kz.zhsr.app.dto.train.PlanProblem;
+import kz.zhsr.app.dto.composition.PlanProblem;
+import kz.zhsr.app.dto.composition.WagonCheck;
 import kz.zhsr.app.dto.wagon.TransferFilter;
 import kz.zhsr.app.dto.wagon.TransferUser;
 import kz.zhsr.app.dto.wagon.TransferChainStep;
@@ -11,6 +12,7 @@ import kz.zhsr.app.dto.wagon.TransferRow;
 import kz.zhsr.app.dto.wagon.TransferWagon;
 import kz.zhsr.app.service.TransferPlanService;
 import kz.zhsr.app.service.TransferService;
+import kz.zhsr.app.service.WagonCheckService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,8 +33,12 @@ public class TransferController {
 
     private final TransferPlanService transferPlanService;
 
-    public TransferController(TransferService transferService, TransferPlanService transferPlanService) {
+    private final WagonCheckService wagonCheckService;
+
+    public TransferController(TransferService transferService, TransferPlanService transferPlanService,
+                              WagonCheckService wagonCheckService) {
         this.transferService = transferService;
+        this.wagonCheckService = wagonCheckService;
         this.transferPlanService = transferPlanService;
     }
 
@@ -85,6 +91,12 @@ public class TransferController {
     @GetMapping("/transfers/users")
     public List<TransferUser> users(@RequestParam long section, @RequestParam long role) throws Exception {
         return transferService.users(section, role);
+    }
+
+    /** Проверка передачи по вагонам перед сохранением: отказ пробной передачи вагона - его блокер. */
+    @PostMapping("/transfers/check")
+    public List<WagonCheck> check(@RequestBody TransferService.TransferBody body) throws Exception {
+        return wagonCheckService.transfer(body);
     }
 
     @PostMapping("/transfers")

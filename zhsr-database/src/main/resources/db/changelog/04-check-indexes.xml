@@ -6,182 +6,305 @@
                             http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
         objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
 
-    <!-- Чек-листы и экипировка: уникальность, внешние ключи, проверки, индексы -->
+    <!-- Чек-листы: уникальность, внешние ключи, проверки, индексы -->
 
     <!-- check_dict_value -->
-
     <changeSet id="04-check-indexes-fk_check_dict_value_check_dict" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_dict_value" baseColumnNames="check_dict" constraintName="fk_check_dict_value_check_dict"
-                                 referencedTableName="check_dict" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="check_dict_value" baseColumnNames="check_dict"
+                                 constraintName="fk_check_dict_value_check_dict" referencedTableName="check_dict"
+                                 referencedColumnNames="id"/>
     </changeSet>
+
     <changeSet id="04-check-indexes-ix_check_dict_value_check_dict" author="zhsr">
         <createIndex tableName="check_dict_value" indexName="ix_check_dict_value_check_dict">
             <column name="check_dict"/>
         </createIndex>
     </changeSet>
 
-    <!-- check_list_template_item -->
+    <!-- check_list_template -->
+    <!-- константы CheckObject: 1 - вагон, 2 - сотрудник, 3 - рейс -->
+    <changeSet id="04-check-indexes-ck_check_list_template_check_object" author="zhsr">
+        <sql>
+            alter table check_list_template add constraint ck_check_list_template_check_object check (check_object in (1, 2, 3))
+        </sql>
+    </changeSet>
 
+    <changeSet id="04-check-indexes-ix_check_list_template_code" author="zhsr">
+        <createIndex tableName="check_list_template" indexName="ix_check_list_template_code">
+            <column name="code"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- check_list_template_item -->
     <changeSet id="04-check-indexes-fk_check_list_template_item_check_list_template" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_list_template_item" baseColumnNames="check_list_template" constraintName="fk_check_list_template_item_check_list_template"
+        <addForeignKeyConstraint baseTableName="check_list_template_item" baseColumnNames="check_list_template"
+                                 constraintName="fk_check_list_template_item_check_list_template"
                                  referencedTableName="check_list_template" referencedColumnNames="id"/>
     </changeSet>
+
     <changeSet id="04-check-indexes-fk_check_list_template_item_parent_item" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_list_template_item" baseColumnNames="parent_item" constraintName="fk_check_list_template_item_parent_item"
+        <addForeignKeyConstraint baseTableName="check_list_template_item" baseColumnNames="parent_item"
+                                 constraintName="fk_check_list_template_item_parent_item"
                                  referencedTableName="check_list_template_item" referencedColumnNames="id"/>
     </changeSet>
+
     <changeSet id="04-check-indexes-fk_check_list_template_item_check_dict" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_list_template_item" baseColumnNames="check_dict" constraintName="fk_check_list_template_item_check_dict"
+        <addForeignKeyConstraint baseTableName="check_list_template_item" baseColumnNames="check_dict"
+                                 constraintName="fk_check_list_template_item_check_dict"
                                  referencedTableName="check_dict" referencedColumnNames="id"/>
     </changeSet>
+
     <changeSet id="04-check-indexes-ix_check_list_template_item_check_list_template" author="zhsr">
         <createIndex tableName="check_list_template_item" indexName="ix_check_list_template_item_check_list_template">
             <column name="check_list_template"/>
         </createIndex>
     </changeSet>
+
     <!-- константы CheckValueKind: 1 - строка, 2 - число, 3 - значение справочника; пусто - раздел -->
     <changeSet id="04-check-indexes-ck_check_list_template_item_value_kind" author="zhsr">
-        <sql>alter table check_list_template_item add constraint ck_check_list_template_item_value_kind check (value_kind in (1, 2, 3))</sql>
+        <sql>
+            alter table check_list_template_item add constraint ck_check_list_template_item_value_kind check (value_kind in (1, 2, 3))
+        </sql>
     </changeSet>
+
     <!-- справочник задан ровно у пункта со значением справочника -->
     <changeSet id="04-check-indexes-ck_check_list_template_item_check_dict" author="zhsr">
-        <sql>alter table check_list_template_item add constraint ck_check_list_template_item_check_dict check ((value_kind = 3) = (check_dict is not null))</sql>
+        <sql>
+            alter table check_list_template_item add constraint ck_check_list_template_item_check_dict check ((value_kind = 3) = (check_dict is not null))
+        </sql>
+    </changeSet>
+
+    <!-- единица измерения - только у числового пункта (2) -->
+    <changeSet id="04-check-indexes-ck_check_list_template_item_unit" author="zhsr">
+        <sql>
+            alter table check_list_template_item add constraint ck_check_list_template_item_unit check (unit is null or value_kind = 2)
+        </sql>
     </changeSet>
 
     <!-- check_list_item_norm -->
-
     <changeSet id="04-check-indexes-fk_check_list_item_norm_check_list_template_item" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_list_item_norm" baseColumnNames="check_list_template_item" constraintName="fk_check_list_item_norm_check_list_template_item"
+        <addForeignKeyConstraint baseTableName="check_list_item_norm" baseColumnNames="check_list_template_item"
+                                 constraintName="fk_check_list_item_norm_check_list_template_item"
                                  referencedTableName="check_list_template_item" referencedColumnNames="id"/>
     </changeSet>
+
     <changeSet id="04-check-indexes-fk_check_list_item_norm_wagon_type" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_list_item_norm" baseColumnNames="wagon_type" constraintName="fk_check_list_item_norm_wagon_type"
-                                 referencedTableName="wagon_type" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="check_list_item_norm" baseColumnNames="wagon_type"
+                                 constraintName="fk_check_list_item_norm_wagon_type" referencedTableName="wagon_type"
+                                 referencedColumnNames="id"/>
     </changeSet>
+
     <changeSet id="04-check-indexes-fk_check_list_item_norm_fault_type" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_list_item_norm" baseColumnNames="fault_type" constraintName="fk_check_list_item_norm_fault_type"
-                                 referencedTableName="fault_type" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="check_list_item_norm" baseColumnNames="fault_type"
+                                 constraintName="fk_check_list_item_norm_fault_type" referencedTableName="fault_type"
+                                 referencedColumnNames="id"/>
     </changeSet>
+
     <changeSet id="04-check-indexes-ix_check_list_item_norm_check_list_template_item" author="zhsr">
         <createIndex tableName="check_list_item_norm" indexName="ix_check_list_item_norm_check_list_template_item">
             <column name="check_list_template_item"/>
         </createIndex>
     </changeSet>
+
     <changeSet id="04-check-indexes-ck_check_list_item_norm_period" author="zhsr">
-        <sql>alter table check_list_item_norm add constraint ck_check_list_item_norm_period check (dend is null or dend &gt; dbeg)</sql>
+        <sql>
+            alter table check_list_item_norm add constraint ck_check_list_item_norm_period check (dend is null or dend &gt; dbeg)
+        </sql>
     </changeSet>
+
     <!-- нормативы пункта для одного типа вагона (и общие нормативы пункта) по периодам не пересекаются -->
     <changeSet id="04-check-indexes-ex_check_list_item_norm_overlap" author="zhsr">
-        <sql>alter table check_list_item_norm add constraint ex_check_list_item_norm_overlap exclude using gist (check_list_template_item with =, coalesce(wagon_type, 0) with =, tstzrange(dbeg, dend) with &amp;&amp;)</sql>
+        <sql>
+            alter table check_list_item_norm add constraint ex_check_list_item_norm_overlap exclude using gist (check_list_template_item with =, coalesce(wagon_type, 0) with =, tstzrange(dbeg, dend) with &amp;&amp;)
+        </sql>
     </changeSet>
+
     <changeSet id="04-check-indexes-ck_check_list_item_norm_num" author="zhsr">
-        <sql>alter table check_list_item_norm add constraint ck_check_list_item_norm_num check (num_min is null or num_max is null or num_min &lt;= num_max)</sql>
+        <sql>
+            alter table check_list_item_norm add constraint ck_check_list_item_norm_num check (num_min is null or num_max is null or num_min &lt;= num_max)
+        </sql>
     </changeSet>
 
+    <!-- границы числа задаются вручную (num_min, num_max) или считаются по вагону (basis, quantity_per_basis, quantity_kind,
+         head_tail_extra): оба способа сразу не бывают; константы EquipBasis: 1 - вагон, 2 - место, 3 - купе, 4 - окно;
+         EquipQuantityKind: 1 - ровно (обе границы равны требуемому), 2 - не менее (только нижняя) -->
+    <changeSet id="04-check-indexes-ck_check_list_item_norm_basis" author="zhsr">
+        <sql>
+            alter table check_list_item_norm add constraint ck_check_list_item_norm_basis check (basis is null or basis in (1, 2, 3, 4))
+        </sql>
+    </changeSet>
+
+    <changeSet id="04-check-indexes-ck_check_list_item_norm_quantity_kind" author="zhsr">
+        <sql>
+            alter table check_list_item_norm add constraint ck_check_list_item_norm_quantity_kind check (quantity_kind is null or quantity_kind in (1, 2))
+        </sql>
+    </changeSet>
+
+    <changeSet id="04-check-indexes-ck_check_list_item_norm_computed" author="zhsr">
+        <sql>
+            alter table check_list_item_norm add constraint ck_check_list_item_norm_computed check (
+                (basis is null) = (quantity_per_basis is null) and (basis is null) = (quantity_kind is null)
+                and (basis is not null or head_tail_extra = 0)
+                and (basis is null or (num_min is null and num_max is null))
+                and (quantity_per_basis is null or quantity_per_basis &gt;= 0) and head_tail_extra &gt;= 0)
+        </sql>
+    </changeSet>
+
+    <!-- check_list_item_norm_value -->
     <!-- check_list_item_norm_value: удаляются вместе с нормативом -->
-
     <changeSet id="04-check-indexes-fk_check_list_item_norm_value_check_list_item_norm" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_list_item_norm_value" baseColumnNames="check_list_item_norm" constraintName="fk_check_list_item_norm_value_check_list_item_norm"
-                                 referencedTableName="check_list_item_norm" referencedColumnNames="id" onDelete="CASCADE"/>
+        <addForeignKeyConstraint baseTableName="check_list_item_norm_value" baseColumnNames="check_list_item_norm"
+                                 constraintName="fk_check_list_item_norm_value_check_list_item_norm"
+                                 referencedTableName="check_list_item_norm" referencedColumnNames="id"
+                                 onDelete="CASCADE"/>
     </changeSet>
+
     <changeSet id="04-check-indexes-fk_check_list_item_norm_value_check_dict_value" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_list_item_norm_value" baseColumnNames="check_dict_value" constraintName="fk_check_list_item_norm_value_check_dict_value"
+        <addForeignKeyConstraint baseTableName="check_list_item_norm_value" baseColumnNames="check_dict_value"
+                                 constraintName="fk_check_list_item_norm_value_check_dict_value"
                                  referencedTableName="check_dict_value" referencedColumnNames="id"/>
     </changeSet>
+
     <changeSet id="04-check-indexes-uq_clinv_check_list_item_norm_check_dict_value" author="zhsr">
-        <addUniqueConstraint tableName="check_list_item_norm_value" columnNames="check_list_item_norm, check_dict_value" constraintName="uq_clinv_check_list_item_norm_check_dict_value"/>
+        <addUniqueConstraint tableName="check_list_item_norm_value" columnNames="check_list_item_norm, check_dict_value"
+                             constraintName="uq_clinv_check_list_item_norm_check_dict_value"/>
     </changeSet>
 
     <!-- check_list -->
-
     <changeSet id="04-check-indexes-fk_check_list_check_list_template" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_list" baseColumnNames="check_list_template" constraintName="fk_check_list_check_list_template"
+        <addForeignKeyConstraint baseTableName="check_list" baseColumnNames="check_list_template"
+                                 constraintName="fk_check_list_check_list_template"
                                  referencedTableName="check_list_template" referencedColumnNames="id"/>
     </changeSet>
+
     <changeSet id="04-check-indexes-fk_check_list_wagon" author="zhsr">
         <addForeignKeyConstraint baseTableName="check_list" baseColumnNames="wagon" constraintName="fk_check_list_wagon"
                                  referencedTableName="wagon" referencedColumnNames="id"/>
     </changeSet>
-    <changeSet id="04-check-indexes-fk_check_list_trip" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_list" baseColumnNames="trip" constraintName="fk_check_list_trip"
-                                 referencedTableName="trip" referencedColumnNames="id"/>
-    </changeSet>
-    <changeSet id="04-check-indexes-fk_check_list_checked_usr" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_list" baseColumnNames="checked_usr" constraintName="fk_check_list_checked_usr"
-                                 referencedTableName="usr" referencedColumnNames="id"/>
-    </changeSet>
+
     <changeSet id="04-check-indexes-fk_check_list_created_by_usr" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_list" baseColumnNames="created_by_usr" constraintName="fk_check_list_created_by_usr"
-                                 referencedTableName="usr" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="check_list" baseColumnNames="created_by_usr"
+                                 constraintName="fk_check_list_created_by_usr" referencedTableName="usr"
+                                 referencedColumnNames="id"/>
     </changeSet>
+
     <!-- проверяли хотя бы что-то: вагон, рейс или сотрудника -->
     <changeSet id="04-check-indexes-ck_check_list_subject" author="zhsr">
-        <sql>alter table check_list add constraint ck_check_list_subject check (num_nonnulls(wagon, trip, checked_usr) &gt; 0)</sql>
+        <sql>
+            alter table check_list add constraint ck_check_list_subject check (num_nonnulls(wagon, trip_route, usr) &gt; 0)
+        </sql>
     </changeSet>
+
     <changeSet id="04-check-indexes-ix_check_list_wagon" author="zhsr">
         <createIndex tableName="check_list" indexName="ix_check_list_wagon">
             <column name="wagon"/>
         </createIndex>
     </changeSet>
-    <changeSet id="04-check-indexes-ix_check_list_trip" author="zhsr">
-        <createIndex tableName="check_list" indexName="ix_check_list_trip">
-            <column name="trip"/>
-        </createIndex>
+
+    <changeSet id="04-check-indexes-fk_check_list_repair_request" author="zhsr">
+        <addForeignKeyConstraint baseTableName="check_list" baseColumnNames="repair_request"
+                                 constraintName="fk_check_list_repair_request" referencedTableName="repair_request"
+                                 referencedColumnNames="id"/>
     </changeSet>
-    <changeSet id="04-check-indexes-ix_check_list_checked_usr" author="zhsr">
-        <createIndex tableName="check_list" indexName="ix_check_list_checked_usr">
-            <column name="checked_usr"/>
+
+    <!-- прошлый чек-лист вагона по шаблону -->
+    <changeSet id="04-check-indexes-ix_check_list_wagon_template_completed" author="zhsr">
+        <createIndex tableName="check_list" indexName="ix_check_list_wagon_template_completed">
+            <column name="wagon"/>
+            <column name="check_list_template"/>
+            <column name="completed_dt"/>
         </createIndex>
     </changeSet>
 
+    <changeSet id="04-check-indexes-fk_check_list_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="check_list" baseColumnNames="usr" constraintName="fk_check_list_usr"
+                                 referencedTableName="usr" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="04-check-indexes-ix_check_list_usr" author="zhsr">
+        <createIndex tableName="check_list" indexName="ix_check_list_usr">
+            <column name="usr"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="04-check-indexes-fk_check_list_trip_route" author="zhsr">
+        <addForeignKeyConstraint baseTableName="check_list" baseColumnNames="trip_route"
+                                 constraintName="fk_check_list_trip_route" referencedTableName="trip_route"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="04-check-indexes-ix_check_list_trip_route" author="zhsr">
+        <createIndex tableName="check_list" indexName="ix_check_list_trip_route">
+            <column name="trip_route"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- check_list_value -->
     <!-- check_list_value: удаляются вместе с чек-листом -->
-
     <changeSet id="04-check-indexes-fk_check_list_value_check_list" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_list_value" baseColumnNames="check_list" constraintName="fk_check_list_value_check_list"
-                                 referencedTableName="check_list" referencedColumnNames="id" onDelete="CASCADE"/>
+        <addForeignKeyConstraint baseTableName="check_list_value" baseColumnNames="check_list"
+                                 constraintName="fk_check_list_value_check_list" referencedTableName="check_list"
+                                 referencedColumnNames="id" onDelete="CASCADE"/>
     </changeSet>
+
     <changeSet id="04-check-indexes-fk_check_list_value_check_list_template_item" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_list_value" baseColumnNames="check_list_template_item" constraintName="fk_check_list_value_check_list_template_item"
+        <addForeignKeyConstraint baseTableName="check_list_value" baseColumnNames="check_list_template_item"
+                                 constraintName="fk_check_list_value_check_list_template_item"
                                  referencedTableName="check_list_template_item" referencedColumnNames="id"/>
     </changeSet>
-    <changeSet id="04-check-indexes-fk_check_list_value_check_dict_value" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_list_value" baseColumnNames="check_dict_value" constraintName="fk_check_list_value_check_dict_value"
-                                 referencedTableName="check_dict_value" referencedColumnNames="id"/>
-    </changeSet>
+
     <changeSet id="04-check-indexes-fk_check_list_value_check_list_item_norm" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_list_value" baseColumnNames="check_list_item_norm" constraintName="fk_check_list_value_check_list_item_norm"
+        <addForeignKeyConstraint baseTableName="check_list_value" baseColumnNames="check_list_item_norm"
+                                 constraintName="fk_check_list_value_check_list_item_norm"
                                  referencedTableName="check_list_item_norm" referencedColumnNames="id"/>
     </changeSet>
+
     <changeSet id="04-check-indexes-fk_check_list_value_repair_request" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_list_value" baseColumnNames="repair_request" constraintName="fk_check_list_value_repair_request"
+        <addForeignKeyConstraint baseTableName="check_list_value" baseColumnNames="repair_request"
+                                 constraintName="fk_check_list_value_repair_request"
                                  referencedTableName="repair_request" referencedColumnNames="id"/>
     </changeSet>
+
     <!-- пункт в чек-листе - один раз -->
     <changeSet id="04-check-indexes-uq_check_list_value_check_list_check_list_template_item" author="zhsr">
-        <addUniqueConstraint tableName="check_list_value" columnNames="check_list, check_list_template_item" constraintName="uq_check_list_value_check_list_check_list_template_item"/>
+        <addUniqueConstraint tableName="check_list_value" columnNames="check_list, check_list_template_item"
+                             constraintName="uq_check_list_value_check_list_check_list_template_item"/>
     </changeSet>
+
     <!-- заполнено не больше одного значения -->
     <changeSet id="04-check-indexes-ck_check_list_value_one" author="zhsr">
-        <sql>alter table check_list_value add constraint ck_check_list_value_one check (num_nonnulls(value_string, value_number, check_dict_value) &lt;= 1)</sql>
+        <sql>
+            alter table check_list_value add constraint ck_check_list_value_one check (num_nonnulls(value_string, value_number, value_check_dict_value) &lt;= 1)
+        </sql>
     </changeSet>
 
-    <!-- check_list_template -->
-
-    <!-- константы CheckObject: 1 - вагон, 2 - сотрудник, 3 - рейс -->
-    <changeSet id="04-check-indexes-ck_check_list_template_check_object" author="zhsr">
-        <sql>alter table check_list_template add constraint ck_check_list_template_check_object check (check_object in (1, 2, 3))</sql>
+    <!-- границы значения заданы только при нормативе -->
+    <changeSet id="04-check-indexes-ck_check_list_value_bounds" author="zhsr">
+        <sql>
+            alter table check_list_value add constraint ck_check_list_value_bounds check (
+                (num_min is null or num_max is null or num_min &lt;= num_max)
+                and ((num_min is null and num_max is null) or check_list_item_norm is not null))
+        </sql>
     </changeSet>
 
+    <changeSet id="04-check-indexes-fk_check_list_value_value_check_dict_value" author="zhsr">
+        <addForeignKeyConstraint baseTableName="check_list_value" baseColumnNames="value_check_dict_value"
+                                 constraintName="fk_check_list_value_value_check_dict_value"
+                                 referencedTableName="check_dict_value" referencedColumnNames="id"/>
+    </changeSet>
+
+    <!-- check_list_value_photo -->
     <!-- check_list_value_photo: фото удаляются вместе со значением -->
-
     <changeSet id="04-check-indexes-fk_check_list_value_photo_check_list_value" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_list_value_photo" baseColumnNames="check_list_value" constraintName="fk_check_list_value_photo_check_list_value"
+        <addForeignKeyConstraint baseTableName="check_list_value_photo" baseColumnNames="check_list_value"
+                                 constraintName="fk_check_list_value_photo_check_list_value"
                                  referencedTableName="check_list_value" referencedColumnNames="id" onDelete="CASCADE"/>
     </changeSet>
 
     <changeSet id="04-check-indexes-fk_check_list_value_photo_created_by_usr" author="zhsr">
-        <addForeignKeyConstraint baseTableName="check_list_value_photo" baseColumnNames="created_by_usr" constraintName="fk_check_list_value_photo_created_by_usr"
-                                 referencedTableName="usr" referencedColumnNames="id"/>
+        <addForeignKeyConstraint baseTableName="check_list_value_photo" baseColumnNames="created_by_usr"
+                                 constraintName="fk_check_list_value_photo_created_by_usr" referencedTableName="usr"
+                                 referencedColumnNames="id"/>
     </changeSet>
 
     <changeSet id="04-check-indexes-ix_check_list_value_photo_check_list_value" author="zhsr">
@@ -190,129 +313,24 @@
         </createIndex>
     </changeSet>
 
-    <!-- equip_list_template -->
+    <!-- check_list_template_norm -->
+    <!-- ===== Связи, проверки, индексы ===== -->
+    <changeSet id="04-check-indexes-fk_check_list_template_norm_check_list_template" author="zhsr">
+        <addForeignKeyConstraint baseTableName="check_list_template_norm" baseColumnNames="check_list_template"
+                                 constraintName="fk_check_list_template_norm_check_list_template"
+                                 referencedTableName="check_list_template" referencedColumnNames="id"/>
+    </changeSet>
 
-    <changeSet id="04-check-indexes-fk_equip_list_template_fault_type" author="zhsr">
-        <addForeignKeyConstraint baseTableName="equip_list_template" baseColumnNames="fault_type" constraintName="fk_equip_list_template_fault_type"
+    <changeSet id="04-check-indexes-fk_check_list_template_norm_fault_type" author="zhsr">
+        <addForeignKeyConstraint baseTableName="check_list_template_norm" baseColumnNames="fault_type"
+                                 constraintName="fk_check_list_template_norm_fault_type"
                                  referencedTableName="fault_type" referencedColumnNames="id"/>
     </changeSet>
 
-    <!-- equip_list_template_item -->
-
-    <changeSet id="04-check-indexes-fk_equip_list_template_item_equip_list_template" author="zhsr">
-        <addForeignKeyConstraint baseTableName="equip_list_template_item" baseColumnNames="equip_list_template" constraintName="fk_equip_list_template_item_equip_list_template"
-                                 referencedTableName="equip_list_template" referencedColumnNames="id"/>
-    </changeSet>
-    <changeSet id="04-check-indexes-fk_equip_list_template_item_parent_item" author="zhsr">
-        <addForeignKeyConstraint baseTableName="equip_list_template_item" baseColumnNames="parent_item" constraintName="fk_equip_list_template_item_parent_item"
-                                 referencedTableName="equip_list_template_item" referencedColumnNames="id"/>
-    </changeSet>
-    <changeSet id="04-check-indexes-ix_equip_list_template_item_equip_list_template" author="zhsr">
-        <createIndex tableName="equip_list_template_item" indexName="ix_equip_list_template_item_equip_list_template">
-            <column name="equip_list_template"/>
-        </createIndex>
-    </changeSet>
-
-    <!-- equip_list_item_norm -->
-
-    <changeSet id="04-check-indexes-fk_equip_list_item_norm_equip_list_template_item" author="zhsr">
-        <addForeignKeyConstraint baseTableName="equip_list_item_norm" baseColumnNames="equip_list_template_item" constraintName="fk_equip_list_item_norm_equip_list_template_item"
-                                 referencedTableName="equip_list_template_item" referencedColumnNames="id"/>
-    </changeSet>
-    <changeSet id="04-check-indexes-fk_equip_list_item_norm_wagon_type" author="zhsr">
-        <addForeignKeyConstraint baseTableName="equip_list_item_norm" baseColumnNames="wagon_type" constraintName="fk_equip_list_item_norm_wagon_type"
-                                 referencedTableName="wagon_type" referencedColumnNames="id"/>
-    </changeSet>
-    <changeSet id="04-check-indexes-ix_equip_list_item_norm_equip_list_template_item" author="zhsr">
-        <createIndex tableName="equip_list_item_norm" indexName="ix_equip_list_item_norm_equip_list_template_item">
-            <column name="equip_list_template_item"/>
-        </createIndex>
-    </changeSet>
-    <changeSet id="04-check-indexes-ck_equip_list_item_norm_period" author="zhsr">
-        <sql>alter table equip_list_item_norm add constraint ck_equip_list_item_norm_period check (dend is null or dend &gt; dbeg)</sql>
-    </changeSet>
-    <!-- нормативы пункта для одного типа вагона (и общие нормативы пункта) по периодам не пересекаются -->
-    <changeSet id="04-check-indexes-ex_equip_list_item_norm_overlap" author="zhsr">
-        <sql>alter table equip_list_item_norm add constraint ex_equip_list_item_norm_overlap exclude using gist (equip_list_template_item with =, coalesce(wagon_type, 0) with =, tstzrange(dbeg, dend) with &amp;&amp;)</sql>
-    </changeSet>
-    <!-- константы EquipBasis: 1 - вагон, 2 - место, 3 - купе, 4 - окно -->
-    <changeSet id="04-check-indexes-ck_equip_list_item_norm_basis" author="zhsr">
-        <sql>alter table equip_list_item_norm add constraint ck_equip_list_item_norm_basis check (basis in (1, 2, 3, 4))</sql>
-    </changeSet>
-    <!-- константы EquipQuantityKind: 1 - ровно, 2 - не менее -->
-    <changeSet id="04-check-indexes-ck_equip_list_item_norm_quantity_kind" author="zhsr">
-        <sql>alter table equip_list_item_norm add constraint ck_equip_list_item_norm_quantity_kind check (quantity_kind in (1, 2))</sql>
-    </changeSet>
-    <changeSet id="04-check-indexes-ck_equip_list_item_norm_quantity" author="zhsr">
-        <sql>alter table equip_list_item_norm add constraint ck_equip_list_item_norm_quantity check (quantity_per_basis &gt;= 0 and head_tail_extra &gt;= 0)</sql>
-    </changeSet>
-
-    <!-- equip_list -->
-
-    <changeSet id="04-check-indexes-fk_equip_list_equip_list_template" author="zhsr">
-        <addForeignKeyConstraint baseTableName="equip_list" baseColumnNames="equip_list_template" constraintName="fk_equip_list_equip_list_template"
-                                 referencedTableName="equip_list_template" referencedColumnNames="id"/>
-    </changeSet>
-    <changeSet id="04-check-indexes-fk_equip_list_wagon" author="zhsr">
-        <addForeignKeyConstraint baseTableName="equip_list" baseColumnNames="wagon" constraintName="fk_equip_list_wagon"
-                                 referencedTableName="wagon" referencedColumnNames="id"/>
-    </changeSet>
-    <changeSet id="04-check-indexes-fk_equip_list_trip" author="zhsr">
-        <addForeignKeyConstraint baseTableName="equip_list" baseColumnNames="trip" constraintName="fk_equip_list_trip"
-                                 referencedTableName="trip" referencedColumnNames="id"/>
-    </changeSet>
-    <changeSet id="04-check-indexes-fk_equip_list_created_by_usr" author="zhsr">
-        <addForeignKeyConstraint baseTableName="equip_list" baseColumnNames="created_by_usr" constraintName="fk_equip_list_created_by_usr"
-                                 referencedTableName="usr" referencedColumnNames="id"/>
-    </changeSet>
-    <changeSet id="04-check-indexes-fk_equip_list_repair_request" author="zhsr">
-        <addForeignKeyConstraint baseTableName="equip_list" baseColumnNames="repair_request" constraintName="fk_equip_list_repair_request"
-                                 referencedTableName="repair_request" referencedColumnNames="id"/>
-    </changeSet>
-    <changeSet id="04-check-indexes-ix_equip_list_wagon" author="zhsr">
-        <createIndex tableName="equip_list" indexName="ix_equip_list_wagon">
-            <column name="wagon"/>
-        </createIndex>
-    </changeSet>
-
-    <!-- equip_list_value: удаляются вместе с описью -->
-
-    <changeSet id="04-check-indexes-fk_equip_list_value_equip_list" author="zhsr">
-        <addForeignKeyConstraint baseTableName="equip_list_value" baseColumnNames="equip_list" constraintName="fk_equip_list_value_equip_list"
-                                 referencedTableName="equip_list" referencedColumnNames="id" onDelete="CASCADE"/>
-    </changeSet>
-    <changeSet id="04-check-indexes-fk_equip_list_value_equip_list_template_item" author="zhsr">
-        <addForeignKeyConstraint baseTableName="equip_list_value" baseColumnNames="equip_list_template_item" constraintName="fk_equip_list_value_equip_list_template_item"
-                                 referencedTableName="equip_list_template_item" referencedColumnNames="id"/>
-    </changeSet>
-    <changeSet id="04-check-indexes-fk_equip_list_value_equip_list_item_norm" author="zhsr">
-        <addForeignKeyConstraint baseTableName="equip_list_value" baseColumnNames="equip_list_item_norm" constraintName="fk_equip_list_value_equip_list_item_norm"
-                                 referencedTableName="equip_list_item_norm" referencedColumnNames="id"/>
-    </changeSet>
-    <!-- пункт в описи - один раз -->
-    <changeSet id="04-check-indexes-uq_equip_list_value_equip_list_equip_list_template_item" author="zhsr">
-        <addUniqueConstraint tableName="equip_list_value" columnNames="equip_list, equip_list_template_item" constraintName="uq_equip_list_value_equip_list_equip_list_template_item"/>
-    </changeSet>
-    <changeSet id="04-check-indexes-ck_equip_list_value_quantity" author="zhsr">
-        <sql>alter table equip_list_value add constraint ck_equip_list_value_quantity check (quantity_actual &gt;= 0 and (quantity_required is null or quantity_required &gt;= 0))</sql>
-    </changeSet>
-
-    <!-- equip_list_value_photo: фото удаляются вместе со значением -->
-
-    <changeSet id="04-check-indexes-fk_equip_list_value_photo_equip_list_value" author="zhsr">
-        <addForeignKeyConstraint baseTableName="equip_list_value_photo" baseColumnNames="equip_list_value" constraintName="fk_equip_list_value_photo_equip_list_value"
-                                 referencedTableName="equip_list_value" referencedColumnNames="id" onDelete="CASCADE"/>
-    </changeSet>
-
-    <changeSet id="04-check-indexes-fk_equip_list_value_photo_created_by_usr" author="zhsr">
-        <addForeignKeyConstraint baseTableName="equip_list_value_photo" baseColumnNames="created_by_usr" constraintName="fk_equip_list_value_photo_created_by_usr"
-                                 referencedTableName="usr" referencedColumnNames="id"/>
-    </changeSet>
-
-    <changeSet id="04-check-indexes-ix_equip_list_value_photo_equip_list_value" author="zhsr">
-        <createIndex tableName="equip_list_value_photo" indexName="ix_equip_list_value_photo_equip_list_value">
-            <column name="equip_list_value"/>
-        </createIndex>
+    <!-- правила шаблона - одна запись на шаблон -->
+    <changeSet id="04-check-indexes-uq_check_list_template_norm_check_list_template" author="zhsr">
+        <addUniqueConstraint tableName="check_list_template_norm" columnNames="check_list_template"
+                             constraintName="uq_check_list_template_norm_check_list_template"/>
     </changeSet>
 
 </databaseChangeLog>

@@ -1,4 +1,4 @@
-import type { TrainCard, TrainChange } from '@/api/trains'
+import type { TripComposition, CompositionChange } from '@/api/composition'
 import { t } from '@/boot/i18n'
 import { formatDateTime } from '@/shared/format'
 import { compositionAfter, compositionBefore, isAttach, isFact, isWaiting, planMoment } from './trainJournal'
@@ -68,15 +68,15 @@ export function placeGhosts(present: number[], ghosts: GhostPlace[]): { wagon: n
 }
 
 /**
- * Пометки и вагоны вне состава по прицепкам и отцепкам рейса trip: факты и ожидающие планы, отменённые не учитываются.
+ * Пометки и вагоны вне состава по прицепкам и отцепкам маршрута рейса trip: факты и ожидающие планы, отменённые не учитываются.
  * Всё, что к моменту ещё не произошло, но было или остаётся планом, называется «по плану» с плановым временем.
  */
-export function tripWagonMarks(card: TrainCard, trip: number, moment: MarksMoment): TripWagonMarks {
+export function tripWagonMarks(card: TripComposition, trip: number, moment: MarksMoment): TripWagonMarks {
   const present = new Set(moment.present)
-  const timeOf = (c: TrainChange) => Date.parse(isFact(c) ? c.dt : planMoment(card, c))
-  const byWagon = new Map<number, TrainChange[]>()
+  const timeOf = (c: CompositionChange) => Date.parse(isFact(c) ? c.dt : planMoment(card, c))
+  const byWagon = new Map<number, CompositionChange[]>()
   for (const c of card.changes) {
-    if (!c.wagon || c.trip?.id !== trip || !(isFact(c) || isWaiting(c))) continue
+    if (!c.wagon || c.tripRoute?.id !== trip || !(isFact(c) || isWaiting(c))) continue
     byWagon.set(c.wagon.id, [...(byWagon.get(c.wagon.id) ?? []), c])
   }
 
@@ -84,7 +84,7 @@ export function tripWagonMarks(card: TrainCard, trip: number, moment: MarksMomen
   for (const [wagon, list] of byWagon) {
     const inside = present.has(wagon)
     // произошло ли событие к моменту; у записей самого момента — по тому, есть ли вагон в составе
-    const applied = (c: TrainChange) => {
+    const applied = (c: CompositionChange) => {
       if (isWaiting(c) && !moment.planView) return false
       const time = timeOf(c)
       return time < moment.at || (time === moment.at && inside === isAttach(c))
@@ -114,7 +114,7 @@ export function tripWagonMarks(card: TrainCard, trip: number, moment: MarksMomen
   return res
 }
 
-function markOf(c: TrainChange, applied: boolean): WagonMark {
+function markOf(c: CompositionChange, applied: boolean): WagonMark {
   const attach = isAttach(c)
   const muted = !applied || isWaiting(c)
   if (isWaiting(c) || (!applied && c.planDt)) {

@@ -57,7 +57,7 @@ export function wagonBadge(user: CurrentUser | null, w: RequestWagon, withTrip: 
   const trip = user?.trip
   if (!trip) return ''
   if (trip.crewDutyType === CrewDuty.CONDUCTOR && trip.wagons.includes(w.number)) return t('Ваш вагон')
-  return withTrip && w.trip?.id === trip.id ? t('Ваш рейс') : ''
+  return withTrip && w.tripRoute?.trip === trip.id ? t('Ваш рейс') : ''
 }
 
 /** Заявка, примечание или фото поступили на сервер более чем через минуту после создания: это показывается. */

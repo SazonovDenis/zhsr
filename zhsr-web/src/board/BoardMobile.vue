@@ -151,7 +151,7 @@ const emit = defineEmits<{
 
 const subtitle = computed(() =>
   props.trip
-    ? `№ ${props.trip.trainNumber} • ${t('отправление {day} в {time}', { day: fmtDay(props.trip.planned), time: fmtTime(props.trip.planned) })}`
+    ? `№ ${props.trip.routeNumber} • ${t('отправление {day} в {time}', { day: fmtDay(props.trip.planned), time: fmtTime(props.trip.planned) })}`
     : '',
 )
 </script>

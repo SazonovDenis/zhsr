@@ -59,7 +59,7 @@ import { shownError } from '@/shared/errors'
 import { dayStart } from '@/shared/format'
 import ActCancelDialog from '../acts/ActCancelDialog.vue'
 import ChangeUndoDialog from '../trains/ChangeUndoDialog.vue'
-import { TrainWagonChangeType } from '@/shared/constants/TrainWagonChange'
+import { TripRouteWagonChangeType } from '@/shared/constants/TripRouteWagonChange'
 import DesktopFrame from '../frame/DesktopFrame.vue'
 import type { JournalRow } from './journalColumns'
 import { journalColumns } from './journalColumns'
@@ -148,7 +148,7 @@ async function undo(row: JournalRow) {
   const done = await openDialog<true>(ChangeUndoDialog, {
     change: {
       id: row.act,
-      changeType: attach ? TrainWagonChangeType.ATTACH : TrainWagonChangeType.DETACH,
+      changeType: attach ? TripRouteWagonChangeType.ATTACH : TripRouteWagonChangeType.DETACH,
       plan: null,
       wagon: { number: props.number },
     },

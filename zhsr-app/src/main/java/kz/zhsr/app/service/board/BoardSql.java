@@ -26,48 +26,49 @@ final class BoardSql {
     }
 
     /**
-     * Пассажирские рейсы, которые останавливаются на станции и могут быть на табло: плановое отправление в периоде и
-     * все рейсы в пути. Параметры: station, passenger, from, to, inProgress.
+     * Пассажирские маршруты рейса, которые останавливаются на станции и могут быть на табло: плановое отправление в
+     * периоде и все маршруты рейса в пути. Параметры: station, passenger, from, to, inProgress.
      */
     static String stationTrips() {
         return """
-                select trip.id, trip.route, trip.train, trip.trip_status_type, trip.planned_dt, trip.departed_dt,
-                       trip.arrived_dt
-                from trip
-                join route on route.id = trip.route
+                select trip_route.id, trip_route.route, trip_route.trip_status_type, trip_route.planned_dt,
+                       trip_route.departed_dt, trip_route.arrived_dt
+                from trip_route
+                join route on route.id = trip_route.route
                 where route.transport_type = :passenger
-                  and (trip.planned_dt >= :from and trip.planned_dt < :to or trip.trip_status_type = :inProgress)
+                  and (trip_route.planned_dt >= :from and trip_route.planned_dt < :to
+                       or trip_route.trip_status_type = :inProgress)
                   and exists (select 1
                               from route_station
-                              where route_station.route = trip.route and route_station.station = :station
+                              where route_station.route = trip_route.route and route_station.station = :station
                                 and route_station.have_stop)
-                order by trip.planned_dt, trip.id""";
+                order by trip_route.planned_dt, route.route_number""";
     }
 
-    /** Пассажирские рейсы в пути, у которых есть поезд. Параметры: passenger, inProgress. */
+    /** Пассажирские маршруты рейса в пути. Параметры: passenger, inProgress. */
     static String activeTrips() {
         return """
-                select trip.id, trip.route, trip.train, trip.trip_status_type, trip.planned_dt, trip.departed_dt,
-                       trip.arrived_dt
-                from trip
-                join route on route.id = trip.route
-                where route.transport_type = :passenger and trip.trip_status_type = :inProgress
-                  and trip.departed_dt is not null and trip.arrived_dt is null and trip.train is not null
-                order by trip.planned_dt, trip.id""";
+                select trip_route.id, trip_route.route, trip_route.trip_status_type, trip_route.planned_dt,
+                       trip_route.departed_dt, trip_route.arrived_dt
+                from trip_route
+                join route on route.id = trip_route.route
+                where route.transport_type = :passenger and trip_route.trip_status_type = :inProgress
+                  and trip_route.departed_dt is not null and trip_route.arrived_dt is null
+                order by trip_route.planned_dt, route.route_number""";
     }
 
     /**
-     * Положения поездов рейсов от отправления до прибытия (до to, если рейс не прибыл): id рейса, dt, x, y по рейсу и
-     * времени. Параметры: trips, to.
+     * Положения составов маршрутов рейса от отправления до прибытия (до to, если не прибыл): id маршрута рейса, dt, x,
+     * y по маршруту рейса и времени. Параметры: trips - маршруты рейса, to.
      */
     static String tripPoints() {
         return """
-                select trip.id, train_geo_location.dt, train_geo_location.x, train_geo_location.y
-                from trip
-                join train_geo_location on train_geo_location.train = trip.train
-                     and train_geo_location.dt >= trip.departed_dt
-                     and train_geo_location.dt <= coalesce(trip.arrived_dt, :to)
-                where trip.id = any(:trips)
-                order by trip.id, train_geo_location.dt""";
+                select trip_route.id, trip_route_geo_location.dt, trip_route_geo_location.x, trip_route_geo_location.y
+                from trip_route
+                join trip_route_geo_location on trip_route_geo_location.trip_route = trip_route.id
+                     and trip_route_geo_location.dt >= trip_route.departed_dt
+                     and trip_route_geo_location.dt <= coalesce(trip_route.arrived_dt, :to)
+                where trip_route.id = any(:trips)
+                order by trip_route.id, trip_route_geo_location.dt""";
     }
 }

@@ -4,8 +4,8 @@ import kz.kis.kiscore.model.DbRec;
 import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.Db;
 import kz.kis.kisdbtools.repository.DbRecMapper;
-import kz.zhsr.app.constants.TrainWagonChangeType;
-import kz.zhsr.app.dto.train.WagonBusy;
+import kz.zhsr.app.constants.TripRouteWagonChangeType;
+import kz.zhsr.app.dto.composition.WagonBusy;
 import kz.zhsr.app.dto.trip.CouplingWagon;
 import kz.zhsr.app.dto.trip.TripCrew;
 import kz.zhsr.core.constants.LocationType;
@@ -20,8 +20,8 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
- * Прицепка и отцепка в рейсе сразу, без плана (Ф-АКТ-01): список вагонов и оформление. Права и проверки - в
- * {@link TrainService}: начальник поезда рейса, мастер депо станции маршрута, администратор; рейс в статусе
+ * Прицепка и отцепка в маршруте рейса сразу, без плана (Ф-АКТ-01): список вагонов и оформление. Права и проверки - в
+ * {@link CompositionService}: ЛНП рейса, мастер депо станции маршрута, администратор; маршрут рейса в статусе
  * «выполняется», промежуточная остановка.
  */
 @Service
@@ -30,13 +30,13 @@ public class CouplingService {
     /**
      * Прицепка или отцепка в рейсе.
      *
-     * @param changeType     вид: константы TrainWagonChangeType
+     * @param changeType     вид: константы TripRouteWagonChangeType
      * @param routeStation   промежуточная остановка маршрута (route_station)
      * @param comment        основания, примечания (приказ, причина); может быть пусто
      * @param wagons         id вагонов
      * @param time           фактическое время, ISO с часовым поясом; null - сейчас
-     * @param seq            прицепка: позиция первого вагона в поезде, с 1; null - в конец
-     * @param nums           прицепка: номера вагонов в поезде, по одному на вагон; null (весь список или номер) -
+     * @param seq            прицепка: позиция первого вагона в составе маршрута рейса, с 1; null - в конец
+     * @param nums           прицепка: номера вагонов в составе, по одному на вагон; null (весь список или номер) -
      *                       номер по порядку
      * @param responsibleUsrs ответственные за вагоны; пусто - не назначены
      */
@@ -46,30 +46,31 @@ public class CouplingService {
 
     private final Db db;
     private final TripService tripService;
-    private final TrainService trainService;
+    private final CompositionService compositionService;
     private final RefResolver refResolver;
     private final SectionService sectionService;
 
-    public CouplingService(Db db, TripService tripService, TrainService trainService, RefResolver refResolver,
+    public CouplingService(Db db, TripService tripService, CompositionService compositionService,
+                           RefResolver refResolver,
                            SectionService sectionService) {
         this.sectionService = sectionService;
         this.db = db;
         this.tripService = tripService;
-        this.trainService = trainService;
+        this.compositionService = compositionService;
         this.refResolver = refResolver;
     }
 
     /**
-     * Вагоны для прицепки или отцепки: для отцепки - которые едут в поезде рейса, по позиции; для прицепки - узла
-     * станции (станции участка, их депо и парков отстоя). Прицепить можно только вагон на самой станции, не занятый в
-     * другом поезде.
+     * Вагоны для прицепки или отцепки: для отцепки - которые едут в составе маршрута рейса, по позиции; для прицепки -
+     * узла станции (станции участка, их депо и парков отстоя). Прицепить можно только вагон на самой станции, не
+     * занятый в другом маршруте рейса.
      *
      * @param station станция остановки; для отцепки не нужна
      */
-    public List<CouplingWagon> wagons(long id, int type, Long station) throws Exception {
-        tripService.requireTrip(id);
-        if (type == TrainWagonChangeType.DETACH) {
-            return tripService.load(id).getWagons().stream()
+    public List<CouplingWagon> wagons(long tripRoute, int type, Long station) throws Exception {
+        tripService.requireRoute(tripRoute);
+        if (type == TripRouteWagonChangeType.DETACH) {
+            return tripService.loadRoute(tripRoute).getWagons().stream()
                     .filter(TripCrew.Wagon::isRiding)
                     .map(w -> {
                         CouplingWagon c = new CouplingWagon();
@@ -85,7 +86,7 @@ public class CouplingService {
                         return c;
                     }).toList();
         }
-        if (type != TrainWagonChangeType.ATTACH) {
+        if (type != TripRouteWagonChangeType.ATTACH) {
             throw ApiException.badRequest("Неизвестный вид изменения");
         }
         if (station == null) {
@@ -97,7 +98,7 @@ public class CouplingService {
         params.put("section", node.section());
         List<DbRec> recs = db.loadSql(TripSql.attachCandidates(), params);
         List<CouplingWagon> res = DbRecMapper.toList(recs, CouplingWagon.class);
-        Map<String, WagonBusy> busy = trainService.factBusy(res.stream().map(CouplingWagon::getWagon).toList())
+        Map<String, WagonBusy> busy = compositionService.factBusy(res.stream().map(CouplingWagon::getWagon).toList())
                 .stream().collect(Collectors.toMap(WagonBusy::getNumber, b -> b, (a, b) -> a));
         for (CouplingWagon w : res) {
             w.setBusy(busy.get(w.getNumber()));
@@ -110,27 +111,23 @@ public class CouplingService {
     }
 
     /**
-     * Прицепить или отцепить вагоны в рейсе фактом. Отцепленный вагон встаёт на станцию остановки, «в простое», и
-     * снимается с проводников; они остаются на рейсе. Прицепленный вагон уходит «в рейс», «в пути», и входит в поезд
-     * рейса. Ответственные - выбранные; пусто - не назначены.
+     * Прицепить или отцепить вагоны в маршруте рейса фактом. Отцепленный вагон встаёт на станцию остановки, «в
+     * простое», выходит из поезда и снимается с проводников; они остаются в рейсе. Прицепленный вагон уходит «в рейс»,
+     * «в пути», и входит в поезд маршрута рейса. Ответственные - выбранные; пусто - не назначены.
      */
     @Transactional
-    public TripCrew couple(long id, CouplingBody body) throws Exception {
-        DbRec trip = tripService.requireTrip(id);
-        Long train = trip.getLong("train");
-        if (train == null) {
-            throw ApiException.conflict("Поезд рейса не назначен");
-        }
-        TrainService.ChangeBody change = new TrainService.ChangeBody(body.wagons(), body.nums(), true, body.time(), null,
-                body.routeStation(), body.seq(), body.comment(), body.responsibleUsrs());
-        if (body.changeType() == TrainWagonChangeType.ATTACH) {
-            trainService.attach(train, change);
-        } else if (body.changeType() == TrainWagonChangeType.DETACH) {
-            trainService.detach(train, change);
+    public TripCrew couple(long tripRoute, CouplingBody body) throws Exception {
+        tripService.requireRoute(tripRoute);
+        CompositionService.ChangeBody change = new CompositionService.ChangeBody(body.wagons(), body.nums(), true,
+                body.time(), body.routeStation(), body.seq(), body.comment(), body.responsibleUsrs());
+        if (body.changeType() == TripRouteWagonChangeType.ATTACH) {
+            compositionService.attach(tripRoute, change);
+        } else if (body.changeType() == TripRouteWagonChangeType.DETACH) {
+            compositionService.detach(tripRoute, change);
         } else {
             throw ApiException.badRequest("Неизвестный вид изменения");
         }
-        return tripService.load(id);
+        return tripService.loadRoute(tripRoute);
     }
 
 }

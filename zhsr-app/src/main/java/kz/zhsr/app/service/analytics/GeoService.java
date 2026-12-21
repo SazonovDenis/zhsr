@@ -7,7 +7,7 @@ import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
-import kz.zhsr.app.constants.TrainWagonPlanStatus;
+import kz.zhsr.app.constants.TripRouteWagonPlanStatus;
 import kz.zhsr.app.constants.WagonResponsibleKind;
 import kz.zhsr.app.constants.WagonResponsiblePlanStatus;
 import kz.zhsr.app.constants.WagonResponsibleTripPoint;
@@ -18,16 +18,15 @@ import kz.zhsr.app.dto.analytics.GeoResponsible;
 import kz.zhsr.app.dto.analytics.GeoRoute;
 import kz.zhsr.app.dto.analytics.GeoState;
 import kz.zhsr.app.dto.analytics.GeoTrip;
-import kz.zhsr.app.dto.ref.TripRef;
+import kz.zhsr.app.dto.ref.TripRouteRef;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.ref.WagonRef;
 import kz.zhsr.app.service.ApiException;
 import kz.zhsr.app.service.StageService;
-import kz.zhsr.app.service.TrainJournal;
-import kz.zhsr.app.service.TrainJournalStore;
+import kz.zhsr.app.service.TripRouteJournalStore;
 import kz.zhsr.core.constants.CrewDuty;
 import kz.zhsr.core.constants.RoleType;
-import kz.zhsr.core.constants.TrainWagonKind;
+import kz.zhsr.core.constants.TripRouteWagonKind;
 import kz.zhsr.core.constants.TripStatus;
 import org.springframework.stereotype.Service;
 
@@ -43,8 +42,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Карты «Текущие рейсы» и поезда: ход рейсов по координатам поезда и данные для расчёта циклов рейсов - записи прицепок
- * и отцепок, расположение вагонов и приписка проводников. Где на карте поезд, вагоны и проводники на момент, считает
+ * Карты «Текущие рейсы» и рейса: ход маршрутов рейса по координатам состава и данные маршрутов рейса - записи прицепок
+ * и отцепок, расположение вагонов и приписка проводников. Где на карте состав, вагоны и проводники на момент, считает
  * фронтенд.
  */
 @Service
@@ -52,10 +51,6 @@ public class GeoService {
 
     /** Роли, которым видны только свои рейсы: сотрудник без других ролей. */
     private static final Set<Long> OWN_TRIP_ROLES = Set.of(RoleType.CONDUCTOR, RoleType.PEM, RoleType.LNP);
-
-    /** Состояния рейсов цикла. */
-    private static final List<Long> CYCLE_STATES = List.of(TripStatus.PLANNED, TripStatus.IN_PROGRESS,
-            TripStatus.DONE);
 
     /** Наибольшая скорость поезда, км в минуту: дальше по линии следующая точка хода не ищется. */
     private static final double MAX_KM_PER_MINUTE = 3;
@@ -66,17 +61,15 @@ public class GeoService {
     private final Db db;
     private final CurrentUserService currentUserService;
     private final StageService stageService;
-    private final TrainJournal trainJournal;
     private final RefResolver refResolver;
-    private final TrainJournalStore journalStore;
+    private final TripRouteJournalStore journalStore;
 
     public GeoService(Db db, CurrentUserService currentUserService, StageService stageService,
-                      TrainJournal trainJournal, RefResolver refResolver, TrainJournalStore journalStore) {
+                      RefResolver refResolver, TripRouteJournalStore journalStore) {
         this.journalStore = journalStore;
         this.db = db;
         this.currentUserService = currentUserService;
         this.stageService = stageService;
-        this.trainJournal = trainJournal;
         this.refResolver = refResolver;
     }
 
@@ -99,25 +92,30 @@ public class GeoService {
     }
 
     /**
-     * Карта поезда (GET /trains/{id}/geo): все рейсы поезда в плане, в пути и выполненные с формирования поезда по
-     * текущее время. Видимость рейсов - как у {@link #chart}.
+     * Карта рейса маршрута рейса (GET /trip-routes/{id}/geo): неотменённые маршруты рейса с планового отправления рейса
+     * по текущее время (не раньше прибытия последнего). Видимость - как у {@link #chart}.
      *
-     * @throws ApiException 404 - нет поезда
+     * @throws ApiException 404 - нет маршрута рейса
      */
-    public GeoChart trainChart(long train) throws Exception {
-        DbRec rec = db.loadRec("train", train);
+    public GeoChart tripRouteChart(long tripRoute) throws Exception {
+        DbRec rec = db.loadRec("trip_route", tripRoute);
         if (rec == null) {
-            throw ApiException.notFound("Поезд не найден");
+            throw ApiException.notFound("Маршрут рейса не найден");
         }
+        List<GeoTrip> trips = visible(db.loadSql(GeoSql.tripRoutes(),
+                Map.of("trip", rec.getLong("trip"), "cancelled", TripStatus.CANCELLED), GeoTrip.class));
         OffsetDateTime now = OffsetDateTime.now();
-        OffsetDateTime dbeg = rec.getDateTimeTZ("dbeg");
-        OffsetDateTime from = dbeg.isBefore(now) ? dbeg : now.minusMinutes(1);
-
-        List<GeoTrip> trips = visible(db.loadSql(GeoSql.trainTrips(),
-                Map.of("trains", List.of(train), "states", CYCLE_STATES), GeoTrip.class));
+        OffsetDateTime from = trips.stream().map(GeoTrip::getPlannedDt).min(Comparator.naturalOrder()).orElse(now);
+        OffsetDateTime to = trips.stream().map(GeoTrip::getArrival).max(Comparator.naturalOrder()).orElse(now);
+        if (to.isBefore(now)) {
+            to = now;
+        }
+        if (!from.isBefore(to)) {
+            from = to.minusMinutes(1);
+        }
         List<GeoRoute> routes = trips.isEmpty() ? List.of() : db.loadSql(GeoSql.routesById(),
                 Map.of("routes", trips.stream().map(GeoTrip::getRoute).distinct().toList()), GeoRoute.class);
-        return build(from, now, routes, trips, true);
+        return build(from, to, routes, trips, true);
     }
 
     private List<GeoTrip> visible(List<GeoTrip> trips) throws Exception {
@@ -127,7 +125,7 @@ public class GeoService {
         }
         Set<Long> own = new HashSet<>();
         db.loadList("trip_crew", Map.of("usr", user.id())).forEach(r -> own.add(r.getLong("trip")));
-        return trips.stream().filter(trip -> own.contains(trip.getId())).toList();
+        return trips.stream().filter(trip -> own.contains(trip.getTrip())).toList();
     }
 
     private GeoChart build(OffsetDateTime from, OffsetDateTime to, List<GeoRoute> routes, List<GeoTrip> trips,
@@ -137,10 +135,9 @@ public class GeoService {
         List<GeoLocation> locations = List.of();
         List<GeoResponsible> responsibles = List.of();
         if (details && !trips.isEmpty()) {
-            Set<Long> trains = new HashSet<>();
-            trips.forEach(trip -> trains.add(trip.getTrain().getId()));
-            fillCycles(trips, trains);
-            states = db.loadList("train_wagon", Map.of("train", trains), GeoState.class);
+            fillChanges(trips);
+            states = db.loadList("trip_route_wagon", Map.of("trip_route",
+                    trips.stream().map(GeoTrip::getId).toList()), GeoState.class);
             Set<Long> wagons = new HashSet<>();
             states.forEach(state -> wagons.add(state.getWagon()));
             trips.forEach(trip -> trip.getChanges().forEach(change -> wagons.add(change.getWagon().getId())));
@@ -160,99 +157,55 @@ public class GeoService {
         Map<Long, RouteLine> lines = addLines(routes);
         List<Long> departed = trips.stream().filter(trip -> trip.getDepartedDt() != null).map(GeoTrip::getId).toList();
         Map<Long, List<DbRec>> points = departed.isEmpty() ? Map.of() : UtDb.collectGroupBy_records(
-                db.loadSql(GeoSql.tripPoints(), Map.of("trips", departed, "to", to)), "trip");
+                db.loadSql(GeoSql.tripPoints(), Map.of("tripRoutes", departed, "to", to)), "trip_route");
         for (GeoTrip trip : trips) {
             trip.setTrack(track(trip, lines.get(trip.getRoute()), points.getOrDefault(trip.getId(), List.of()), from));
         }
     }
 
     /**
-     * Записать в рейсы начала циклов, записи циклов и проводников. Цикл считается по всем рейсам поезда, и не вошедшим в
-     * отбор.
+     * Записать в маршруты рейса их записи (факты и ожидающие планы прицепок и отцепок) и проводников рейса. Ожидающий
+     * план действует не раньше последнего факта маршрута рейса.
      */
-    private void fillCycles(List<GeoTrip> trips, Set<Long> trains) throws Exception {
+    private void fillChanges(List<GeoTrip> trips) throws Exception {
         Map<Long, GeoTrip> shown = new HashMap<>();
         trips.forEach(trip -> shown.put(trip.getId(), trip));
-        List<GeoTrip> all = db.loadSql(GeoSql.trainTrips(), Map.of("trains", trains, "states", CYCLE_STATES),
-                GeoTrip.class);
-        OffsetDateTime now = OffsetDateTime.now();
-        for (long train : trains) {
-            // по порядку отправления
-            List<GeoTrip> ordered = all.stream().filter(trip -> trip.getTrain().getId() == train).toList();
-            if (ordered.isEmpty()) {
+        List<DbRec> journal = journalStore.wagonChanges(Map.of("trip_route", List.copyOf(shown.keySet())));
+        Map<Long, OffsetDateTime> times = new HashMap<>();
+        Map<Long, OffsetDateTime> lastFacts = new HashMap<>();
+        for (DbRec r : journal) {
+            times.put(r.getLong("id"), r.getDateTimeTZ("dt"));
+            if (r.getInt("kind") == TripRouteWagonKind.FACT) {
+                lastFacts.merge(r.getLong("trip_route"), r.getDateTimeTZ("dt"), (x, y) -> x.isAfter(y) ? x : y);
+            }
+        }
+        for (DbRec rec : journal) {
+            boolean fact = rec.getInt("kind") == TripRouteWagonKind.FACT;
+            if (!fact && UtCnv.toLong(rec.get("plan_status")) != TripRouteWagonPlanStatus.WAITING) {
                 continue;
             }
-            List<OffsetDateTime> ends = ordered.stream().map(trip -> expectedArrival(trip, now)).toList();
-            for (int i = 1; i < ordered.size(); i++) {
-                GeoTrip trip = shown.get(ordered.get(i).getId());
-                if (trip != null) {
-                    trip.setCycleStart(ends.get(i - 1));
-                }
-            }
-            OffsetDateTime lastFact = trainJournal.lastFact(train);
-            List<DbRec> journal = journalStore.wagonChanges(Map.of("train", train));
-            Map<Long, OffsetDateTime> times = new HashMap<>();
-            journal.forEach(r -> times.put(r.getLong("id"), r.getDateTimeTZ("dt")));
-            for (DbRec rec : journal) {
-                boolean fact = rec.getInt("kind") == TrainWagonKind.FACT;
-                if (!fact && UtCnv.toLong(rec.get("plan_status")) != TrainWagonPlanStatus.WAITING) {
-                    continue;
-                }
-                OffsetDateTime dt = rec.getDateTimeTZ("dt");
-                OffsetDateTime moment = !fact && lastFact != null && dt.isBefore(lastFact) ? lastFact : dt;
-                GeoTrip trip = shown.get(ordered.get(cycleOf(ordered, ends, rec.getLong("trip"), moment))
-                        .getId());
-                if (trip != null) {
-                    GeoChange change = toChange(rec, moment);
-                    Long plan = rec.getLong("plan");
-                    change.setPlanDt(!fact ? dt : plan == null ? null : times.get(plan));
-                    trip.getChanges().add(change);
-                }
-            }
+            OffsetDateTime dt = rec.getDateTimeTZ("dt");
+            OffsetDateTime lastFact = lastFacts.get(rec.getLong("trip_route"));
+            OffsetDateTime moment = !fact && lastFact != null && dt.isBefore(lastFact) ? lastFact : dt;
+            GeoChange change = toChange(rec, moment);
+            Long plan = rec.getLong("trip_route_wagon_change_plan");
+            change.setPlanDt(!fact ? dt : plan == null ? null : times.get(plan));
+            shown.get(rec.getLong("trip_route")).getChanges().add(change);
         }
         for (GeoTrip trip : trips) {
             trip.getChanges().sort(Comparator.comparing(GeoChange::getMoment).thenComparingLong(GeoChange::getId));
         }
+        Map<Long, List<GeoTrip>> byTrip = new HashMap<>();
+        trips.forEach(trip -> byTrip.computeIfAbsent(trip.getTrip(), k -> new ArrayList<>()).add(trip));
         for (DbRec rec : db.loadList("trip_crew",
-                Map.of("trip", shown.keySet(), "crew_duty_type", CrewDuty.CONDUCTOR))) {
-            List<UserRef> conductors = shown.get(rec.getLong("trip")).getConductors();
+                Map.of("trip", List.copyOf(byTrip.keySet()), "crew_duty_type", CrewDuty.CONDUCTOR))) {
             long usr = rec.getLong("usr");
-            if (conductors.stream().noneMatch(x -> x.getId() == usr)) {
-                conductors.add(new UserRef(usr));
+            for (GeoTrip trip : byTrip.get(rec.getLong("trip"))) {
+                if (trip.getConductors().stream().noneMatch(x -> x.getId() == usr)) {
+                    trip.getConductors().add(new UserRef(usr));
+                }
             }
         }
-    }
-
-    /**
-     * Номер рейса, в цикл которого входит запись: рейс записи; у записи вне рейса - первый рейс, который прибывает не
-     * раньше неё, а после прибытия всех - последний.
-     */
-    private static int cycleOf(List<GeoTrip> ordered, List<OffsetDateTime> ends, Long trip, OffsetDateTime moment) {
-        for (int i = 0; trip != null && i < ordered.size(); i++) {
-            if (ordered.get(i).getId() == trip) {
-                return i;
-            }
-        }
-        for (int i = 0; i < ordered.size(); i++) {
-            if (!moment.isAfter(ends.get(i))) {
-                return i;
-            }
-        }
-        return ordered.size() - 1;
-    }
-
-    /**
-     * Прибытие рейса: фактическое; у неприбывшего - плановое со сдвигом на опоздание отправления (у неотправленного - на
-     * просрочку отправления), но не раньше now.
-     */
-    private static OffsetDateTime expectedArrival(GeoTrip trip, OffsetDateTime now) {
-        if (trip.getArrivedDt() != null) {
-            return trip.getArrivedDt();
-        }
-        OffsetDateTime departure = trip.getDepartedDt() != null ? trip.getDepartedDt()
-                : now.isAfter(trip.getPlannedDt()) ? now : trip.getPlannedDt();
-        OffsetDateTime res = trip.getArrival().plus(Duration.between(trip.getPlannedDt(), departure));
-        return res.isAfter(now) ? res : now;
     }
 
     private static GeoChange toChange(DbRec rec, OffsetDateTime moment) {
@@ -263,7 +216,7 @@ public class GeoService {
         res.setChangeType(rec.getInt("change_type"));
         res.setDt(rec.getDateTimeTZ("dt"));
         res.setMoment(moment);
-        res.setStation(rec.getLong("station"));
+        res.setStation(rec.getLong("place_station"));
         return res;
     }
 
@@ -281,7 +234,7 @@ public class GeoService {
             location.setDend(rec.getDateTimeTZ("dend"));
             Long depot = rec.getLong("depot");
             Long yard = rec.getLong("yard");
-            Long trip = rec.getLong("trip");
+            Long trip = rec.getLong("trip_route");
             location.setDepot(depot);
             location.setYard(yard);
             location.setStation(rec.getLong("station"));
@@ -290,7 +243,7 @@ public class GeoService {
                 location.setX(point[0]);
                 location.setY(point[1]);
             }
-            location.setTrip(trip == null ? null : new TripRef(trip));
+            location.setTripRoute(trip == null ? null : new TripRouteRef(trip));
             res.add(location);
         }
         return res;
@@ -315,12 +268,15 @@ public class GeoService {
     }
 
     private static String stageKey(DbRec rec) {
-        return rec.getLong("wagon") + ":" + rec.getLong("trip") + ":" + rec.getLong("trip_point");
+        return rec.getLong("wagon") + ":" + rec.getLong("trip_route") + ":" + rec.getLong("trip_point");
     }
 
-    /** Плановое время стадии рейса факта ответственных; null - факт вне стадии или рейса нет среди trips. */
+    /**
+     * Плановое время стадии маршрута рейса факта ответственных; null - факт вне стадии или маршрута рейса нет среди
+     * trips.
+     */
     private static OffsetDateTime stageTime(DbRec rec, Map<String, OffsetDateTime> done, List<GeoTrip> trips) {
-        Long trip = rec.getLong("trip");
+        Long trip = rec.getLong("trip_route");
         Long point = rec.getLong("trip_point");
         if (trip == null || point == null) {
             return null;
@@ -343,7 +299,7 @@ public class GeoService {
             return List.of();
         }
         List<DbRec> all = db.loadList("wagon_responsible", Map.of("wagon", wagons));
-        // отработанные планы по вагону, рейсу и стадии
+        // отработанные планы по вагону, маршруту рейса и стадии
         Map<String, OffsetDateTime> done = new HashMap<>();
         all.stream()
                 .filter(rec -> rec.getInt("kind") == WagonResponsibleKind.PLAN

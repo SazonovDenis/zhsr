@@ -1,15 +1,19 @@
 <template>
+  <!-- у каждого неотправленного маршрута рейса (и маршрута в пути) — своя строка плашек; маршрутов несколько — с номером -->
   <div class="cell-trip-readiness">
-    <ReadinessChip
-      v-for="item in items"
-      :key="item.key"
-      :level="item.level"
-      :title="item.title"
-      :icon="ICONS[item.key]?.icon"
-      :svg="ICONS[item.key]?.svg"
-    >
-      {{ item.text }}
-    </ReadinessChip>
+    <div v-for="line in lines" :key="line.id" class="cell-trip-readiness__line">
+      <span v-if="lines.length > 1" class="cell-trip-readiness__number">{{ line.number }}</span>
+      <ReadinessChip
+        v-for="item in line.items"
+        :key="item.key"
+        :level="item.level"
+        :title="item.title"
+        :icon="ICONS[item.key]?.icon"
+        :svg="ICONS[item.key]?.svg"
+      >
+        {{ item.text }}
+      </ReadinessChip>
+    </div>
   </div>
 </template>
 
@@ -17,7 +21,7 @@
 import { computed } from 'vue'
 
 import { CheckTemplateCode } from '@/api/checks'
-import type { TripRow } from '@/api/trips'
+import type { TripReadiness, TripRow } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import ReadinessChip from '@/shared/components/ReadinessChip.vue'
 import type { IconName } from '@/shared/icons/icons'
@@ -29,15 +33,20 @@ import { formatWagons } from '@/shared/format'
 import { openRequestsText } from '@/shared/requests/openRequests'
 import { chipType, wagonProblemText } from '@/shared/trains/wagonProblemText'
 import { crewCheckCodes } from '@/shared/trips/crewCheckCodes'
+import { normText } from '@/shared/trips/wagonNorm'
 import { PROBLEM_ICONS, ReadinessIcon, ReadinessSvg } from '@/shared/trips/readinessIcons'
 import { currentUser } from '@/shared/user'
 
 /**
- * Готовность рейса к отправлению: пункты цветными чипами трёх уровней (ReadinessLevel) — выполнен (зелёный), проблема
- * (жёлтый: рейс отправиться может) или проблема, мешающая отправлению (красный: не назначен поезд, в нём нет вагонов,
- * неготовность вагона — в другом участке, на другой станции, в другом поезде, нужна передача, — нет ЛНП, ПЭМ или ни одного проводника), невыполненный — с причиной и числом вагонов; разное состояние — разными плашками (например, «Нет ПЭМ» и «Назначен ЛНП»), одинаковое — одной.
- * Данные пунктов присылает сервер (TripReadiness) у рейсов в статусе «План» и «Выполняется», тексты строит ячейка: у
- * выполняющегося рейса пункта о том, где вагоны, нет, из неготовностей вагонов — только занятость в другом поезде. У
+ * Готовность маршрутов рейса к отправлению (Ф-РЕЙ-00): у каждого неотправленного маршрута рейса — строка пунктов
+ * цветными чипами трёх уровней (ReadinessLevel) — выполнен (зелёный), проблема (жёлтый: маршрут рейса отправиться
+ * может) или проблема, мешающая отправлению (красный: в составе нет вагонов, неготовность вагона — в другом участке, на
+ * другой станции, в другом рейсе, нужна передача, — нет ЛНП, ПЭМ или ни одного проводника); у маршрута рейса, который
+ * отправляется не следующим, красные плашки — жёлтые. Невыполненный пункт — с причиной и числом вагонов; разное
+ * состояние — разными плашками (например, «Нет ПЭМ» и «Назначен ЛНП»), одинаковое — одной. Норма вагонов маршрута —
+ * «Не по норме» жёлтой или «Вагоны по норме» зелёной; у маршрута без нормы пункта нет.
+ * Данные пунктов присылает сервер (TripReadiness) у маршрутов рейса в статусе «План» и «Выполняется», тексты строит
+ * ячейка: у выполняющегося пункта о том, где вагоны, нет, из неготовностей вагонов — только занятость в другом рейсе. У
  * рейсов в других статусах ячейка пустая. Справочники Station, Depot, Yard и LocationKind готовит владелец таблицы.
  * Медику и инструктору (без других ролей) — только пункты бригады: ПЭМ и ЛНП, проводники и своя проверка бригады
  * (медику — медосмотр, инструктору — инструктаж).
@@ -48,7 +57,7 @@ const PROBLEM_CHIPS = [
   [WagonProblemType.SECTION, 'В другом участке: {wagons}'],
   [WagonProblemType.STATION, 'На другой станции: {wagons}'],
   [WagonProblemType.YARD, 'Нужна передача на станцию: {wagons}'],
-  [WagonProblemType.BUSY, 'В другом поезде: {wagons}'],
+  [WagonProblemType.BUSY, 'В другом рейсе: {wagons}'],
   [WagonProblemType.TAKEN, 'Вагон занят: {wagons}'],
 ] as const
 
@@ -75,7 +84,7 @@ const CREW_KEYS = ['chief', 'pem', 'lnp', 'norm']
 
 /** Значок плашки слева по ключу пункта: material-иконка (icon) или иконка приложения (svg). */
 const ICONS: Record<string, { icon?: string; svg?: IconName }> = {
-  train: { svg: ReadinessSvg.TRAIN },
+  wagonNorm: { svg: ReadinessSvg.WAGONS },
   pending: { icon: ReadinessIcon.PLAN_PENDING },
   done: { svg: ReadinessSvg.WAGONS },
   wagons: { svg: ReadinessSvg.WAGONS },
@@ -100,24 +109,38 @@ interface Item {
   title?: string | undefined
 }
 
-const items = computed<Item[]>(() => {
-  const r = props.row.readiness
-  if (!r) return []
-  const inTrip = props.row.tripStatusType === TripStatus.IN_PROGRESS
+/** Строки плашек: маршруты рейса в пути и неотправленные, по порядку; у следующего уровни как есть. */
+const lines = computed(() => {
+  const active = props.row.tripRoutes
+    .filter(
+      (r) => r.readiness && (r.tripStatusType === TripStatus.PLANNED || r.tripStatusType === TripStatus.IN_PROGRESS),
+    )
+    .sort((a, b) => a.seq - b.seq)
+  const next = active.find((r) => r.tripStatusType === TripStatus.PLANNED)?.id
+  return active.map((r) => ({
+    id: r.id,
+    number: r.routeNumber,
+    items: itemsOf(
+      r.readiness!,
+      r.tripStatusType === TripStatus.IN_PROGRESS,
+      r.id === next || r.tripStatusType === TripStatus.IN_PROGRESS,
+    ),
+  }))
+})
+
+/** Пункты готовности маршрута рейса; first — маршрут рейса отправляется следующим (иначе красные — жёлтые). */
+function itemsOf(r: TripReadiness, inTrip: boolean, first: boolean): Item[] {
   const res: Item[] = []
-  const add = (key: string, level: number, text: string, title?: string) => res.push({ key, level, text, title })
   const { OK, PROBLEM, CRITICAL } = ReadinessLevel
+  const add = (key: string, level: number, text: string, title?: string) =>
+    res.push({ key, level: !first && level === CRITICAL ? PROBLEM : level, text, title })
 
-  // поезд и планы до отправления: не назначенный поезд — красной плашкой, назначенный — без плашки; не выполненные и
-  // выполненные планы — своими плашками
-  if (!r.train) add('train', CRITICAL, t('Поезд не назначен'))
-  else {
-    if (r.pending.length)
-      add('pending', PROBLEM, t('Не выполнены планы: {wagons}', { wagons: formatWagons(r.pending.length) }))
-    if (r.done.length) add('done', OK, t('Выполнены планы: {wagons}', { wagons: formatWagons(r.done.length) }))
-  }
+  // планы до отправления: не выполненные и выполненные планы — своими плашками
+  if (r.pending.length)
+    add('pending', PROBLEM, t('Не выполнены планы: {wagons}', { wagons: formatWagons(r.pending.length) }))
+  if (r.done.length) add('done', OK, t('Выполнены планы: {wagons}', { wagons: formatWagons(r.done.length) }))
 
-  if (r.train && !inTrip && r.riding === 0) add('wagons', CRITICAL, t('В поезде нет вагонов'))
+  if (!inTrip && r.riding === 0) add('wagons', CRITICAL, t('Нет вагонов'))
   // неготовность вагонов тремя видами: плашка с числом вагонов, подробности — в подсказке
   for (const [type, label] of PROBLEM_CHIPS) {
     const list = r.problems.filter((p) => chipType(p) === type)
@@ -135,6 +158,20 @@ const items = computed<Item[]>(() => {
   // вагон занят не значит, что вагон не на станции
   if (!inTrip && r.riding > 0 && r.problems.every((p) => p.wagonProblemType === WagonProblemType.TAKEN))
     add('wagons', OK, t('Вагоны на станции'))
+
+  // норма вагонов маршрута: у маршрута без нормы пункта нет
+  if (r.wagonNorm) {
+    const short = r.wagonNormShort
+    if (short.length) {
+      const missing = short.reduce((sum, n) => sum + n.quantity - n.actual, 0)
+      add(
+        'wagonNorm',
+        PROBLEM,
+        t('Не по норме: {wagons}', { wagons: formatWagons(missing) }),
+        short.map(normText).join('\n'),
+      )
+    } else add('wagonNorm', OK, t('Вагоны по норме'))
+  }
 
   // ПЭМ и ЛНП: одинаковое состояние — одной плашкой, разное — двумя плашками своего цвета
   if (r.pem && r.lnp) add('chief', OK, t('Назначены ПЭМ и ЛНП'))
@@ -174,13 +211,25 @@ const items = computed<Item[]>(() => {
   }
   const { codes, restricted } = crewCheckCodes(currentUser.value)
   return restricted ? res.filter((x) => CREW_KEYS.includes(x.key) || codes.includes(x.key)) : res
-})
+}
 </script>
 
 <style scoped lang="scss">
 .cell-trip-readiness {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 0.4rem;
+}
+
+.cell-trip-readiness__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.cell-trip-readiness__number {
+  font-size: 0.8rem;
+  font-weight: 600;
 }
 </style>

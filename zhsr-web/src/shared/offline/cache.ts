@@ -6,7 +6,7 @@ import { db } from '@/shared/db/db'
 /**
  * Последние загруженные данные на телефоне (IndexedDB, таблица cache): без связи мобильная часть показывает их.
  *
- *   const { data, stale } = await loadCached(`crew:${id}`, () => fetchTripCrew(id))
+ *   const { data, stale } = await loadCached(`crew:${id}`, () => fetchTripRouteCrew(id))
  *
  * Есть связь — данные загружаются с сервера и сохраняются под ключом. Нет связи (ошибка связи) — берётся сохранённая
  * копия, stale = true, savedAt — когда она сохранена. Копии нет — ошибка связи уходит вызывающему.

@@ -184,7 +184,7 @@ public class StaffService {
 
     private StaffRow row(long id) throws Exception {
         CurrentUser me = currentUserService.get();
-        SqlQuery q = StaffSql.list(new StaffFilter(null, null, null, null, null, null, false, null, null), new ListSort(null, false), true, id);
+        SqlQuery q = StaffSql.list(new StaffFilter(null, null, null, null, null, false, null, null), new ListSort(null, false), true, id);
         List<StaffRow> res = db.loadSql(q.sql(), q.params(), StaffRow.class);
         if (res.isEmpty()) {
             throw ApiException.notFound("Сотрудник не найден");

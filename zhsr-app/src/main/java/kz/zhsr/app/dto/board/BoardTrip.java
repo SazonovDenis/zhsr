@@ -8,8 +8,8 @@ import java.util.List;
 /**
  * Карточка поезда: рейс, его остановки и положение.
  *
- * @param id          рейс (trip.id)
- * @param trainNumber номер поезда (route.train_number)
+ * @param id          маршрут рейса (trip_route.id)
+ * @param routeNumber номер маршрута (route.route_number)
  * @param routeName   название маршрута (route.name)
  * @param planned     плановое отправление с начальной станции
  * @param departed    фактическое отправление; null - ещё не отправился
@@ -21,7 +21,7 @@ import java.util.List;
  * @param stops       остановки по порядку маршрута (станции следования без остановки не входят)
  * @param line        линия маршрута на карте; пусто - линии нет
  */
-public record BoardTrip(long id, String trainNumber, String routeName, OffsetDateTime planned,
+public record BoardTrip(long id, String routeNumber, String routeName, OffsetDateTime planned,
                         OffsetDateTime departed, boolean cancelled, int delayMin, MapPoint position,
                         Double positionKm, int trainStatus, List<BoardStop> stops, List<MapPoint> line) {
     public BoardTrip {

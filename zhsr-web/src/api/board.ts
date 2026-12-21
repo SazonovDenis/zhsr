@@ -36,7 +36,7 @@ export interface BoardRow {
   trip: number
   /** номер остановки станции в маршруте */
   seq: number
-  trainNumber: string
+  routeNumber: string
   routeName: string
   /** станция назначения (табло отправления) или отправления (табло прибытия) */
   city: string
@@ -88,7 +88,7 @@ export interface BoardStop {
 /** Карточка поезда. */
 export interface BoardTrip {
   id: number
-  trainNumber: string
+  routeNumber: string
   routeName: string
   /** плановое отправление с начальной станции */
   planned: string
@@ -111,7 +111,7 @@ export interface BoardTrip {
 /** Поезд на карте. */
 export interface BoardTrain {
   trip: number
-  trainNumber: string
+  routeNumber: string
   routeName: string
   /** положение поезда; не отправившегося — начальная станция */
   point: MapPoint

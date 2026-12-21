@@ -7,8 +7,8 @@ import java.util.List;
 /**
  * Поезд на карте табло.
  *
- * @param trip        рейс (trip.id)
- * @param trainNumber номер поезда (route.train_number)
+ * @param trip        маршрут рейса (trip_route.id)
+ * @param routeNumber номер маршрута (route.route_number)
  * @param routeName   название маршрута (route.name)
  * @param point       положение поезда
  * @param point       положение поезда; не отправившегося - начальная станция
@@ -18,7 +18,7 @@ import java.util.List;
  * @param passed      сколько первых точек route поезд уже проехал
  * @param ahead       точка маршрута чуть впереди поезда по ходу: куда он направлен; null - нет
  */
-public record BoardTrain(long trip, String trainNumber, String routeName, MapPoint point, int delayMin, int status,
+public record BoardTrain(long trip, String routeNumber, String routeName, MapPoint point, int delayMin, int status,
                          List<MapPoint> route, int passed, MapPoint ahead) {
     public BoardTrain {
         route = route == null ? List.of() : List.copyOf(route);

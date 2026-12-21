@@ -1,13 +1,19 @@
 package kz.zhsr.app.service;
 
+import java.util.List;
+
 /**
- * SQL формирования рейса, бригады, отправления и прибытия ({@link TripService}) и прицепки в рейсе
+ * SQL рейса и маршрутов рейса, бригады, отправления и прибытия ({@link TripService}) и прицепки в рейсе
  * ({@link CouplingService}).
  */
 final class TripSql {
 
-    // плановое прибытие: плановое отправление плюс время в пути маршрута (по станциям маршрута, мин)
-    private static final String ARRIVAL = "trip.planned_dt + make_interval(mins => " + RouteSql.DURATION + ") as arrival";
+    // плановое прибытие маршрута рейса: плановое отправление плюс время в пути маршрута (по станциям маршрута, мин)
+    private static final String ARRIVAL = CompositionSql.ARRIVAL + " as arrival";
+
+    // конец дежурства бригады рейса trip_crew.trip: самое позднее фактическое прибытие маршрутов рейса
+    private static final String CREW_END = "(select max(trip_route.arrived_dt) from trip_route"
+            + " where trip_route.trip = trip_crew.trip)";
 
     // старший проводник: текущая категория сотрудника usr
     private static final String SENIOR = "exists (select 1 from usr_category"
@@ -19,66 +25,151 @@ final class TripSql {
     }
 
     /**
-     * Первое изменение после отметки отправления или прибытия: записи журналов вагонов, которые были в поезде в момент
-     * отметки (расположение, состояние, факт ответственных), операции с составом поезда - позже отметки; номер вагона и
-     * время. Записи, которые открыла сама отметка, начинаются временем отметки и не попадают. Параметры: train,
-     * since - время отметки, fact - слой «факт» журнала ответственных, trainFact - слой «факт» участия в поезде и
-     * журнала поезда.
+     * Первое изменение после отметки отправления или прибытия маршрута рейса: записи журналов вагонов, которые были в
+     * составе маршрута рейса в момент отметки (расположение, состояние, факт ответственных), операции с составом
+     * маршрута рейса - позже отметки; номер вагона и время. Записи, которые открыла сама отметка, начинаются временем
+     * отметки и не попадают. Прицепка вагона после прибытия к другому маршруту рейса меняет расположение вагона и тоже
+     * попадает. Параметры: tripRoute, since - время отметки, fact - слой «факт» журнала ответственных, routeFact -
+     * слой «факт» участия в составе и журнала состава.
      */
     static String changesAfter() {
-        String inTrain = """
-                train_wagon.train = :train and train_wagon.kind = :trainFact and train_wagon.dbeg <= :since
-                  and (train_wagon.dend is null or train_wagon.dend > :since)""";
+        String inRoute = """
+                trip_route_wagon.trip_route = :tripRoute and trip_route_wagon.kind = :routeFact
+                  and trip_route_wagon.dbeg <= :since
+                  and (trip_route_wagon.dend is null or trip_route_wagon.dend >= :since)""";
         return """
                 select wagon.number, wagon_location.dbeg
-                from train_wagon
-                join wagon_location on wagon_location.wagon = train_wagon.wagon
-                join wagon on wagon.id = train_wagon.wagon
+                from trip_route_wagon
+                join wagon_location on wagon_location.wagon = trip_route_wagon.wagon
+                join wagon on wagon.id = trip_route_wagon.wagon
                 where %1$s and wagon_location.dbeg > :since
                 union all
                 select wagon.number, wagon_status.dbeg
-                from train_wagon
-                join wagon_status on wagon_status.wagon = train_wagon.wagon
-                join wagon on wagon.id = train_wagon.wagon
+                from trip_route_wagon
+                join wagon_status on wagon_status.wagon = trip_route_wagon.wagon
+                join wagon on wagon.id = trip_route_wagon.wagon
                 where %1$s and wagon_status.dbeg > :since
                 union all
-                select wagon.number, train_wagon_change.dt
-                from train_wagon_change
-                join train_wagon_change_item on train_wagon_change_item.train_wagon_change = train_wagon_change.id
-                join wagon on wagon.id = train_wagon_change_item.wagon
-                where train_wagon_change.train = :train and train_wagon_change.kind = :trainFact
-                  and train_wagon_change.dt > :since
+                select wagon.number, trip_route_wagon_change.dt
+                from trip_route_wagon_change
+                join trip_route_wagon_change_item
+                  on trip_route_wagon_change_item.trip_route_wagon_change = trip_route_wagon_change.id
+                join wagon on wagon.id = trip_route_wagon_change_item.wagon
+                where trip_route_wagon_change.trip_route = :tripRoute and trip_route_wagon_change.kind = :routeFact
+                  and trip_route_wagon_change.dt > :since
+                union all
+                select wagon.number, trip_route_wagon_change.dt
+                from trip_route_wagon
+                join trip_route_wagon_change_item on trip_route_wagon_change_item.wagon = trip_route_wagon.wagon
+                join trip_route_wagon_change
+                  on trip_route_wagon_change.id = trip_route_wagon_change_item.trip_route_wagon_change
+                join wagon on wagon.id = trip_route_wagon.wagon
+                where %1$s and trip_route_wagon_change.kind = :routeFact and trip_route_wagon_change.dt > :since
                 union all
                 select wagon.number, wagon_responsible.dbeg
-                from train_wagon
-                join wagon_responsible on wagon_responsible.wagon = train_wagon.wagon
-                join wagon on wagon.id = train_wagon.wagon
+                from trip_route_wagon
+                join wagon_responsible on wagon_responsible.wagon = trip_route_wagon.wagon
+                join wagon on wagon.id = trip_route_wagon.wagon
                 where %1$s and wagon_responsible.kind = :fact and wagon_responsible.dbeg > :since
                 order by dbeg
                 limit 1
-                """.formatted(inTrain);
+                """.formatted(inRoute);
     }
 
     /**
-     * Рейс с маршрутом и поездом. Параметр: id.
+     * Маршрут рейса с маршрутом. Поля: id, trip, seq, route, route_number, name, trip_status_type, transport_type,
+     * duration, planned_dt, departed_dt, arrived_dt, departure_marked_dt, arrival_marked_dt, departure, arrival.
+     * Параметр: id.
      */
-    static String trip() {
+    static String tripRoute() {
+        return ROUTE_SELECT + " where trip_route.id = :id";
+    }
+
+    /** Маршруты рейса trip по порядку, поля - как у {@link #tripRoute}. Параметр: trip. */
+    static String tripRoutes() {
+        return ROUTE_SELECT + " where trip_route.trip = :trip order by trip_route.seq";
+    }
+
+    /**
+     * Маршруты рейсов trips по порядку для строки рейса ({@link kz.zhsr.app.dto.trip.TripRouteItem}). Параметр: trips.
+     */
+    static String tripRoutesOf() {
         return """
-                select trip.id, trip.route, trip.train, route.train_number, route.name, trip.trip_status_type,
-                       route.transport_type, %1$s as duration, trip.planned_dt, trip.departed_dt,
-                       trip.arrived_dt, trip.departure_marked_dt, trip.arrival_marked_dt,
-                       coalesce(trip.departed_dt, trip.planned_dt) as departure,
-                       %2$s
-                from trip
-                join route on route.id = trip.route
-                where trip.id = :id
-                """.formatted(RouteSql.DURATION, ARRIVAL);
+                select trip_route.id, trip_route.trip, trip_route.seq, trip_route.route, route.route_number,
+                       route.name, route.transport_type, trip_route.trip_status_type, %s as duration, trip_route.planned_dt,
+                       trip_route.departed_dt, trip_route.arrived_dt, trip_route.departure_marked_dt,
+                       trip_route.arrival_marked_dt
+                from trip_route
+                join route on route.id = trip_route.route
+                where trip_route.trip = any(:trips)
+                order by trip_route.seq
+                """.formatted(RouteSql.DURATION);
+    }
+
+    private static final String ROUTE_SELECT = """
+            select trip_route.id, trip_route.trip, trip_route.seq, trip_route.route, route.route_number, route.name,
+                   trip_route.trip_status_type, route.transport_type, %1$s as duration, trip_route.planned_dt,
+                   trip_route.departed_dt, trip_route.arrived_dt, trip_route.departure_marked_dt,
+                   trip_route.arrival_marked_dt,
+                   coalesce(trip_route.departed_dt, trip_route.planned_dt) as departure,
+                   %2$s
+            from trip_route
+            join route on route.id = trip_route.route""".formatted(RouteSql.DURATION, ARRIVAL);
+
+    /**
+     * Есть ли у маршрута рейса данные, из-за которых его не удаляют, а отменяют: операции с составом, участие вагонов,
+     * ответственные, готовность, проверки, заявки, расположение вагонов и сотрудников, пробег, подписки. Параметр:
+     * tripRoute.
+     */
+    static String routeData() {
+        return "select (" + String.join(" or ", List.of("trip_route_wagon_change", "trip_route_wagon",
+                        "wagon_responsible", "trip_route_ready", "check_list", "repair_request", "wagon_location",
+                        "usr_location", "wagon_run", "trip_route_geo_location", "tg_trip_route_subscription").stream()
+                .map(table -> "exists (select 1 from " + table + " where " + table + ".trip_route = :tripRoute)")
+                .toList()) + ") as used";
+    }
+
+    /**
+     * Сотрудники из usrs, которые сейчас в расположении «рейс» на одном из маршрутов рейса trip. Поле usr. Параметры:
+     * usrs, trip.
+     */
+    static String travelling() {
+        return """
+                select usr_location.usr
+                from usr_location
+                join trip_route on trip_route.id = usr_location.trip_route
+                where usr_location.usr = any(:usrs) and usr_location.dend is null and trip_route.trip = :trip
+                """;
+    }
+
+    /** Сотрудники, которые сейчас в расположении «рейс» на маршруте рейса tripRoute. Поле usr. Параметр: tripRoute. */
+    static String onRoute() {
+        return """
+                select usr_location.usr
+                from usr_location
+                where usr_location.trip_route = :tripRoute and usr_location.dend is null
+                """;
+    }
+
+    /**
+     * Станции маршрутов со станцией и её участком: route, id (route_station), seq, station, section, arrival_min,
+     * departure_min, have_stop - по маршруту и порядку; станции следования - для перехода времени через полночь.
+     * Параметр: routes.
+     */
+    static String stops() {
+        return """
+                select route_station.route, route_station.id, route_station.seq, route_station.station,
+                       station.section, route_station.arrival_min, route_station.departure_min, route_station.have_stop
+                from route_station
+                join station on station.id = route_station.station
+                where route_station.route = any(:routes)
+                order by route_station.route, route_station.seq
+                """;
     }
 
     /**
      * Действующие строки бригады рейса: в рейсе в статусе «план» и «выполняется» - незакрытые, в закончившемся - и
-     * закрытые прибытием. Параметры: trip, senior - категория «старший проводник», arrived - время прибытия рейса
-     * (null - рейс не прибыл).
+     * закрытые прибытием последнего маршрута рейса. Параметры: trip, senior - категория «старший проводник».
      */
     static String crew() {
         return """
@@ -87,36 +178,37 @@ final class TripSql {
                 from trip_crew
                 join usr on usr.id = trip_crew.usr
                 where trip_crew.trip = :trip
-                  and (trip_crew.dend is null or trip_crew.dend = :arrived)
+                  and (trip_crew.dend is null or trip_crew.dend = %s)
                 order by usr.full_name, usr.login
-                """.formatted(SENIOR);
+                """.formatted(SENIOR, CREW_END);
     }
 
     /**
      * Должности рейса с отметкой «не требуется»: действующие строки бригады без сотрудника. Поле crew_duty_type.
-     * Параметры: trip, arrived - как у {@link #crew}.
+     * Параметр: trip.
      */
     static String notRequired() {
         return """
                 select trip_crew.crew_duty_type
                 from trip_crew
                 where trip_crew.trip = :trip and trip_crew.usr is null
-                  and (trip_crew.dend is null or trip_crew.dend = :arrived)
+                  and (trip_crew.dend is null or trip_crew.dend = %s)
                 order by trip_crew.crew_duty_type
-                """;
+                """.formatted(CREW_END);
     }
 
     /**
-     * Чек-листы проверки бригады по рейсу с шаблоном с пометкой MEDICAL или BRIEFING: сотрудник (null - проверка
-     * рейса целиком), пометки шаблона (code, может быть несколько через запятую), по времени начала. Параметры: trip,
-     * medical, briefing.
+     * Чек-листы проверки бригады по маршрутам рейса с шаблоном с пометкой MEDICAL или BRIEFING: маршрут рейса,
+     * сотрудник (null - проверка рейса целиком), пометки шаблона (code, может быть несколько через запятую), по времени
+     * начала. Параметры: trip, medical, briefing.
      */
     static String crewCheckLists() {
         return """
-                select check_list.id, check_list.usr, check_list_template.code
+                select check_list.id, check_list.trip_route, check_list.usr, check_list_template.code
                 from check_list
                 join check_list_template on check_list_template.id = check_list.check_list_template
-                where check_list.trip = :trip
+                join trip_route on trip_route.id = check_list.trip_route
+                where trip_route.trip = :trip
                   and (""" + TagSql.has("check_list_template.code", "medical") + " or "
                + TagSql.has("check_list_template.code", "briefing") + """
                   )
@@ -157,17 +249,16 @@ final class TripSql {
     }
 
     /**
-     * Рейсы, где сотрудник - действующий начальник поезда или ПЭМ: строка не закрыта, а в прибывшем рейсе закрыта
-     * прибытием (закрытая сменой - нет). Поле trip. Параметры: usr, duty.
+     * Рейсы, где сотрудник - действующий ЛНП или ПЭМ: строка не закрыта, а в прибывшем рейсе закрыта прибытием
+     * последнего маршрута рейса (закрытая сменой - нет). Поле trip. Параметры: usr, duty.
      */
     static String lnpTrips() {
         return """
                 select trip_crew.trip
                 from trip_crew
-                join trip on trip.id = trip_crew.trip
                 where trip_crew.usr = :usr and trip_crew.crew_duty_type = :duty
-                  and (trip_crew.dend is null or trip_crew.dend = trip.arrived_dt)
-                """;
+                  and (trip_crew.dend is null or trip_crew.dend = %s)
+                """.formatted(CREW_END);
     }
 
     /**
@@ -177,11 +268,10 @@ final class TripSql {
         return """
                 select trip_crew.id
                 from trip_crew
-                join trip on trip.id = trip_crew.trip
                 where trip_crew.trip = :trip and trip_crew.usr = :usr and trip_crew.crew_duty_type = :duty
-                  and (trip_crew.dend is null or trip_crew.dend = trip.arrived_dt)
+                  and (trip_crew.dend is null or trip_crew.dend = %s)
                 limit 1
-                """;
+                """.formatted(CREW_END);
     }
 
     /**
@@ -250,21 +340,45 @@ final class TripSql {
     }
 
     /**
-     * Другие рейсы, в бригадах которых состоят сотрудники. Параметры: usrs, trip - кроме этого рейса, states. arrival -
-     * до какого времени рейс занимает сотрудника: фактическое прибытие, а если его нет - плановое; сменённого в
-     * рейсе - до смены.
+     * Другие рейсы, в бригадах которых состоят сотрудники. Поля: usr, trip, planned_dt - плановое отправление рейса,
+     * arrival - до какого времени рейс занимает сотрудника: фактическое прибытие последнего маршрута рейса, а если его
+     * нет - самое позднее плановое прибытие неотменённых маршрутов рейса; сменённого в рейсе - до смены. Параметры:
+     * usrs, trip - кроме этого рейса, states, cancelled.
      */
     static String otherTrips() {
         return """
-                select distinct trip_crew.usr, trip_crew.trip, route.train_number, route.name, trip.planned_dt,
-                       least(coalesce(trip.arrived_dt, trip.planned_dt + make_interval(mins => %s)),
+                select distinct trip_crew.usr, trip_crew.trip, trip.planned_dt,
+                       least(coalesce(%s, %s),
                              coalesce(trip_crew.dend, 'infinity'::timestamptz)) as arrival
                 from trip_crew
                 join trip on trip.id = trip_crew.trip
-                join route on route.id = trip.route
                 where trip_crew.usr = any(:usrs) and trip_crew.trip <> :trip
                   and trip.trip_status_type = any(:states)
-                """.formatted(RouteSql.DURATION);
+                """.formatted(TRIP_ARRIVED, TRIP_ARRIVAL);
+    }
+
+    // фактическое прибытие рейса trip: прибытие последнего маршрута рейса, если все неотменённые прибыли
+    private static final String TRIP_ARRIVED = """
+            (select max(trip_route.arrived_dt) from trip_route
+             where trip_route.trip = trip.id and trip.trip_status_type = :done)""";
+
+    // плановое прибытие рейса trip: самое позднее плановое прибытие неотменённых маршрутов рейса
+    private static final String TRIP_ARRIVAL = """
+            (select max(%s) from trip_route join route on route.id = trip_route.route
+             where trip_route.trip = trip.id and trip_route.trip_status_type <> :cancelled)"""
+            .formatted(CompositionSql.ARRIVAL);
+
+    /**
+     * Рейс со временем: id, trip_status_type, planned_dt, arrival - плановое прибытие рейса (самое позднее плановое
+     * прибытие неотменённых маршрутов рейса), arrived_dt - фактическое прибытие рейса (null - рейс не выполнен).
+     * Параметры: id, done, cancelled.
+     */
+    static String trip() {
+        return """
+                select trip.id, trip.trip_status_type, trip.planned_dt, %s as arrival, %s as arrived_dt
+                from trip
+                where trip.id = :id
+                """.formatted(TRIP_ARRIVAL, TRIP_ARRIVED);
     }
 
     /**
@@ -285,27 +399,6 @@ final class TripSql {
                   and (wagon.dend is null or wagon.dend >= current_date)
                 order by wagon.number
                 """;
-    }
-
-    /**
-     * Время в пути маршрута, мин. Параметр: route.
-     */
-    static String routeDuration() {
-        return "select %s as duration from route where route.id = :route".formatted(RouteSql.DURATION);
-    }
-
-    /**
-     * Рейсы поезда с началом и концом: фактическим или плановым. Параметры: train, states.
-     */
-    static String trainTrips() {
-        return """
-                select trip.id, route.train_number, route.name,
-                       coalesce(trip.departed_dt, trip.planned_dt) as beg,
-                       coalesce(trip.arrived_dt, trip.planned_dt + make_interval(mins => %s)) as fin
-                from trip
-                join route on route.id = trip.route
-                where trip.train = :train and trip.trip_status_type = any(:states)
-                """.formatted(RouteSql.DURATION);
     }
 
 }

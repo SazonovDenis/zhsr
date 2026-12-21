@@ -38,7 +38,7 @@
           <!-- правка недоступна (readonly) — вместо полей их значения текстом -->
           <div class="route-edit__card route-edit__form q-pa-md">
             <FormSection columns="7rem 16rem">
-              <FormField label="Номер поезда">
+              <FormField label="Номер маршрута">
                 <span v-if="readonly" class="route-edit__value route-edit__value--mono">{{ form.train }}</span>
                 <TextInput v-else v-model="form.train" mono />
               </FormField>
@@ -143,7 +143,7 @@ import FormSection from '@/shared/components/form/FormSection.vue'
 import TextInput from '@/shared/components/form/TextInput.vue'
 import { dictChoices } from '@/shared/dict/dictChoices'
 import { RouteKind } from '@/shared/constants/RouteKind'
-import { formatHoursMinutes } from '@/shared/format'
+import { formatHoursMinutes, formatIsoDate } from '@/shared/format'
 import { provideBusy } from '@/shared/busy'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
 import RouteMap from '@/shared/components/map/RouteMap.vue'
@@ -173,9 +173,9 @@ const router = useRouter()
 const saveReason = computed(() => roleReason([RoleType.WAGON_PLANNER], 'Правит планировщик вагонов'))
 const readonly = computed(() => !!saveReason.value)
 
-/** Дата ISO «2026-10-30» — «30.10.2026»; пусто — прочерк. */
+/** Дата ISO «2026-10-30» — «30 окт 2026»; пусто — прочерк. */
 function dateText(iso: string): string {
-  return iso ? iso.slice(0, 10).split('-').reverse().join('.') : '—'
+  return formatIsoDate(iso)
 }
 
 const route = shallowRef<Route | null>(null)
@@ -202,7 +202,7 @@ const selectedStation = ref<number | null>(null)
 // ошибка формы: проверки (formError) или запроса (shownError, запрос второй строкой); null — ошибки нет
 const error = ref<ShownError | null>(null)
 
-const title = computed(() => (route.value ? t('Маршрут № {train}', { train: route.value.trainNumber }) : t('Маршрут')))
+const title = computed(() => (route.value ? t('Маршрут № {train}', { train: route.value.routeNumber }) : t('Маршрут')))
 
 // станции следования новых пар остановок, по legKey
 const legs = shallowRef(new Map<string, LegStation[]>())
@@ -352,7 +352,7 @@ function fill(r: Route) {
     stops.value = [{ station: 0, km: 0, arrivalMin: null, departureMin: null }]
   }
   Object.assign(form, {
-    train: r.trainNumber,
+    train: r.routeNumber,
     name: r.name,
     kind: r.routeKind,
     since: r.dbeg,
@@ -376,7 +376,7 @@ async function save() {
   const r = route.value
   if (!r) return
   if (!form.train || !form.name || !form.since) {
-    error.value = formError(t('Заполните номер поезда, сообщение и дату ввода маршрута'))
+    error.value = formError(t('Заполните номер маршрута, сообщение и дату ввода маршрута'))
     return
   }
   if (form.hc === null || form.hl === null || form.hp === null) {
@@ -393,7 +393,7 @@ async function save() {
     await saveRoute(
       {
         ...r,
-        trainNumber: form.train,
+        routeNumber: form.train,
         name: form.name,
         routeKind: form.kind,
         dbeg: form.since,

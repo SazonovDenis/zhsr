@@ -10,25 +10,25 @@ final class EventsSql {
     }
 
     /**
-     * Рейс для подписки пассажира: trip_status_type, departed_dt, train_number и name маршрута, departure -
-     * фактическое или плановое отправление. Параметр trip.
+     * Маршрут рейса для подписки пассажира: trip_status_type, departed_dt, route_number и name маршрута, departure -
+     * фактическое или плановое отправление. Параметр tripRoute.
      */
-    static String trip() {
+    static String tripRoute() {
         return """
-                select trip.trip_status_type, trip.departed_dt, route.train_number, route.name,
-                       coalesce(trip.departed_dt, trip.planned_dt) as departure
-                from trip
-                join route on route.id = trip.route
-                where trip.id = :trip
+                select trip_route.trip_status_type, trip_route.departed_dt, route.route_number, route.name,
+                       coalesce(trip_route.departed_dt, trip_route.planned_dt) as departure
+                from trip_route
+                join route on route.id = trip_route.route
+                where trip_route.id = :tripRoute
                 """;
     }
 
-    /** Подписать чат на рейс; подписан уже - ничего не делать. Параметры: tgChat, trip, wagon. */
+    /** Подписать чат на маршрут рейса; подписан уже - ничего не делать. Параметры: tgChat, tripRoute, wagon. */
     static String subscribe() {
         return """
-                insert into tg_trip_subscription (tg_chat, trip, wagon)
-                values (:tgChat, :trip, :wagon)
-                on conflict (tg_chat, trip) do nothing
+                insert into tg_trip_route_subscription (tg_chat, trip_route, wagon)
+                values (:tgChat, :tripRoute, :wagon)
+                on conflict (tg_chat, trip_route) do nothing
                 """;
     }
 
@@ -50,27 +50,27 @@ final class EventsSql {
     }
 
     /**
-     * Пассажиры, которым пора сообщить об отправлении рейса: подписка на рейс, отправленный не раньше since, в
-     * действующем чате, сообщения об отправлении в чате ещё нет. Поля: tg_chat, lang (в чате сотрудника - язык
-     * приложения сотрудника, иначе - язык Telegram), trip, departed_dt,
-     * train_number, name (маршрута), number (вагона; подписка с табло - пусто). Параметры: since, keyPrefix - начало ключа события.
+     * Пассажиры, которым пора сообщить об отправлении маршрута рейса: подписка на маршрут рейса, отправленный не
+     * раньше since, в действующем чате, сообщения об отправлении в чате ещё нет. Поля: tg_chat, lang (в чате
+     * сотрудника - язык приложения сотрудника, иначе - язык Telegram), trip_route, departed_dt, route_number, name
+     * (маршрута), number (вагона; подписка с табло - пусто). Параметры: since, keyPrefix - начало ключа события.
      */
     static String departedSubscriptions() {
         return """
-                select tg_trip_subscription.tg_chat, coalesce(usr.lang, tg_chat.lang) as lang,
-                       tg_trip_subscription.trip, trip.departed_dt,
-                       route.train_number, route.name, wagon.number
-                from tg_trip_subscription
-                join tg_chat on tg_chat.id = tg_trip_subscription.tg_chat
+                select tg_trip_route_subscription.tg_chat, coalesce(usr.lang, tg_chat.lang) as lang,
+                       tg_trip_route_subscription.trip_route, trip_route.departed_dt,
+                       route.route_number, route.name, wagon.number
+                from tg_trip_route_subscription
+                join tg_chat on tg_chat.id = tg_trip_route_subscription.tg_chat
                 left join usr on usr.id = tg_chat.usr
-                join trip on trip.id = tg_trip_subscription.trip
-                join route on route.id = trip.route
-                left join wagon on wagon.id = tg_trip_subscription.wagon
-                where trip.departed_dt is not null and trip.departed_dt >= :since and not tg_chat.disabled
+                join trip_route on trip_route.id = tg_trip_route_subscription.trip_route
+                join route on route.id = trip_route.route
+                left join wagon on wagon.id = tg_trip_route_subscription.wagon
+                where trip_route.departed_dt is not null and trip_route.departed_dt >= :since and not tg_chat.disabled
                   and not exists (select 1 from tg_message
-                                  where tg_message.tg_chat = tg_trip_subscription.tg_chat
-                                    and tg_message.dedup_key = :keyPrefix || tg_trip_subscription.trip)
-                order by trip.departed_dt
+                                  where tg_message.tg_chat = tg_trip_route_subscription.tg_chat
+                                    and tg_message.dedup_key = :keyPrefix || tg_trip_route_subscription.trip_route)
+                order by trip_route.departed_dt
                 """;
     }
 }

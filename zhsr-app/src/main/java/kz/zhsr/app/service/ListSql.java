@@ -1,7 +1,7 @@
 package kz.zhsr.app.service;
 
-import kz.zhsr.app.constants.TrainWagonChangeType;
-import kz.zhsr.app.constants.TrainWagonPlanStatus;
+import kz.zhsr.app.constants.TripRouteWagonChangeType;
+import kz.zhsr.app.constants.TripRouteWagonPlanStatus;
 import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.dto.route.RouteFilter;
 import kz.zhsr.app.dto.trip.TripFilter;
@@ -9,10 +9,12 @@ import kz.zhsr.app.dto.wagon.WagonFilter;
 import kz.zhsr.core.TripWagonSql;
 import kz.zhsr.core.constants.CrewDuty;
 import kz.zhsr.core.constants.LocationType;
-import kz.zhsr.core.constants.TrainWagonKind;
+import kz.zhsr.core.constants.TripRouteWagonKind;
 import kz.zhsr.core.constants.TripStatus;
 import kz.zhsr.core.constants.WagonStatus;
 
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -40,12 +42,37 @@ final class ListSql {
     );
 
     /**
-     * Вагоны. Расположение: location_type и place - место по виду расположения (станция, депо, парк отстоя или рейс);
-     * у вагона в рейсе - trip.
+     * Вагоны. Расположение: location_type и place - место по виду расположения (станция, депо, парк отстоя или маршрут
+     * рейса); у вагона в рейсе - trip_route.
      *
      * @param limit не больше стольких строк; null - все
      */
-    static SqlQuery wagons(WagonFilter filter, Visibility.Access access, ListSort sort, Integer limit) {
+    /**
+     * Вагоны других маршрутов рейса, проходящих станцию подбора, - к вагонам на станции.
+     *
+     * @param tripRoute маршрут рейса, к которому подбирают: его вагоны не добавляются
+     * @param from      отправление маршрута рейса tripRoute: фактическое, иначе плановое
+     * @param to        прибытие маршрута рейса tripRoute: фактическое, иначе плановое
+     */
+    record Pass(long tripRoute, OffsetDateTime from, OffsetDateTime to) {
+    }
+
+    /** Период маршрута рейса :id: dbeg - отправление (фактическое, иначе плановое), dend - прибытие так же. */
+    static String tripRoutePeriod() {
+        return """
+                select coalesce(trip_route.departed_dt, trip_route.planned_dt) as dbeg,
+                       coalesce(trip_route.arrived_dt, %s) as dend
+                from trip_route
+                join route on route.id = trip_route.route
+                where trip_route.id = :id""".formatted(CompositionSql.ARRIVAL);
+    }
+
+    /**
+     * Список вагонов по фильтру и видимости. pass - не null: к вагонам на станции или участке фильтра добавляются
+     * вагоны других маршрутов рейса в статусе «план» и «выполняется» (слой - {@link TripWagonSql#WHERE}), маршрут
+     * которых проходит станцию или участок любой станцией, а период пересекается с периодом pass.
+     */
+    static SqlQuery wagons(WagonFilter filter, Pass pass, Visibility.Access access, ListSort sort, Integer limit) {
         SqlWhere where = new SqlWhere();
         where.visible(
                 place(access, "wagon_relation.depot = :visDepot", """
@@ -70,12 +97,18 @@ final class ListSql {
             with = "with " + WAGON_AT_PLAN + "\n";
         }
         String place = plan ? "wagon_at" : "wagon_info";
+        List<String> at = new ArrayList<>();
+        List<String> pass_ = new ArrayList<>();
         if (filter.station() != null) {
-            where.add(plan ? "(wagon_at.location_type = :stationType and wagon_at.place = :station)"
-                    : "wagon_info.station = :station", "station", filter.station());
+            where.param("station", filter.station());
+            at.add(plan ? "(wagon_at.location_type = :stationType and wagon_at.place = :station)"
+                    : "wagon_info.station = :station");
+            pass_.add("route_station.station = :station");
         }
         if (filter.section() != null) {
-            where.add(plan ? """
+            where.param("section", filter.section());
+            pass_.add("route_station.station in (select station.id from station where station.section = :section)");
+            at.add(plan ? """
                     ((wagon_at.location_type = :stationType
                       and wagon_at.place in (select station.id from station where station.section = :section))
                      or (wagon_at.location_type = :depotType
@@ -85,11 +118,23 @@ final class ListSql {
                     : """
                     (wagon_info.station in (select station.id from station where station.section = :section)
                      or wagon_info.depot in (select depot.id from depot where depot.section = :section)
-                     or wagon_info.yard in (select yard.id from yard where yard.section = :section))""",
-                    "section", filter.section());
+                     or wagon_info.yard in (select yard.id from yard where yard.section = :section))""");
+        }
+        if (!at.isEmpty()) {
+            String cond = String.join(" and ", at);
+            if (pass != null) {
+                cond = "(" + cond + " or wagon.id in " + passWagons(String.join(" and ", pass_)) + ")";
+                where.param("passTripRoute", pass.tripRoute());
+                where.param("passFrom", pass.from());
+                where.param("passTo", pass.to());
+                where.param("passPlanned", TripStatus.PLANNED);
+                where.param("passInProgress", TripStatus.IN_PROGRESS);
+                TripWagonSql.PARAMS.forEach(where::param);
+            }
+            where.add(cond);
         }
         if (filter.trip() != null) {
-            // вагоны поезда рейса по слою статуса рейса: до отправления - ожидаемый состав, а не вагоны, уже вставшие в рейс
+            // вагоны маршрутов рейса по слою их статуса: до отправления - ожидаемый состав, а не вагоны, уже вставшие в рейс
             where.add("wagon.id in " + TripWagonSql.wagonsOf("trip"), "trip", filter.trip());
             TripWagonSql.PARAMS.forEach(where::param);
         }
@@ -105,8 +150,8 @@ final class ListSql {
                 select wagon.id, wagon.number, wagon.wagon_type, wagon.wagon_class, wagon.model_type,
                        wagon_relation.depot, wagon_relation.section,
                        wagon_info.location_type,
-                       coalesce(wagon_info.station, wagon_info.depot, wagon_info.yard, wagon_info.trip) as place,
-                       wagon_info.trip, wagon_info.dbeg_location, wagon_info.wagon_status_type,
+                       coalesce(wagon_info.station, wagon_info.depot, wagon_info.yard, wagon_info.trip_route) as place,
+                       wagon_info.trip_route, wagon_info.dbeg_location, wagon_info.wagon_status_type,
                        wagon_info.dbeg_status, wagon_info.wagon_responsible,
                        wagon_info.run_km, wagon.initial_run_km, wagon.maker, wagon.build_year, wagon.dbeg, wagon.dend
                 from wagon
@@ -115,28 +160,47 @@ final class ListSql {
                 """ + (plan ? "join wagon_at on wagon_at.id = wagon.id\n" : ""), sort.orderBy(WAGON_SORT, "wagon.number") + (limit == null ? "" : "\nlimit " + limit));
     }
 
+    /** Вагоны других маршрутов рейса, проходящих станцию подбора (stationCond - на route_station): {@link Pass}. */
+    private static String passWagons(String stationCond) {
+        return """
+                (select trip_route_wagon.wagon
+                 from trip_route_wagon
+                 join trip_route on trip_route.id = trip_route_wagon.trip_route
+                 join route on route.id = trip_route.route
+                 where trip_route.id <> :passTripRoute
+                   and trip_route.trip_status_type in (:passPlanned, :passInProgress)
+                   and %s
+                   and coalesce(trip_route.departed_dt, trip_route.planned_dt) <= :passTo
+                   and coalesce(trip_route.arrived_dt, %s) >= :passFrom
+                   and exists (select 1 from route_station
+                               where route_station.route = trip_route.route and %s))"""
+                .formatted(TripWagonSql.WHERE, CompositionSql.ARRIVAL, stationCond);
+    }
+
     /**
-     * Вагоны поездов рейсов в статусе «план» и «выполняется» - второй проход списка вагонов: от рейсов (их немного,
-     * индекс ix_trip_active), а не от вагонов. Вагон поезда рейса - {@link TripWagonSql#WHERE}. Параметры planned,
-     * inProgress - состояния рейса и {@link TripWagonSql#PARAMS}.
+     * Вагоны маршрутов рейса в статусе «план» и «выполняется» - второй проход списка вагонов: от маршрутов рейса (их
+     * немного), а не от вагонов. Вагон маршрута рейса - {@link TripWagonSql#WHERE}. Поля wagon, id (маршрут рейса),
+     * trip, trip_status_type (маршрута рейса), planned_dt. Параметры planned, inProgress - состояния и
+     * {@link TripWagonSql#PARAMS}.
      */
     static String activeTripWagons() {
         return """
-                select distinct train_wagon.wagon, trip.id, trip.trip_status_type, trip.planned_dt
-                from trip
-                join train_wagon on train_wagon.train = trip.train
-                where trip.trip_status_type in (:planned, :inProgress)
+                select distinct trip_route_wagon.wagon, trip_route.id, trip_route.trip, trip_route.trip_status_type,
+                       trip_route.planned_dt
+                from trip_route
+                join trip_route_wagon on trip_route_wagon.trip_route = trip_route.id
+                where trip_route.trip_status_type in (:planned, :inProgress)
                   and %s
-                order by trip.planned_dt
+                order by trip_route.planned_dt
                 """.formatted(TripWagonSql.WHERE);
     }
 
     /** Параметры {@link #WAGON_AT_PLAN} (кроме at и ids). */
     static final Map<String, Object> PLAN_AT_PARAMS = Map.ofEntries(
-            Map.entry("planKind", TrainWagonKind.PLAN),
-            Map.entry("waiting", TrainWagonPlanStatus.WAITING),
-            Map.entry("attach", TrainWagonChangeType.ATTACH),
-            Map.entry("detach", TrainWagonChangeType.DETACH),
+            Map.entry("planKind", TripRouteWagonKind.PLAN),
+            Map.entry("waiting", TripRouteWagonPlanStatus.WAITING),
+            Map.entry("attach", TripRouteWagonChangeType.ATTACH),
+            Map.entry("detach", TripRouteWagonChangeType.DETACH),
             Map.entry("stationType", LocationType.STATION),
             Map.entry("depotType", LocationType.DEPOT),
             Map.entry("yardType", LocationType.YARD),
@@ -148,40 +212,48 @@ final class ListSql {
     /**
      * Расположение и состояние каждого вагона на момент at с учётом плана (CTE wagon_at): запись журнала факта,
      * действующая в момент, а если до момента есть ожидающая плановая отцепка или прицепка - её последний результат:
-     * отцепка - вагон на станции отцепки в простое, прицепка - вагон в рейсе в поезде. Состояние вне рабочего парка
+     * отцепка - вагон на станции отцепки в простое, прицепка - вагон в маршруте рейса. Состояние вне рабочего парка
      * (в ремонте, отставлен) план не меняет: такой вагон план не прицепит. Исполненный план уже в журнале факта. Параметры at, {@link #PLAN_AT_PARAMS}.
      */
     private static final String WAGON_AT_PLAN = """
             plan_last as (
-                select distinct on (train_wagon_change_item.wagon) train_wagon_change_item.wagon,
-                       train_wagon_change_item.change_type, train_wagon_change.station, train_wagon_change.trip
-                from train_wagon_change
-                join train_wagon_change_item on train_wagon_change_item.train_wagon_change = train_wagon_change.id
-                where train_wagon_change.kind = :planKind and train_wagon_change.plan_status = :waiting
-                  and train_wagon_change.dt <= :at and train_wagon_change_item.change_type in (:attach, :detach)
-                order by train_wagon_change_item.wagon, train_wagon_change.dt desc, train_wagon_change.id desc),
+                select distinct on (trip_route_wagon_change_item.wagon) trip_route_wagon_change_item.wagon,
+                       trip_route_wagon_change_item.change_type, trip_route_wagon_change.dt,
+                       coalesce(trip_route_wagon_change.station, route_station.station) as station,
+                       trip_route_wagon_change.trip_route
+                from trip_route_wagon_change
+                join trip_route_wagon_change_item
+                    on trip_route_wagon_change_item.trip_route_wagon_change = trip_route_wagon_change.id
+                left join route_station on route_station.id = trip_route_wagon_change.route_station
+                where trip_route_wagon_change.kind = :planKind and trip_route_wagon_change.plan_status = :waiting
+                  and trip_route_wagon_change.dt <= :at
+                  and trip_route_wagon_change_item.change_type in (:attach, :detach)
+                order by trip_route_wagon_change_item.wagon, trip_route_wagon_change.dt desc,
+                         trip_route_wagon_change.id desc),
             wagon_at as (
                 select wagon.id,
                        case when plan_last.change_type = :detach
-                                 or (plan_last.change_type = :attach and plan_last.trip is null)
+                                 or (plan_last.change_type = :attach and plan_last.trip_route is null)
                                  then cast(:stationType as bigint)
                             when plan_last.change_type = :attach then cast(:tripType as bigint)
                             else wagon_location.location_type end as location_type,
                        case when plan_last.change_type = :detach
-                                 or (plan_last.change_type = :attach and plan_last.trip is null)
+                                 or (plan_last.change_type = :attach and plan_last.trip_route is null)
                                  then plan_last.station
-                            when plan_last.change_type = :attach then plan_last.trip
+                            when plan_last.change_type = :attach then plan_last.trip_route
                             else coalesce(wagon_location.station, wagon_location.depot, wagon_location.yard,
-                                          wagon_location.trip) end as place,
+                                          wagon_location.trip_route) end as place,
                        case when plan_last.change_type = :detach then null
-                            when plan_last.change_type = :attach then plan_last.trip
-                            else wagon_location.trip end as trip,
+                            when plan_last.change_type = :attach then plan_last.trip_route
+                            else wagon_location.trip_route end as trip_route,
                        case when not wagon_status.wagon_status_type = any(:working)
                                  then wagon_status.wagon_status_type
                             when plan_last.change_type = :detach then cast(:idle as bigint)
-                            when plan_last.change_type = :attach and plan_last.trip is not null
+                            when plan_last.change_type = :attach and plan_last.trip_route is not null
                                  then cast(:inTrip as bigint)
-                            else wagon_status.wagon_status_type end as wagon_status_type
+                            else wagon_status.wagon_status_type end as wagon_status_type,
+                       case when plan_last.change_type is not null then plan_last.dt
+                            else wagon_location.dbeg end as dbeg_location
                 from wagon
                 left join plan_last on plan_last.wagon = wagon.id
                 left join wagon_location on wagon_location.wagon = wagon.id
@@ -192,7 +264,8 @@ final class ListSql {
 
     /** Расположение и состояние на момент с учётом плана - второй проход списка вагонов. Параметры ids, at, PLAN_AT_PARAMS. */
     static String wagonsAtPlan() {
-        return "with " + WAGON_AT_PLAN + "select id, location_type, place, trip, wagon_status_type from wagon_at where id = any(:ids)";
+        return "with " + WAGON_AT_PLAN + "select id, location_type, place, trip_route, wagon_status_type, dbeg_location "
+                + "from wagon_at where id = any(:ids)";
     }
 
     /**
@@ -203,10 +276,45 @@ final class ListSql {
         return """
                 select wagon_location.wagon, wagon_location.location_type,
                        coalesce(wagon_location.station, wagon_location.depot, wagon_location.yard,
-                                wagon_location.trip) as place,
-                       wagon_location.trip
+                                wagon_location.trip_route) as place,
+                       wagon_location.trip_route, wagon_location.dbeg
                 from wagon_location
                 where wagon_location.wagon = any(:ids) and tstzrange(wagon_location.dbeg, wagon_location.dend) @> :at
+                """;
+    }
+
+    /**
+     * Ответственные за вагоны на момент по журналу фактов - второй проход списка вагонов при фильтре at: запись,
+     * действующая в момент, и её сотрудники по ФИО; без сотрудников - строка с usr null. Параметры ids, at, fact.
+     */
+    static String responsiblesAt() {
+        return """
+                select wagon_responsible.wagon, wagon_responsible.dbeg, wagon_responsible_usr.usr
+                from wagon_responsible
+                left join wagon_responsible_usr on wagon_responsible_usr.wagon_responsible = wagon_responsible.id
+                left join usr on usr.id = wagon_responsible_usr.usr
+                where wagon_responsible.wagon = any(:ids) and wagon_responsible.kind = :fact
+                  and tstzrange(wagon_responsible.dbeg, wagon_responsible.dend) @> :at
+                order by usr.full_name, usr.login
+                """;
+    }
+
+    /**
+     * Последний факт по вагонам - второй проход списка вагонов при фильтре at: последняя фактическая прицепка или
+     * отцепка и начало текущего расположения. Параметры ids, fact, attach, detach.
+     */
+    static String lastFacts() {
+        return """
+                select wagon_info.wagon, wagon_info.dbeg_location,
+                       (select max(trip_route_wagon_change.dt)
+                        from trip_route_wagon_change
+                        join trip_route_wagon_change_item
+                            on trip_route_wagon_change_item.trip_route_wagon_change = trip_route_wagon_change.id
+                        where trip_route_wagon_change_item.wagon = wagon_info.wagon
+                          and trip_route_wagon_change.kind = :fact
+                          and trip_route_wagon_change_item.change_type in (:attach, :detach)) as change_dt
+                from wagon_info
+                where wagon_info.wagon = any(:ids)
                 """;
     }
 
@@ -235,9 +343,21 @@ final class ListSql {
 
     // --- рейсы
 
+    // номера неотменённых маршрутов рейса trip по порядку через стрелку
+    private static final String ROUTE_NUMBERS = """
+            (select string_agg(route.route_number, ' → ' order by trip_route.seq)
+             from trip_route join route on route.id = trip_route.route
+             where trip_route.trip = trip.id and trip_route.trip_status_type <> :cancelled)""";
+
+    // плановое прибытие рейса trip: самое позднее плановое прибытие неотменённых маршрутов рейса
+    private static final String TRIP_ARRIVAL = """
+            (select max(%s) from trip_route join route on route.id = trip_route.route
+             where trip_route.trip = trip.id and trip_route.trip_status_type <> :cancelled)"""
+            .formatted(CompositionSql.ARRIVAL);
+
     private static final Map<String, String> TRIP_SORT = Map.of(
-            "trainNumber", "route.train_number",
-            "duration", RouteSql.DURATION,
+            "routeNumbers", ROUTE_NUMBERS,
+            "duration", TRIP_ARRIVAL + " - trip.planned_dt",
             "plannedDt", "trip.planned_dt"
     );
 
@@ -246,12 +366,17 @@ final class ListSql {
     }
 
     /**
+     * Рейсы: строка - рейс; маршруты рейса - вторым проходом ({@link TripSql#tripRoutesOf}). Маршрут, станция,
+     * депо и видимость по месту - по любому маршруту рейса.
+     *
      * @param ids id рейсов: только эти рейсы; null или пусто - без условия
      */
     static SqlQuery trips(TripFilter filter, List<Long> ids, Visibility.Access access, ListSort sort) {
         SqlWhere where = new SqlWhere();
+        where.param("cancelled", TripStatus.CANCELLED);
+        where.param("done", TripStatus.DONE);
         where.visible(
-                place(access, routeViaDepot("trip.route"), routeViaSection("trip.route")),
+                place(access, anyRoute(routeViaDepot("trip_route.route")), anyRoute(routeViaSection("trip_route.route"))),
                 access.trips().isEmpty() ? null : "trip.id = any(:visTrips)",
                 access.lnp() == null ? null : lnpTrip(),
                 access);
@@ -263,32 +388,30 @@ final class ListSql {
         }
         where.any("trip.id", "ids", ids);
         if (filter.route() != null) {
-            where.add("trip.route = :route", "route", filter.route());
-        }
-        if (filter.train() != null) {
-            where.add("trip.train = :train", "train", filter.train());
+            where.add(anyRoute("trip_route.route = :route"), "route", filter.route());
         }
         if (filter.station() != null) {
-            where.add("""
+            where.add(anyRoute("""
                     exists (select 1 from route_station
-                            where route_station.route = trip.route and route_station.station = :station)""",
+                            where route_station.route = trip_route.route and route_station.station = :station)"""),
                     "station", filter.station());
         }
         if (filter.wagon() != null && !filter.wagon().isBlank()) {
             where.add("""
-                    exists (select 1 from train_wagon
-                            join wagon on wagon.id = train_wagon.wagon
-                            where train_wagon.train = trip.train and strpos(wagon.number, :wagon) > 0
+                    exists (select 1 from trip_route_wagon
+                            join trip_route on trip_route.id = trip_route_wagon.trip_route
+                            join wagon on wagon.id = trip_route_wagon.wagon
+                            where trip_route.trip = trip.id and strpos(wagon.number, :wagon) > 0
                               and""" + " " + TripWagonSql.WHERE.replace("\n", " ") + ")",
                     "wagon", filter.wagon().trim());
-            // состав рейса по слою его статуса, как у вагонов рейса: вагон, которого в составе нет, рейс не находит
+            // состав маршрута рейса по слою его статуса: вагон, которого в составе нет, рейс не находит
             TripWagonSql.PARAMS.forEach(where::param);
         }
         if (filter.from() != null) {
             // рейс, идущий в периоде, виден и если отправился раньше from
             where.param("inProgress", TripStatus.IN_PROGRESS);
-            where.add("(trip.trip_status_type = :inProgress"
-                    + " or trip.planned_dt + make_interval(mins => " + RouteSql.DURATION + ") >= :from)", "from", filter.from());
+            where.add("(trip.trip_status_type = :inProgress or " + TRIP_ARRIVAL + " >= :from)", "from",
+                    filter.from());
         }
         if (filter.to() != null) {
             where.add("trip.planned_dt < :to", "to", filter.to());
@@ -296,18 +419,23 @@ final class ListSql {
         where.any("trip.trip_status_type", "states", filter.states());
 
         return where.query("""
-                select trip.id, route.train_number, trip.route, trip.train, route.name, route.transport_type,
-                       route.route_kind,
-                       %s as duration, trip.trip_status_type, trip.planned_dt, trip.departed_dt,
-                       trip.arrived_dt, trip.departure_marked_dt, trip.arrival_marked_dt
+                select trip.id, trip.trip_status_type, trip.planned_dt, %1$s as route_numbers, %2$s as arrival,
+                       (select min(trip_route.departed_dt) from trip_route
+                        where trip_route.trip = trip.id) as departed_dt,
+                       (select max(trip_route.arrived_dt) from trip_route
+                        where trip_route.trip = trip.id and trip.trip_status_type = :done) as arrived_dt
                 from trip
-                join route on route.id = trip.route
-                """.formatted(RouteSql.DURATION), sort.orderBy(TRIP_SORT, "trip.planned_dt, trip.id"));
+                """.formatted(ROUTE_NUMBERS, TRIP_ARRIVAL), sort.orderBy(TRIP_SORT, "trip.planned_dt"));
+    }
+
+    /** Есть маршрут рейса trip, для которого выполняется condition (условие на trip_route). */
+    private static String anyRoute(String condition) {
+        return "exists (select 1 from trip_route where trip_route.trip = trip.id and " + condition + ")";
     }
 
     /**
-     * Рейс, в бригаде которого сотрудник visLnp записан начальником поезда, в том числе сменённый в рейсе: рейс, где он
-     * был начальником поезда, остаётся ему виден. Параметры: visLnp, visLnpDuty.
+     * Рейс, в бригаде которого сотрудник visLnp записан ЛНП, в том числе сменённый в рейсе: рейс, где он был ЛНП,
+     * остаётся ему виден. Параметры: visLnp, visLnpDuty.
      */
     private static String lnpTrip() {
         return """
@@ -319,7 +447,7 @@ final class ListSql {
     // --- маршруты
 
     private static final Map<String, String> ROUTE_SORT = Map.of(
-            "trainNumber", "route.train_number",
+            "routeNumber", "route.route_number",
             "duration", RouteSql.DURATION
     );
 
@@ -331,7 +459,8 @@ final class ListSql {
         SqlWhere where = new SqlWhere();
         where.visible(
                 place(access, routeViaDepot("route.id"), routeViaSection("route.id")),
-                access.trip() == null ? null : "route.id = (select trip.route from trip where trip.id = :visTrip)",
+                access.trip() == null ? null
+                        : "route.id in (select trip_route.route from trip_route where trip_route.trip = :visTrip)",
                 null,
                 access);
         where.any("route.route_kind", "kinds", filter.kinds());
@@ -342,10 +471,10 @@ final class ListSql {
         }
 
         return where.query("""
-                select route.id, route.train_number, route.name, route.route_kind, route.transport_type, route.dbeg,
+                select route.id, route.route_number, route.name, route.route_kind, route.transport_type, route.dbeg,
                        route.dend, %s as duration, route.conductor_hours, route.lnp_hours, route.pem_hours
                 from route
-                """.formatted(RouteSql.DURATION), sort.orderBy(ROUTE_SORT, "route.train_number"));
+                """.formatted(RouteSql.DURATION), sort.orderBy(ROUTE_SORT, "route.route_number"));
     }
 
     /**

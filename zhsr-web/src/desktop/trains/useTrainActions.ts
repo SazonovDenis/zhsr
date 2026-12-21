@@ -1,8 +1,8 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 
-import type { TrainCard, TrainChange, TrainWagon } from '@/api/trains'
-import { cancelChangePlan, editTrainChange, seqWagons } from '@/api/trains'
+import type { TripComposition, CompositionChange, CompositionWagon } from '@/api/composition'
+import { cancelChangePlan, editChange, seqWagons } from '@/api/composition'
 import { openDialog } from '@/shared/components/dialog/openDialog'
 import { dictManager } from '@/shared/dict/DictManager'
 import { isSeq, isWaiting } from '@/shared/trains/trainJournal'
@@ -15,30 +15,30 @@ import MarkChangeDialog from './MarkChangeDialog.vue'
 import TrainWagonSeqDialog from './TrainWagonSeqDialog.vue'
 
 /**
- * Действия над составом поезда на экране поезда: прицепить,
- * отцепить вагоны (из меню вагона — с этим вагоном), задать порядок и нумерацию вагонов, отметить план, отменить план, исправить запись журнала, удалить
- * ошибочный факт. Прицепка и отцепка — отдельные экраны (TrainCouplingPage), остальное — окна, они открываются здесь. Проверки и
- * права — на сервере.
+ * Действия над составом выбранного маршрута рейса на экране состава рейса: прицепить, отцепить вагоны (из меню вагона —
+ * с этим вагоном), переприцепить вагоны к другому маршруту рейса, задать порядок и нумерацию вагонов, отметить план,
+ * отменить план, исправить запись журнала, удалить ошибочный факт. Прицепка, отцепка и переприцепка — отдельные экраны
+ * (TrainCouplingPage), остальное — окна, они открываются здесь. Проверки и права — на сервере.
  *
- * @param o.card    поезд
+ * @param o.card    состав рейса
  * @param o.at      плановое время по умолчанию, ISO
- * @param o.trip    рейс, остановки которого предлагаются для плана первыми; null — вне рейса
+ * @param o.tripRoute выбранный маршрут рейса — к нему прицепляют и от него отцепляют
  * @param o.inProgress у записи журнала рейс в статусе «выполняется»: отметка спрашивает ответственных
  * @param o.changed состав изменился: поезд после изменения (null — перечитать)
  * @param o.failed  ошибка запроса — показать на странице
  */
 export function useTrainActions(o: {
-  card: () => Promise<TrainCard>
+  card: () => Promise<TripComposition>
   at: () => string
-  trip: () => number | null
-  inProgress: (c: TrainChange) => boolean
-  changed: (card: TrainCard | null) => void | Promise<void>
+  tripRoute: () => number | null
+  inProgress: (c: CompositionChange) => boolean
+  changed: (card: TripComposition | null) => void | Promise<void>
   failed: (e: unknown) => void
 }) {
   const running = ref(false)
   const router = useRouter()
 
-  async function run(work: () => Promise<TrainCard | null>) {
+  async function run(work: () => Promise<TripComposition | null>) {
     running.value = true
     try {
       const card = await work()
@@ -50,20 +50,14 @@ export function useTrainActions(o: {
     }
   }
 
-  /** Открыть экран прицепки или отцепки поезда. */
+  /** Открыть экран прицепки или отцепки выбранного маршрута рейса. */
   async function openCoupling(kind: 'attach' | 'detach', at: string, extra: Record<string, string> = {}) {
-    let card: TrainCard
-    try {
-      card = await o.card()
-    } catch (e) {
-      o.failed(e)
-      return
-    }
-    const trip = o.trip()
+    const tripRoute = o.tripRoute()
+    if (tripRoute === null) return
     await router.push({
-      name: 'train-coupling',
-      params: { id: String(card.id), kind },
-      query: { at, ...(trip === null ? {} : { trip: String(trip) }), ...extra },
+      name: 'trip-coupling',
+      params: { id: String(tripRoute), kind },
+      query: { at, ...extra },
     })
   }
 
@@ -79,7 +73,7 @@ export function useTrainActions(o: {
    * @param plan        экран сразу планом
    * @param at          плановое время по умолчанию, ISO; null — как у экрана поезда
    */
-  const detach = (wagon: TrainWagon | null = null, factAllowed = true, plan = false, at: string | null = null) =>
+  const detach = (wagon: CompositionWagon | null = null, factAllowed = true, plan = false, at: string | null = null) =>
     openCoupling('detach', at ?? o.at(), {
       ...(wagon ? { wagon: String(wagon.wagon) } : {}),
       ...(plan || !factAllowed ? { plan: '1' } : {}),
@@ -87,7 +81,7 @@ export function useTrainActions(o: {
 
   /** Порядок и нумерация вагонов: окно с составом, местом и временем. */
   async function seq() {
-    let card: TrainCard
+    let card: TripComposition
     let groups
     try {
       card = await o.card()
@@ -96,30 +90,32 @@ export function useTrainActions(o: {
       o.failed(e)
       return
     }
-    const done = await openDialog<TrainCard>(TrainWagonSeqDialog, {
+    const tripRoute = o.tripRoute()
+    if (tripRoute === null) return
+    const done = await openDialog<TripComposition>(TrainWagonSeqDialog, {
       card,
       groups,
       at: o.at(),
-      trip: o.trip(),
-      submit: (choice: AttachChoice) => seqWagons(card.id, changeBody(choice.wagons, choice)),
+      tripRoute,
+      submit: (choice: AttachChoice) => seqWagons(tripRoute, changeBody(choice.wagons, choice)),
     })
     if (done) await o.changed(done)
   }
 
   /** Отметить исполнение плана. */
-  async function mark(c: TrainChange) {
+  async function mark(c: CompositionChange) {
     try {
       await dictManager.prepareDicts('CrewDuty')
     } catch (e) {
       o.failed(e)
       return
     }
-    const done = await openDialog<TrainCard>(MarkChangeDialog, { change: c, inProgress: o.inProgress(c) })
+    const done = await openDialog<TripComposition>(MarkChangeDialog, { change: c, inProgress: o.inProgress(c) })
     if (done) await o.changed(done)
   }
 
   /** Отменить план: без предупреждений — сразу, без окна; с предупреждениями — после подтверждения. */
-  async function cancel(c: TrainChange) {
+  async function cancel(c: CompositionChange) {
     running.value = true
     const ok = await confirmCancelByWarnings(c)
     running.value = false
@@ -127,8 +123,8 @@ export function useTrainActions(o: {
   }
 
   /** Исправить запись журнала: план — целиком, факт — основания. */
-  async function edit(c: TrainChange) {
-    let card: TrainCard
+  async function edit(c: CompositionChange) {
+    let card: TripComposition
     let groups
     try {
       card = await o.card()
@@ -140,19 +136,19 @@ export function useTrainActions(o: {
     }
     const done =
       isSeq(c) && isWaiting(c)
-        ? await openDialog<TrainCard>(TrainWagonSeqDialog, {
+        ? await openDialog<TripComposition>(TrainWagonSeqDialog, {
             card,
             groups,
             at: c.dt,
             change: c,
-            submit: (choice: AttachChoice) => editTrainChange(c, changeBody(choice.wagons, choice)),
+            submit: (choice: AttachChoice) => editChange(c, changeBody(choice.wagons, choice)),
           })
-        : await openDialog<TrainCard>(ChangeEditDialog, { card, change: c, groups })
+        : await openDialog<TripComposition>(ChangeEditDialog, { card, change: c, groups })
     if (done) await o.changed(done)
   }
 
   /** Удалить ошибочный факт — с подтверждением. */
-  async function undo(c: TrainChange) {
+  async function undo(c: CompositionChange) {
     const done = await openDialog<true>(ChangeUndoDialog, { change: c })
     if (done) await o.changed(null)
   }

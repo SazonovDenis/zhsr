@@ -58,32 +58,46 @@ final class CurrentUserSql {
         return crewTrips("trip_crew.crew_duty_type = :duty", order);
     }
 
+    /** Прибытие рейса: последнее прибытие его маршрутов рейса; null - ни один не прибыл. */
+    static final String TRIP_ARRIVED = "(select max(trip_route.arrived_dt) from trip_route where trip_route.trip = trip.id)";
+
     /**
-     * Рейсы бригады сотрудника в статусе status с условием condition. Поля: id, train_number, name (маршрута),
-     * trip_status_type, crew_duty_type, departure (фактическое или плановое отправление), arrival (плановое прибытие:
-     * плановое отправление плюс время в пути маршрута по его станциям), planned_dt, departed_dt, arrived_dt,
-     * departure_marked_dt, arrival_marked_dt. Параметры: usr, status и параметры condition. Строки бригады - действующие:
-     * сотрудник, которого сменили в рейсе, рейса не имеет.
+     * Рейсы бригады сотрудника в статусе status с условием condition. Поля: id, trip_status_type, planned_dt,
+     * arrived_dt (прибытие рейса), crew_duty_type. Параметры: usr, status и параметры condition. Строки бригады -
+     * действующие: сотрудник, которого сменили в рейсе, рейса не имеет.
      */
     private static String crewTrips(String condition, String order) {
         return """
-                select trip.id, route.train_number, route.name, trip.trip_status_type, trip_crew.crew_duty_type,
-                       coalesce(trip.departed_dt, trip.planned_dt) as departure,
-                       trip.planned_dt + make_interval(mins => %3$s) as arrival,
-                       trip.planned_dt, trip.departed_dt, trip.arrived_dt, trip.departure_marked_dt,
-                       trip.arrival_marked_dt
+                select trip.id, trip.trip_status_type, trip.planned_dt, %3$s as arrived_dt, trip_crew.crew_duty_type
                 from trip_crew
                 join trip on trip.id = trip_crew.trip
-                join route on route.id = trip.route
                 where trip_crew.usr = :usr and trip.trip_status_type = :status and %1$s
-                  and (trip_crew.dend is null or trip_crew.dend = trip.arrived_dt)
-                order by %2$s, route.train_number, trip_crew.crew_duty_type desc
-                """.formatted(condition, order, RouteSql.DURATION);
+                  and (trip_crew.dend is null or trip_crew.dend = %3$s)
+                order by %2$s, trip_crew.crew_duty_type desc
+                """.formatted(condition, order, TRIP_ARRIVED);
     }
 
     /**
-     * Вагоны, за которые сотрудник отвечает на рейс trip: журнал ответственных (условие {@link TripLayerSql#WHERE}),
-     * по номеру. Параметры: usr, trip и {@link TripLayerSql#params}.
+     * Неотменённые маршруты рейса по порядку. Поля: id, trip_status_type, planned_dt, departed_dt, arrived_dt,
+     * departure_marked_dt, arrival_marked_dt, route_number, name (маршрута), arrival (плановое прибытие: плановое
+     * отправление плюс время в пути маршрута по его станциям). Параметры: trip, cancelled.
+     */
+    static String tripRoutes() {
+        return """
+                select trip_route.id, trip_route.trip_status_type, trip_route.planned_dt, trip_route.departed_dt,
+                       trip_route.arrived_dt, trip_route.departure_marked_dt, trip_route.arrival_marked_dt,
+                       route.route_number, route.name,
+                       trip_route.planned_dt + make_interval(mins => %s) as arrival
+                from trip_route
+                join route on route.id = trip_route.route
+                where trip_route.trip = :trip and trip_route.trip_status_type <> :cancelled
+                order by trip_route.seq
+                """.formatted(RouteSql.DURATION);
+    }
+
+    /**
+     * Вагоны, за которые сотрудник отвечает на маршруты рейса trip: журнал ответственных (условие
+     * {@link TripLayerSql#WHERE}), по номеру; вагон может повториться. Параметры: usr, trip и {@link TripLayerSql#params}.
      */
     static String tripWagons() {
         return """
@@ -91,7 +105,7 @@ final class CurrentUserSql {
                 from wagon_responsible
                 join wagon_responsible_usr on wagon_responsible_usr.wagon_responsible = wagon_responsible.id
                 join wagon on wagon.id = wagon_responsible.wagon
-                join trip on trip.id = :trip
+                join trip_route on trip_route.trip = :trip
                 where wagon_responsible_usr.usr = :usr and %s
                 order by wagon.number
                 """.formatted(TripLayerSql.WHERE);
