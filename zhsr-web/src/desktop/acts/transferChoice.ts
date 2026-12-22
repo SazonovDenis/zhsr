@@ -1,7 +1,9 @@
 import type { InjectionKey, Ref } from 'vue'
 
+import type { WagonNotes } from '../trains/couplingPanel'
+
 /**
- * Выбор вагонов передачи — общий для страницы акта и ячейки «Передача» / «Приём» в таблице вагонов:
+ * Выбор вагонов передачи — общий для страницы акта и ячеек таблицы вагонов:
  * номер вагона → передаётся с имуществом. Вагон без записи не отмечен.
  */
 export interface TransferChoice {
@@ -10,6 +12,8 @@ export interface TransferChoice {
   readonly plan: boolean
   /** отметить вагон с имуществом или без; null — снять отметку */
   set(number: string, withProperty: boolean | null): void
+  /** блокеры и конфликты планов вагона (id), если его передать */
+  notesOf(wagon: number): WagonNotes | undefined
 }
 
 export const TRANSFER_CHOICE: InjectionKey<TransferChoice> = Symbol('transferChoice')

@@ -52,7 +52,7 @@ withDefaults(defineProps<{ title: string; requests: RepairRequest[]; queued?: Qu
 
 .request-section__card {
   overflow: hidden;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.4rem;
   background: #fff;
 }

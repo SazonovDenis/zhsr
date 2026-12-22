@@ -103,7 +103,7 @@ defineExpose({ show, close })
   z-index: 6000;
   min-width: 12rem;
   max-width: 22rem;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: #fff;
   box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.14);

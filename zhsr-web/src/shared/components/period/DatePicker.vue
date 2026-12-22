@@ -579,7 +579,7 @@ function apply() {
   width: max-content;
   max-width: none;
   height: var(--zs-control-height);
-  border: var(--date-picker-border) solid $zs-border-input;
+  border: var(--date-picker-border) solid $zs-border;
   border-radius: var(--date-picker-radius);
   background: #fff;
 }

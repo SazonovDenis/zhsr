@@ -224,7 +224,7 @@ const period = computed(() => {
   gap: 0.6rem;
   min-height: 0;
   margin: 0 -1.5rem;
-  border-top: 0.0625rem solid $zs-border;
+  border-top: $zs-gray-border;
 }
 
 // переключатель — заголовками раздела: выбранный — тёмным с чертой снизу

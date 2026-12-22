@@ -275,7 +275,7 @@ export interface MarkBody {
 
 /**
  * Формирующая операция перед прицепкой: cause — TimelineCause.DETACH (отцепка от другого маршрута рейса: tripRoute,
- * routeStation, dt — время отцепки по плану) или TimelineCause.TRANSFER (план передачи из депо или парка отстоя на
+ * routeStation, dt — время отцепки по плану) или TimelineCause.TRANSFER (передача из депо или парка отстоя на
  * станцию прицепки: fromDepot, fromYard или fromStation — другая станция узла, где вагон отцеплен; время — dt или
  * время прицепки).
  */
@@ -287,6 +287,19 @@ export interface AttachStep {
   fromDepot: number | null
   fromYard: number | null
   fromStation: number | null
+  /** передача фактом: данные акта; null — ещё не оформлена; у плана и отцепки нет */
+  transfer?: AttachTransfer | null
+}
+
+/** Данные передачи фактом перед прицепкой: акт проводится сразу принятым. */
+export interface AttachTransfer {
+  withProperty: boolean
+  transferredByUsr: number | null
+  receivedByUsr: number | null
+  /** основания, примечания */
+  comment: string
+  /** ответственные за вагон после передачи; пусто — не назначены */
+  responsibleUsrs: number[]
 }
 
 /** Вагон пакетной прицепки: номер в составе (null — по порядку) и формирующие операции перед прицепкой. */
@@ -309,7 +322,7 @@ export interface AttachBody {
 
 /**
  * Проверка операции (прицепки, отцепки, передачи) для одного вагона — сервер: блокеры (сохранение их отклонит),
- * предупреждения и не задано ли время предварительного шага.
+ * предупреждения и не хватает ли данных предварительного шага: времени или оформленной передачи.
  */
 export interface WagonCheck {
   wagon: number
@@ -330,12 +343,17 @@ export async function fetchAttachProblems(tripRoute: number, body: AttachBody): 
   return (await http.post<AttachPreview>(`/trip-routes/${tripRoute}/attach-problems`, body)).data
 }
 
+/** Проверить передачу фактом перед прицепкой: блокеры всех операций вагона, конфликты планов — только передачи. */
+export async function fetchAttachTransferProblems(tripRoute: number, body: AttachBody): Promise<AttachPreview> {
+  return (await http.post<AttachPreview>(`/trip-routes/${tripRoute}/attach-transfer-problems`, body)).data
+}
+
 /** Прицепить вагоны к маршруту рейса фактом или планом: с формирующими операциями. */
 export async function attachWagons(tripRoute: number, body: AttachBody): Promise<TripComposition> {
   return (await http.post<TripComposition>(`/trip-routes/${tripRoute}/attach`, body)).data
 }
 
-/** Проверка отцепки по вагонам перед сохранением: отказ пробной отцепки вагона — его блокер (сервер). */
+/** Проверка отцепки по вагонам перед сохранением: блокеры и предупреждения считает сервер. */
 export async function fetchDetachChecks(tripRoute: number, body: CompositionChangeBody): Promise<WagonCheck[]> {
   if (body.wagons.length === 0) return []
   return (await http.post<WagonCheck[]>(`/trip-routes/${tripRoute}/detach-check`, body)).data
@@ -433,7 +451,7 @@ export interface WagonProblem {
   dend: string | null
   /** станция освобождения; null — не известна */
   dendStation: number | null
-  /** вагон в другом маршруте рейса по факту */
+  /** вагон в другом маршруте рейса по факту; у причины «передача» — передача, которая ожидает приёма */
   fact: boolean
 }
 

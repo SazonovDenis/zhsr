@@ -430,7 +430,7 @@ void init()
 }
 
 .check-fill__section {
-  border-bottom: 0.0625rem solid $zs-border;
+  border-bottom: $zs-gray-border;
   font-weight: 600;
 }
 

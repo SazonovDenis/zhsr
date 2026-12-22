@@ -176,7 +176,18 @@ const tripRouteText = computed(() => {
 const loadError = ref<ShownError | null>(null)
 const running = ref(false)
 // отмеченные вагоны — по номеру
+// отказ сервера отметок не снимает: отцепить нельзя — причина в панели проблем, сохранение не выполняется
 const picked = ref(new Set<number>(props.wagon ? [props.wagon] : []))
+// пользователь сменил вид отцепки или станцию — отметки сбрасываются, смена времени снимает только исчезнувшие (watch rows); undefined — полей экрана ещё не
+// было: вагон, отмеченный при открытии, остаётся
+watch(
+  () => fields.value && `${fields.value.state.mode}|${fields.value.routeStation}`,
+  (_, before) => {
+    if (!before) return
+    picked.value = new Set()
+    error.value = null
+  },
+)
 // вагон, выделенный в списке строкой; повторный щелчок снимает выделение
 const focused = ref<number | null>(null)
 
@@ -244,10 +255,11 @@ const schedulePick: TimelinePick = {
   toggle: (id) => toggle({ id }),
 }
 
-// вагон, которого нет в составе на новое время или в новом виде, снимается
+// вагон, которого нет в составе на новое время, исчез из списка — его отметка снимается
 watch(rows, (list) => {
   const ids = new Set(list.map((r) => r.id))
-  picked.value = new Set([...picked.value].filter((id) => ids.has(id)))
+  const next = new Set([...picked.value].filter((id) => ids.has(id)))
+  if (next.size !== picked.value.size) picked.value = next
 })
 
 function toggle(r: Pick<PickRow, 'id'>) {
@@ -341,11 +353,6 @@ watch(
   },
   { deep: true, immediate: true },
 )
-// вагон, который отцепить нельзя, снимается
-watch(blockersOf, (all) => {
-  const next = new Set([...picked.value].filter((id) => (all.get(id)?.length ?? 0) === 0))
-  if (next.size !== picked.value.size) picked.value = next
-})
 /** Почему вагон отцепить нельзя — текстом для подсказки у галочки; пусто — можно. */
 function blockText(id: number): string {
   return (blockersOf.value.get(id) ?? []).map((b) => upperFirst(phraseText(b))).join('\n')

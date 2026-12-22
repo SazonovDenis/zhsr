@@ -182,7 +182,7 @@ function goBack() {
   flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
-  border: 0.1rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: #fff;
 }

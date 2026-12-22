@@ -8,7 +8,7 @@
     <div class="coupling-frame column no-wrap" @input="dismiss">
       <!-- side: расписание и проблемы — справа от списка, панелью не уже 25rem, она не закрывается; иначе — под
            списком -->
-      <div class="coupling-frame__main no-wrap" :class="side ? 'row q-gutter-x-md' : 'column'">
+      <div ref="main" class="coupling-frame__main no-wrap" :class="side ? 'row q-gutter-x-md' : 'column'">
         <!-- слева направо: поля, вагоны, ответственные -->
         <div class="coupling-frame__body row no-wrap q-gutter-x-md">
           <!-- поля с отступом от краёв: прокручиваемая колонка не обрезает рамку поля в фокусе -->
@@ -36,16 +36,25 @@
           </div>
           <slot name="right" />
         </div>
+        <!-- side: разделитель — тянется мышью, меняет ширину правой панели -->
+        <div v-if="side && asideShown" class="coupling-frame__splitter" @pointerdown="startResize" />
         <div
           v-if="asideShown"
+          ref="aside"
           class="coupling-frame__aside column no-wrap"
-          :class="{ 'coupling-frame__aside--side': side }"
+          :class="{ 'coupling-frame__aside--side q-pa-sm': side }"
+          :style="side ? { width: `${asideWidth}%` } : undefined"
         >
+          <!-- side: вагон не выделен и вагоны не отмечены -->
+          <div v-if="nothingChosen" class="coupling-frame__empty col column flex-center">
+            {{ t('Выберите вагон') }}
+          </div>
           <!-- расписание вагона — над панелью проблем, без заголовка: справа шеврон вниз, «Скрыть расписание» и крестик —
            закрывает расписание вместе с панелью проблем (у панели, пока расписание открыто, своего крестика нет) -->
           <div
             v-if="view.mode === 'wagons' && shownSchedule !== null"
-            class="coupling-frame__schedule-box q-mt-sm q-px-md q-py-xs"
+            class="coupling-frame__schedule-box"
+            :class="{ 'q-mt-sm q-px-md q-py-xs': !side }"
           >
             <!-- side: расписание выделенного вагона показано всегда, скрыть его нельзя -->
             <div v-if="!side" class="coupling-frame__schedule-hide row items-center no-wrap">
@@ -77,10 +86,17 @@
           </div>
           <!-- панель проблем внизу: отмеченные вагоны или один вагон — одинаково: каждый вагон с новой строки, его
            проблемы под номером с отступом. У отмеченных у номера — «Расписание вагона»: панель переходит к этому
-           вагону и над ней открывается его расписание. У одного вагона справа — «Для всех отмеченных» (если отмечено
-           больше одного вагона) и, пока расписание закрыто, шеврон вверх, «Расписание» и крестик -->
+           вагону и над ней открывается его расписание. У одного вагона справа, пока расписание закрыто, шеврон вверх, «Расписание» и крестик -->
           <!-- side: расписание — вверху правой колонки, панели шагов и проблем — всегда внизу -->
-          <div v-if="side" class="coupling-frame__spacer" />
+          <div v-if="side && !nothingChosen" class="coupling-frame__spacer" />
+          <!-- выбран один вагон, а отмечено больше — вернуться к отмеченным; выше всех панелей -->
+          <SoftLink
+            v-if="view.mode === 'wagons' && panel.kind === 'wagon' && problems.length > 1"
+            text="Показать проблемы для всех отмеченных ({n})"
+            :params="{ n: problems.length }"
+            class="q-mt-sm self-end"
+            @click="unfocus"
+          />
           <!-- вагон уже в составе маршрута рейса окна — подробности своей информационной панелью -->
           <InfoPanel
             v-if="view.mode === 'wagons' && inTrainGroup"
@@ -111,9 +127,9 @@
               <div v-for="(line, i) in g.steps" :key="i" :class="[lineClass, problemClass]">
                 <PhraseView :phrase="line" />
               </div>
-              <!-- время шага не задано — блокер: панель целиком как блокер, строка — обычным шрифтом -->
+              <!-- данных шага не хватает — блокер: панель целиком как блокер, строка — обычным шрифтом -->
               <div v-if="g.stepsUnset && isPicked(g.wagon)" :class="[lineClass, problemClass]">
-                {{ t('Укажите время предварительного шага: без него выполнить нельзя') }}
+                {{ t(g.stepsUnset) }}
               </div>
             </div>
           </InfoPanel>
@@ -158,18 +174,11 @@
                   {{ t('Вагоны не отмечены') }}
                 </div>
               </div>
-              <!-- side: ссылки и крестик плавают в правом верхнем углу панели, места в строке не занимают -->
+              <!-- side: крестик плавает в правом верхнем углу панели, места в строке не занимают -->
               <span
                 class="row items-center no-wrap self-start q-gutter-x-md"
                 :class="{ 'coupling-frame__panel-actions': side }"
               >
-                <SoftLink
-                  v-if="panel.kind === 'wagon' && problems.length > 1"
-                  text="Для всех отмеченных ({n})"
-                  :params="{ n: problems.length }"
-                  class="self-start"
-                  @click="showAll"
-                />
                 <span
                   v-if="!side && panel.kind === 'wagon' && schedule === null"
                   class="row items-center no-wrap self-start"
@@ -222,7 +231,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, provide, reactive, ref, watch } from 'vue'
+import { computed, provide, reactive, ref, useTemplateRef, watch } from 'vue'
 
 import type { TimelineCandidate, WagonCandidate } from '@/api/timeline'
 import { t } from '@/boot/i18n'
@@ -235,6 +244,7 @@ import SoftLink from '@/shared/components/form/SoftLink.vue'
 import PhraseView from '@/shared/trains/PhraseView.vue'
 import type { WagonNotes } from './couplingPanel'
 import { COUPLING_PANEL } from './couplingPanel'
+import { useAsideResize } from './useAsideResize'
 import type { TimelinePick } from './timelineLayout'
 import WagonTimelinePanel from './WagonTimelinePanel.vue'
 import DesktopFrame from '../frame/DesktopFrame.vue'
@@ -253,7 +263,7 @@ import DesktopFrame from '../frame/DesktopFrame.vue'
  * @prop problems что будет мешать планам отмеченных вагонов, если сохранить, — по вагонам, те же фразы, что у вагона
  *                в строке (wagonNotes): панель проблем внизу
  * @prop wagonNotes проблемы вагонов списка: ссылка «Проблемы» в строке вагона (COUPLING_PANEL) показывает в той же
- *                  панели проблемы этого вагона; «Для всех отмеченных» — снова проблемы отмеченных вагонов;
+ *                  панели проблемы этого вагона; «Показать проблемы для всех отмеченных» — снова проблемы отмеченных вагонов;
  *                  «Расписание» открывает над панелью расписание вагона
  * @prop candidate     операция окна для таймлайна: сервер раскладывает её по полосам, как записанные планы
  * @prop scheduleWagons    вагоны расписания (отмеченные или все вагоны списка); пусто — расписание не показывается
@@ -262,8 +272,9 @@ import DesktopFrame from '../frame/DesktopFrame.vue'
  * @prop schedulePick      отметка вагонов в расписании: тот же выбор, что в списке
  * @prop wagonCandidates   операции окна отдельных вагонов списка (формирующие и основная): в расписании вагона
  * @prop scheduleWagonCandidates операции окна отдельных вагонов в расписании списка (у отмеченных)
- * @prop side              расписание вагона и панель проблем — справа от списка, не уже 25rem; панель не закрывается:
- *                         без выбранного вагона — проблемы отмеченных вагонов; иначе — под списком
+ * @prop side              расписание вагона и панель проблем — справа от списка, в рамке, не уже 25rem, ширину меняет
+ *                         разделитель слева от панели; панель не закрывается: без выбранного вагона — проблемы
+ *                         отмеченных вагонов, без отмеченных — «Выберите вагон»; иначе — под списком
  * @prop focused           вагон, выделенный в списке: панель показывает его; null — проблемы отмеченных вагонов
  * @prop tripRoute         маршрут рейса окна: в расписании обведён рамкой цвета рейса; null — нет
  */
@@ -318,7 +329,7 @@ const view = reactive<{ mode: 'wagons' | 'schedule'; modes: ChoiceItem[] }>({
     { id: 'schedule', text: 'Расписание' },
   ],
 })
-const emit = defineEmits<{ ok: [] }>()
+const emit = defineEmits<{ ok: []; 'update:focused': [wagon: null] }>()
 
 /**
  * Панель проблем внизу: all — проблемы отмеченных вагонов (problems), wagon — проблемы вагона списка; closed —
@@ -342,6 +353,13 @@ const panelShown = computed(
 )
 /** Расписание вагона или панель проблем открыты; правая панель — всегда. */
 const asideShown = computed(() => view.mode === 'wagons' && (props.side || schedule.value !== null || panelShown.value))
+/** Правая панель пуста: вагон не выделен и вагоны не отмечены. */
+const nothingChosen = computed(() => props.side && panel.kind === 'all' && pickedGroups.value.length === 0)
+
+const main = useTemplateRef<HTMLElement>('main')
+const aside = useTemplateRef<HTMLElement>('aside')
+const { asideWidth, startResize } = useAsideResize(main, aside)
+
 // выделенный в списке вагон — в панели; выделение снято — снова отмеченные вагоны
 watch(
   () => props.focused,
@@ -383,13 +401,18 @@ function showAll() {
   panel.kind = 'all'
   schedule.value = null
 }
+/** «Показать проблемы для всех отмеченных»: снова все отмеченные вагоны, выбор строки в списке снимается. */
+function unfocus() {
+  showAll()
+  emit('update:focused', null)
+}
 /** Вагон отмечен: он среди проблем отмеченных вагонов. */
 function isPicked(wagon: number): boolean {
   return props.problems.some((g) => g.wagon === wagon)
 }
 /** Заголовок панели проблем справа: выделенный, но не отмеченный вагон — проблемы, которые будут, если его отметить. */
 /**
- * Вид панели шагов: время шага не задано у отмеченного вагона — блокер; у неотмеченного — предупреждение; иначе —
+ * Вид панели шагов: данных шага не хватает у отмеченного вагона — блокер; у неотмеченного — предупреждение; иначе —
  * пояснение.
  */
 const stepsKind = computed(() => {
@@ -495,10 +518,26 @@ function onOk() {
   background: $zs-warning-bg;
 }
 
-// справа от списка: две пятых ширины, не уже 25rem, на всю высоту, своя прокрутка
+// разделитель занимает весь промежуток между списком и правой панелью, при наведении закрашен целиком
+.coupling-frame__splitter {
+  flex: none;
+  width: 1rem;
+  margin-left: 0;
+  cursor: col-resize;
+  touch-action: none;
+
+  &:hover,
+  &:active {
+    background: $zs-splitter-hover-bg;
+  }
+}
+
+// справа от списка: в рамке, ширина — от разделителя (asideWidth), не уже 25rem, на всю высоту, своя прокрутка
 .coupling-frame__aside--side {
-  width: 40%;
   min-width: 25rem;
+  margin-left: 0;
+  border: $zs-gray-border;
+  border-radius: 0.3rem;
   min-height: 0;
   overflow-y: auto;
 
@@ -563,12 +602,10 @@ function onOk() {
   font-size: 0.9rem;
 }
 
-// расписание вагона над панелью проблем — по высоте содержимого, рамкой
+// расписание вагона над панелью проблем — по высоте содержимого
 .coupling-frame__schedule-box {
   flex: none;
   position: relative;
-  border: 0.1rem solid $zs-warning-bg;
-  border-radius: 0.3rem;
   font-size: 0.9rem;
 }
 

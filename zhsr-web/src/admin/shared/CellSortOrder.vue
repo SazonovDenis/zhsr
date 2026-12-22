@@ -60,7 +60,7 @@ async function move(up: boolean) {
 .cell-order__btn {
   width: 2.5em;
   height: 1.8em;
-  border: 0.0625rem solid $zs-border-input;
+  border: $zs-gray-border;
   border-radius: 0.2rem;
   background: #fff;
   color: $zs-text-muted;

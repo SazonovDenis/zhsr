@@ -485,7 +485,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 1.6rem;
-  border-bottom: 0.1rem solid $zs-border;
+  border-bottom: $zs-gray-border;
   background: #fff;
 }
 
@@ -542,7 +542,7 @@ onBeforeUnmount(() => {
   // слева карта, справа карточка рейса
   grid-template-columns: minmax(0, 1fr) 28rem;
   min-height: 0;
-  border-left: 0.1rem solid $zs-border;
+  border-left: $zs-gray-border;
   background: $zs-bg-header;
 }
 
@@ -583,7 +583,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
-  border-left: 0.1rem solid $zs-border;
+  border-left: $zs-gray-border;
 }
 
 .board-page__tg {
@@ -591,7 +591,7 @@ onBeforeUnmount(() => {
   margin-top: auto;
   position: sticky;
   bottom: 0;
-  border-top: 0.1rem solid $zs-border;
+  border-top: $zs-gray-border;
   background: $zs-bg-header;
 
   // кнопка по размеру надписи и справа, а не на всю ширину

@@ -367,7 +367,7 @@ void load()
 // диаграммная палитра: синий — недогрузка, серый — норма, красный — переработка
 .overtime--lnone {
   box-sizing: border-box;
-  border: 0.1rem solid $zs-border;
+  border: $zs-gray-border;
   background: #fff;
 }
 .overtime--l-3 {

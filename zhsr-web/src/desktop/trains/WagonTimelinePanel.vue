@@ -15,7 +15,6 @@
     <WagonTimeline
       v-else
       :timeline="data"
-      :reserve="reserve"
       :pick="wagonPick"
       :hide-wagon="hideWagon"
       :current-trip-route="currentTripRoute"
@@ -53,13 +52,11 @@ import WagonTimeline from './WagonTimeline.vue'
  * @prop query  что показать; период в нём не задаётся
  * @prop period  показывать выбор периода
  * @prop wagonPick отметка вагонов в колонке «Вагон»; не задана — отметок нет. Слот wagon (wagon — id вагона): свой контрол в колонке «Вагон»
- * @prop reserve операция, которой в данных ещё нет, но окно её готовит: тексты блока и подписи, под них резервируется место
  * @prop hideWagon без колонки вагона (номер, тип, модель)
  */
 const props = defineProps<{
   query: TimelineQuery
   period?: boolean
-  reserve?: { segment: string; caption: string; at?: string } | undefined
   wagonPick?: TimelinePick | undefined
   hideWagon?: boolean
   /** маршрут рейса окна: в расписании обведён рамкой цвета рейса */

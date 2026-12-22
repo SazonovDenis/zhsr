@@ -206,7 +206,7 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 0.9rem;
-  border: 0.1rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.4rem;
   background: #fff;
   color: $zs-text;

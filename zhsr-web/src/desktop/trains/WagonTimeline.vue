@@ -304,13 +304,11 @@ import {
   barInsets,
   CALLOUT_GAP,
   calloutShifts,
-  EVENT_INSET,
   EVENT_WIDTH,
   eventLeft,
   eventsCenter,
   layoutTimeline,
   sameMinute,
-  timelineTimes,
   tripWalls,
 } from './timelineLayout'
 
@@ -323,8 +321,6 @@ import {
  * Depot, Yard, WagonType и WagonModel готовит вызывающий.
  *
  * @prop timeline данные GET /wagon-timeline
- * @prop reserve  операция, которую готовит окно, но которой в данных ещё нет: тексты её блока и подписи; таймлайн
- *               оставляет для них место справа и внизу, чтобы при её появлении остальное не сдвинулось
  * @prop hideWagon без колонки вагона (номер, тип, модель): расписание одного вагона, чьи данные уже видны рядом
  * @prop currentTripRoute маршрут рейса окна: его участки «в рейсе» обведены тонкой рамкой цвета рейса; null — нет
  * Клик по участку в рейсе — список рейсов с этим рейсом выбранным; курсор-указатель — только над участком в рейсе.
@@ -333,7 +329,6 @@ import {
  */
 const props = defineProps<{
   timeline: WagonTimeline
-  reserve?: { segment: string; caption: string; at?: string } | undefined
   pick?: TimelinePick | undefined
   hideWagon?: boolean
   currentTripRoute?: number | null | undefined
@@ -448,7 +443,7 @@ const opAt = computed<string | null>(() => {
   for (const w of props.timeline.wagons)
     for (const lane of w.lanes)
       for (const seg of lane.segments) {
-        const e = eventsOf(seg).find((x) => x.candidate)
+        const e = eventsOf(seg).find((x) => x.candidate || (x.marked && x.cause === TimelineCause.ATTACH))
         if (e) return e.dt
       }
   return null
@@ -461,40 +456,7 @@ const opIsArrival = computed(() => sameMinute(opAt.value, props.arrivalAt ?? nul
 /** Второе название в подписи операции — «текущее время», когда оно с ней совпало; иначе пусто. */
 const opNowTitle = computed(() => (opIsNow.value ? lowerFirst(t('Текущее время')) : ''))
 
-const layoutBase = computed(() => layoutTimeline(props.timeline, measure, opAt.value, props.arrivalAt ?? null))
-
-// операции окна в данных нет, а окно её готовит: место под неё резервируется (в данных ничего не меняется)
-const hasCandidate = computed(() =>
-  props.timeline.wagons.some((w) => w.lanes.some((l) => l.segments.some((p) => eventsOf(p).some((e) => e.candidate)))),
-)
-const reserved = computed(() => (props.reserve && !hasCandidate.value ? props.reserve : null))
-
-/**
- * Место под будущую операцию: справа - блок расположения в конце ленты и его подпись; внизу - строка описаний у первой
- * полосы каждого вагона, если описаний у неё нет (операция продолжит первую полосу). Новая полоса под операцию не
- * резервируется.
- */
-const layout = computed(() => {
-  const base = layoutBase.value
-  const r = reserved.value
-  if (!r || base.count === 0) return base
-  // справа место нужно, только если операция позже всех моментов ленты: иначе она делит уже занятый участок
-  const times = timelineTimes(props.timeline, props.operationAt ?? null, props.arrivalAt ?? null)
-  const appended = r.at === undefined || Date.parse(r.at) >= times[times.length - 1]!
-  // блок будущей операции: ширина, как у участка, по более длинной из двух строк
-  const [kindText = '', ...nameWords] = r.segment.split(' ')
-  // и место под её черту: отступ блока до черты и после неё
-  const extra = appended
-    ? Math.max(textRem(kindText, 0.9), textRem(nameWords.join(' '), 0.9, true)) + BAR_PAD + 2 * EVENT_INSET
-    : 0
-  const widths = [...base.widths]
-  widths[widths.length - 1]! += extra
-  const wagons = base.wagons.map((w) => ({
-    ...w,
-    lanes: w.lanes.map((lane, i) => (i === 0 && !lane.captions ? { ...lane, captions: true } : lane)),
-  }))
-  return { ...base, widths, total: base.total + extra, wagons }
-})
+const layout = computed(() => layoutTimeline(props.timeline, measure, opAt.value, props.arrivalAt ?? null))
 
 /** Низ полосы «сейчас»: ниже ленты самой нижней полосы на 0,2rem, как у черт событий; под лентой строка описаний (1,5rem) и запас снизу (0,4rem). */
 const nowBottom = computed(() => {
@@ -508,7 +470,8 @@ const nowBottom = computed(() => {
  * операции, но раньше: выноска «Время операции» к ним не относится. Время операции не передано — любая новая операция.
  */
 function isOp(e: TimelineEvent): boolean {
-  if (!e.candidate) return false
+  // отметка записанного плана прицепки — тоже операция окна
+  if (!e.candidate && !(e.marked && e.cause === TimelineCause.ATTACH)) return false
   return !props.operationAt || Date.parse(e.dt) === Date.parse(props.operationAt)
 }
 
@@ -623,7 +586,7 @@ const labelPlace = computed(() => {
 const hasTrip = (lane: { segments: { seg: TimelineSegment }[] }) =>
   lane.segments.some((p) => p.seg.locationType === LocationType.TRIP)
 
-const overdue = (e: TimelineEvent) => !e.fact && Date.parse(e.dt) < Date.parse(props.timeline.now)
+const overdue = (e: TimelineEvent) => !e.fact && !e.pending && Date.parse(e.dt) < Date.parse(props.timeline.now)
 
 /** Участок помечается часами: просрочен план события или неотмеченный рейс. */
 function late(s: TimelineSegment): boolean {
@@ -769,7 +732,12 @@ function hintOf(seg: TimelineSegment, route: boolean): SegmentHint {
   return { trip: null, lines, stay }
 }
 
-/** Подсказка операций: что, план или факт (у операции окна — без пометки), когда, где и маршрут рейса — по каждой операции. */
+/** Место с видом: «Депо Астана», название — жирным. */
+function placePhrase(type: number, id: number | null): Phrase {
+  return { key: '{kind} {name}', params: { kind: placeKind(type), name: { bold: placeName(type, id) } } }
+}
+
+/** Подсказка операций: что, план или факт (у операции окна — без пометки), когда, где (у передачи — откуда и куда) и маршрут рейса — по каждой операции. */
 function eventHint(events: TimelineEvent[]): SegmentHint {
   const lines: Phrase[] = []
   for (const e of events) {
@@ -777,24 +745,27 @@ function eventHint(events: TimelineEvent[]): SegmentHint {
       ? null
       : e.marked
         ? 'план, будет отмечен выполненным'
-        : e.fact
-          ? 'факт'
-          : overdue(e)
-            ? 'план, просрочен'
-            : 'план'
+        : e.pending
+          ? 'ожидает приёма'
+          : e.fact
+            ? 'факт'
+            : overdue(e)
+              ? 'план, просрочен'
+              : 'план'
     const params: Record<string, Phrase> = {
       what: transferCaption(e) || t(captionKey(e)),
       ...(kind ? { kind: t(kind) } : {}),
       time: { bold: formatDateTime(e.dt) },
     }
-    if (e.cause === TimelineCause.TRANSFER && e.place === null) {
+    const from =
+      e.fromLocationType !== null && e.fromPlace !== null ? placePhrase(e.fromLocationType, e.fromPlace) : null
+    if (e.cause === TimelineCause.TRANSFER && e.place === null && !from) {
       lines.push({ key: kind ? '{what} ({kind}): {time}' : '{what}: {time}', params })
     } else {
       const type = e.cause === TimelineCause.TRANSFER ? e.locationType : LocationType.STATION
-      params.place = {
-        key: '{kind} {name}',
-        params: { kind: placeKind(type), name: { bold: placeName(type, e.place) } },
-      }
+      // у передачи — откуда и куда; «куда» ещё не выбрано — просьба выбрать
+      const to = e.place === null && from ? t('Выберите куда') : placePhrase(type, e.place)
+      params.place = from ? { key: '{from} → {to}', params: { from, to } } : to
       lines.push({ key: kind ? '{what} ({kind}): {time}, {place}' : '{what}: {time}, {place}', params })
     }
     // прицепка — «к маршруту …», отцепка — «от маршрута …»
@@ -811,7 +782,8 @@ function eventHint(events: TimelineEvent[]): SegmentHint {
 function captionText(seg: TimelineSegment): string {
   return eventsOf(seg)
     .map((e, i) => {
-      const text = transferCaption(e) || t(captionKey(e))
+      const name = transferCaption(e) || t(captionKey(e))
+      const text = e.pending ? `${name} (${t('ожидает приёма')})` : name
       return i > 0 ? text.charAt(0).toLocaleLowerCase() + text.slice(1) : text
     })
     .join(', ')

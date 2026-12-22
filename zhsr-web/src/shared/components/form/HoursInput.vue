@@ -96,7 +96,7 @@ function onEsc(e: KeyboardEvent) {
   align-items: center;
   max-width: 100%;
   height: var(--zs-control-height);
-  border: 0.0625rem solid $zs-border-input;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: #fff;
   font-size: var(--zs-control-font-size);

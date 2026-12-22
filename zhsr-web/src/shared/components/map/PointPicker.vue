@@ -189,7 +189,7 @@ watch(() => props.marksKind, drawMarks)
   // свой слой: кнопки карты (z-index Leaflet) не выходят поверх списков диалога
   z-index: 0;
   min-height: 10em;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   overflow: hidden;
   background: $zs-bg-header;

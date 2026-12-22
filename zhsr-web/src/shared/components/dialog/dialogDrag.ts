@@ -4,8 +4,8 @@ import { isMobile } from '@/shared/device'
  * Перетаскивание диалогов за заголовок — общее для всех диалогов страницы: DialogFrame (заголовок DialogHeader, класс
  * zs-dialog-drag) и диалоги плагина Quasar Dialog.create (заголовок .q-dialog__title).
  *
- * - Двигается карточка диалога — прямой потомок .q-dialog__inner: сдвиг свойством translate, центрирование Quasar не
- *   трогается. Закрытый диалог Quasar удаляет из страницы, поэтому открытый заново стоит снова по центру.
+ * - Двигается карточка диалога — прямой потомок .q-dialog__inner: сдвиг свойствами left и top, центрирование Quasar
+ *   не трогается; не translate: подсказки и меню (CSS-якоря) его не учитывают и отставали бы от диалога. Закрытый диалог Quasar удаляет из страницы, поэтому открытый заново стоит снова по центру.
  * - Развёрнутый на весь экран диалог (на телефоне) не двигается; на телефоне не двигается и не развёрнутый — палец на
  *   заголовке прокручивает и нажимает, а не тащит.
  * - Кнопки и поля в заголовке (крестик, действия) нажимаются как обычно: с них перетаскивание не начинается.
@@ -35,7 +35,8 @@ function onPointerDown(e: PointerEvent) {
   // без этого браузер начал бы выделять текст заголовка
   e.preventDefault()
 
-  const [startX, startY] = parseTranslate(card.style.translate)
+  const startX = parseFloat(card.style.left) || 0
+  const startY = parseFloat(card.style.top) || 0
   const originX = e.clientX
   const originY = e.clientY
   const pointerId = e.pointerId
@@ -45,7 +46,9 @@ function onPointerDown(e: PointerEvent) {
     if (ev.pointerId !== pointerId) return
     const x = clamp(ev.clientX, 0, window.innerWidth)
     const y = clamp(ev.clientY, 0, window.innerHeight)
-    card!.style.translate = `${startX + x - originX}px ${startY + y - originY}px`
+    card!.style.position = 'relative'
+    card!.style.left = `${startX + x - originX}px`
+    card!.style.top = `${startY + y - originY}px`
   }
 
   function onEnd(ev: PointerEvent) {
@@ -58,12 +61,6 @@ function onPointerDown(e: PointerEvent) {
   handle.addEventListener('pointermove', onMove)
   handle.addEventListener('pointerup', onEnd)
   handle.addEventListener('pointercancel', onEnd)
-}
-
-/** Сдвиг из свойства translate ("12px 34px"); не задан — нулевой. */
-function parseTranslate(value: string): [number, number] {
-  const [x, y] = value.split(' ').map((s) => parseFloat(s) || 0)
-  return [x ?? 0, y ?? 0]
 }
 
 function clamp(value: number, min: number, max: number): number {

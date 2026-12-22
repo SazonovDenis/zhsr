@@ -31,12 +31,18 @@ import kz.zhsr.core.constants.TransferStatus;
 import kz.zhsr.core.constants.CrewDuty;
 import kz.zhsr.core.constants.TripRouteWagonKind;
 import kz.zhsr.core.constants.TripStatus;
+import kz.zhsr.app.constants.TransferPlanStatus;
+import kz.zhsr.app.constants.TripRouteWagonPlanStatus;
+import kz.zhsr.core.constants.LocationType;
+import kz.zhsr.core.constants.WagonStatus;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -62,9 +68,11 @@ public class ListService {
     private final Visibility visibility;
     private final RouteService routeService;
     private final RefResolver refResolver;
+    private final WagonPlans wagonPlans;
 
     public ListService(Db db, CurrentUserService currentUserService, Visibility visibility, RouteService routeService,
-                       RefResolver refResolver) {
+                       RefResolver refResolver, WagonPlans wagonPlans) {
+        this.wagonPlans = wagonPlans;
         this.db = db;
         this.currentUserService = currentUserService;
         this.visibility = visibility;
@@ -109,27 +117,6 @@ public class ListService {
     }
 
     /**
-     * Расположение вагонов на момент at по журналам: plan - по планам (с фактами до них), иначе по фактам. Вагона без
-     * расположения в ответе нет.
-     */
-    public Map<Long, WagonPlace> placesAt(List<Long> ids, OffsetDateTime at, boolean plan) throws Exception {
-        List<WagonRow> rows = new ArrayList<>();
-        for (long id : ids) {
-            WagonRow row = new WagonRow();
-            row.setId(id);
-            rows.add(row);
-        }
-        addWagonStateAt(rows, at, plan);
-        Map<Long, WagonPlace> res = new HashMap<>();
-        for (WagonRow row : rows) {
-            if (row.getLocationAt() != null) {
-                res.put(row.getId(), row.getLocationAt());
-            }
-        }
-        return res;
-    }
-
-    /**
      * Второй проход списка вагонов при фильтре at: расположение и состояние на момент по журналам - дополнительно к
      * текущим.
      */
@@ -141,44 +128,111 @@ public class ListService {
         for (WagonRow row : rows) {
             byId.put(row.getId(), row);
         }
-        Map<String, Object> params = Map.of("ids", List.copyOf(byId.keySet()), "at", at);
-        if (plan) {
-            Map<String, Object> planParams = new HashMap<>(ListSql.PLAN_AT_PARAMS);
-            planParams.put("ids", List.copyOf(byId.keySet()));
-            planParams.put("at", at);
-            for (DbRec rec : db.loadSql(ListSql.wagonsAtPlan(), planParams)) {
-                WagonRow row = byId.get(rec.getLong("id"));
-                if (rec.getLong("location_type") != null) {
-                    WagonPlace place = new WagonPlace();
-                    place.setLocationType(rec.getLong("location_type"));
-                    place.setPlace(rec.getLong("place"));
-                    Long tripRoute = rec.getLong("trip_route");
-                    place.setTripRoute(tripRoute == null ? null : new TripRouteRef(tripRoute));
-                    row.setLocationAt(place);
-                    row.setDbegLocationAt(rec.get("dbeg_location") == null ? null
-                            : rec.getDateTimeTZ("dbeg_location"));
-                }
-                row.setWagonStatusTypeAt(rec.getLong("wagon_status_type"));
+        statesAt(byId.keySet(), at, plan).forEach((id, state) -> {
+            WagonRow row = byId.get(id);
+            if (state.type != null) {
+                WagonPlace place = new WagonPlace();
+                place.setLocationType(state.type);
+                place.setPlace(state.place);
+                place.setTripRoute(state.type == LocationType.TRIP && state.place != null
+                        ? new TripRouteRef(state.place) : null);
+                row.setLocationAt(place);
+                row.setDbegLocationAt(state.since);
             }
-            addResponsiblesAndLastFacts(byId, at);
-            refResolver.resolve(rows);
-            return;
-        }
-        for (DbRec rec : db.loadSql(ListSql.locationsAt(), params)) {
-            WagonPlace place = new WagonPlace();
-            place.setLocationType(rec.getLong("location_type"));
-            place.setPlace(rec.getLong("place"));
-            Long tripRoute = rec.getLong("trip_route");
-            place.setTripRoute(tripRoute == null ? null : new TripRouteRef(tripRoute));
-            WagonRow row = byId.get(rec.getLong("wagon"));
-            row.setLocationAt(place);
-            row.setDbegLocationAt(rec.getDateTimeTZ("dbeg"));
-        }
-        for (DbRec rec : db.loadSql(ListSql.statusesAt(), params)) {
-            byId.get(rec.getLong("wagon")).setWagonStatusTypeAt(rec.getLong("wagon_status_type"));
-        }
+            row.setWagonStatusTypeAt(state.status);
+        });
         addResponsiblesAndLastFacts(byId, at);
         refResolver.resolve(rows);
+    }
+
+    /** Расположение и состояние вагона на момент. */
+    private static final class StateAt {
+        Long type;
+        Long place;
+        OffsetDateTime since;
+        Long status;
+    }
+
+    /**
+     * Расположение и состояние вагонов на момент at: по журналам, а при plan - по планам ({@link WagonModel#placeAt}):
+     * в рейсе - «в пути», после отцепки, прибытия или передачи по плану - «в простое». Состояние вне рабочего парка план
+     * не меняет.
+     */
+    private Map<Long, StateAt> statesAt(Collection<Long> wagons, OffsetDateTime at, boolean plan) throws Exception {
+        Map<Long, StateAt> res = new HashMap<>();
+        wagons.forEach(id -> res.put(id, new StateAt()));
+        if (res.isEmpty()) {
+            return res;
+        }
+        List<Long> ids = List.copyOf(res.keySet());
+        Map<String, Object> params = Map.of("ids", ids, "at", at);
+        for (DbRec rec : db.loadSql(ListSql.locationsAt(), params)) {
+            StateAt state = res.get(rec.getLong("wagon"));
+            state.type = rec.getLong("location_type");
+            state.place = rec.getLong("place");
+            state.since = rec.getDateTimeTZ("dbeg");
+        }
+        for (DbRec rec : db.loadSql(ListSql.statusesAt(), params)) {
+            res.get(rec.getLong("wagon")).status = rec.getLong("wagon_status_type");
+        }
+        if (!plan) {
+            return res;
+        }
+        List<Long> planned = db.loadSql(WagonModelSql.planned(), Map.of("ids", ids,
+                        "waiting", TripRouteWagonPlanStatus.WAITING, "transferWaiting", TransferPlanStatus.WAITING,
+                        "transferPending", TransferStatus.PENDING,
+                        "fact", TripRouteWagonKind.FACT,
+                        "states", List.of(TripStatus.PLANNED, TripStatus.IN_PROGRESS)))
+                .stream().map(r -> r.getLong("id")).toList();
+        if (planned.isEmpty()) {
+            return res;
+        }
+        WagonModel m = wagonPlans.load(planned, List.of(), at);
+        for (WagonModel.Wagon w : m.wagons.values()) {
+            WagonModel.Spot spot = m.placeAt(w, at, true);
+            StateAt state = res.get(w.id);
+            state.type = spot.type();
+            state.place = spot.place();
+            state.since = spot.since();
+            if (state.status != null && WagonChecker.WORKING.contains(state.status)) {
+                if (state.type != null && state.type == LocationType.TRIP) {
+                    state.status = (long) WagonStatus.IN_TRIP;
+                } else if (spot.move() != null) {
+                    state.status = (long) WagonStatus.IN_IDLE;
+                }
+            }
+        }
+        return res;
+    }
+
+    /**
+     * Оставить вагоны, которые на момент filter.at по планам в месте и состоянии фильтра; вагоны {@link ListSql.Pass}
+     * месту не обязаны соответствовать.
+     */
+    private <T extends WagonOption> List<T> atPlan(List<T> rows, WagonFilter filter, ListSql.Pass pass)
+            throws Exception {
+        boolean byPlace = filter.station() != null || filter.section() != null;
+        boolean byKind = filter.locationKinds() != null && !filter.locationKinds().isEmpty();
+        boolean byState = filter.states() != null && !filter.states().isEmpty();
+        if (rows.isEmpty() || !byPlace && !byKind && !byState) {
+            return rows;
+        }
+        Set<Long> passing = new HashSet<>();
+        if (pass != null) {
+            SqlQuery q = ListSql.passing(filter, pass);
+            db.loadSql(q.sql(), q.params()).forEach(r -> passing.add(r.getLong("id")));
+        }
+        Map<Long, StateAt> states = statesAt(rows.stream().map(WagonOption::getId).toList(), filter.at(), true);
+        WagonModel places = filter.section() == null ? null : wagonPlans.load(List.of(), List.of(), null);
+        return rows.stream().filter(row -> {
+            StateAt s = states.get(row.getId());
+            boolean station = s.type != null && s.type == LocationType.STATION;
+            boolean here = (filter.station() == null || station && filter.station().equals(s.place))
+                    && (filter.section() == null || filter.section().equals(places.section(s.type, s.place)));
+            return (!byPlace || here || passing.contains(row.getId()))
+                    && (!byKind || filter.locationKinds().contains(s.type))
+                    && (!byState || filter.states().contains(s.status));
+        }).toList();
     }
 
     /** Второй проход списка вагонов при фильтре at: ответственные на момент и последний факт по вагону. */
@@ -274,6 +328,17 @@ public class ListService {
         refResolver.resolve(rows.stream().flatMap(r -> r.getResponsibleUsrs().stream()).toList());
     }
 
+    /** Вагоны, номер которых содержит number: id, видимость по роли - как у списка вагонов; пустой number - пусто. */
+    List<Long> wagonIdsByNumber(String number) throws Exception {
+        if (number == null || number.isBlank()) {
+            return List.of();
+        }
+        WagonFilter filter = new WagonFilter(null, number, null, null, null, null, null, null, null, null, null, null,
+                null);
+        return wagonRows(filter, new ListSort(null, false), WagonOption.class, false).stream().map(WagonOption::getId)
+                .toList();
+    }
+
     /**
      * Вагоны как варианты выбора (GET /wagons/options): фильтр и видимость - как у списка вагонов; поиск по номеру -
      * среди всех вагонов, без видимости по роли, не больше {@link #WAGON_SEARCH_LIMIT} строк.
@@ -356,8 +421,16 @@ public class ListService {
                 pass = new ListSql.Pass(filter.tripRoute(), own.getDateTimeTZ("dbeg"), own.getDateTimeTZ("dend"));
             }
         }
-        SqlQuery q = ListSql.wagons(filter, pass, access, sort, search ? WAGON_SEARCH_LIMIT : null);
+        // подбор по плану на момент отбрасывает строки после запроса: ограничение числа строк - тоже после
+        boolean plan = Boolean.TRUE.equals(filter.plan()) && filter.at() != null;
+        SqlQuery q = ListSql.wagons(filter, pass, access, sort, search && !plan ? WAGON_SEARCH_LIMIT : null);
         List<T> res = db.loadSql(q.sql(), q.params(), clazz);
+        if (plan) {
+            res = atPlan(res, filter, pass);
+            if (search && res.size() > WAGON_SEARCH_LIMIT) {
+                res = new ArrayList<>(res.subList(0, WAGON_SEARCH_LIMIT));
+            }
+        }
         refResolver.resolve(res);
         return res;
     }

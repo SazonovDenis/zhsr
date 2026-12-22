@@ -20,6 +20,6 @@ public class WagonCheck {
     private List<Map<String, Object>> blockers = new ArrayList<>();
     /** предупреждения: сохранить можно */
     private List<Map<String, Object>> warnings = new ArrayList<>();
-    /** время предварительного шага не задано: его задаёт пользователь, без него сохранить нельзя */
+    /** время предварительного шага не задано или передача фактом не оформлена: без них сохранить нельзя */
     private boolean stepsUnset;
 }

@@ -449,7 +449,7 @@ watch(
   width: 100%;
   height: 100%;
   min-height: 0;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   overflow: hidden;
   background: $zs-bg-header;

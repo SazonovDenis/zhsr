@@ -30,7 +30,7 @@ import java.util.stream.Collectors;
 
 /**
  * Проблемы планов (GET /plan-problems): неготовность вагонов от настоящего момента до времени to - для отчёта и
- * дашборда. Расчёт - тот же, что в проверках и в готовности рейса ({@link WagonProblems}).
+ * дашборда. Расчёт - тот же, что в проверках и в готовности рейса ({@link WagonPlans}).
  */
 @Service
 public class PlanProblemService {
@@ -39,16 +39,16 @@ public class PlanProblemService {
     private final CurrentUserService currentUserService;
     private final ListService listService;
     private final Visibility visibility;
-    private final WagonProblems wagonProblems;
+    private final WagonPlans wagonPlans;
     private final RefResolver refResolver;
 
     public PlanProblemService(Db db, CurrentUserService currentUserService, ListService listService,
-                              Visibility visibility, WagonProblems wagonProblems, RefResolver refResolver) {
+                              Visibility visibility, WagonPlans wagonPlans, RefResolver refResolver) {
         this.db = db;
         this.currentUserService = currentUserService;
         this.listService = listService;
         this.visibility = visibility;
-        this.wagonProblems = wagonProblems;
+        this.wagonPlans = wagonPlans;
         this.refResolver = refResolver;
     }
 
@@ -76,7 +76,7 @@ public class PlanProblemService {
     private void addTaken(List<PlanProblem> res, OffsetDateTime to) throws Exception {
         List<Long> wagons = res.stream().flatMap(r -> r.getProblems().stream())
                 .map(p -> p.getWagon().getId()).distinct().toList();
-        for (PlanProblem row : wagonProblems.taken(wagons)) {
+        for (PlanProblem row : wagonPlans.taken(wagons)) {
             if (row.getTripRoute() == null && !row.getDt().isAfter(to)) {
                 res.add(row);
             }
@@ -118,7 +118,7 @@ public class PlanProblemService {
                 .stream()
                 .filter(p -> !handedOver.contains(p.getLong("id")) && !p.getDateTimeTZ("dt").isAfter(to))
                 .toList();
-        List<List<WagonProblem>> found = wagonProblems.findTransfers(plans);
+        List<List<WagonProblem>> found = wagonPlans.findTransfers(plans);
         Map<String, PlanProblem> rows = new LinkedHashMap<>();
         for (int i = 0; i < plans.size(); i++) {
             if (found.get(i).isEmpty()) {

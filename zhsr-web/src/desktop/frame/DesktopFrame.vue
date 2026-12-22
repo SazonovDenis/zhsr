@@ -221,7 +221,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   flex: none;
   flex-direction: column;
   overflow-y: auto;
-  border-left: 0.0625rem solid $zs-border;
+  border-left: $zs-gray-border;
   background: $zs-bg-panel;
 
   // узкое окно: панель поверх списка, у правого края, во всю высоту фрейма

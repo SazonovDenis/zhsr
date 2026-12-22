@@ -136,4 +136,8 @@ const roleWarning = computed(() => {
   if (!u || u.roles.includes(RoleType.ADMIN) || u.roles.includes(props.role)) return []
   return userRoleWarning(props.role)
 })
+
+/** ФИО выбранного сотрудника; не выбран — пусто. */
+const name = computed(() => rows.value.find((r) => r.id === model.value)?.name ?? '')
+defineExpose({ name })
 </script>

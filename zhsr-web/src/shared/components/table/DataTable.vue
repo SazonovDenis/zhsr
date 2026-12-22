@@ -413,7 +413,7 @@ onMounted(() => scrollToSelected(selected.value))
   flex: 0 1 auto;
   min-height: 0;
   overflow: auto;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: #fff;
   font-size: 0.8rem;
@@ -542,7 +542,7 @@ onMounted(() => scrollToSelected(selected.value))
 }
 
 .data-table__footer {
-  border-top: 0.0625rem solid $zs-border;
+  border-top: $zs-gray-border;
 }
 
 .data-table__empty {

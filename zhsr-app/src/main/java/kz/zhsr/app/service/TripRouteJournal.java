@@ -38,18 +38,18 @@ import java.util.function.ToLongFunction;
  * у Факта фактическим, у Плана фактическим, а до прибытия - плановым; запись, начатая не раньше прибытия, удаляется.
  * Поезд вагонов ({@link TrainMembership}) прибытие не меняет.
  * <p>
+ * Оба слоя рассчитываются в памяти, в БД записывается только разница с прежними записями ({@link StateRows}).
+ * <p>
  * Проверки и права - у вызывающего ({@link CompositionService}); все методы вызываются внутри транзакции.
  */
 @Service
 public class TripRouteJournal {
 
-    /** Вагон в составе: позиция, номер и открытая запись участия. */
+    /** Вагон в составе: позиция и номер. */
     private static final class Slot {
         final long wagon;
-        /** trip_route_wagon.id открытой записи; 0 - записи ещё нет */
-        long record;
         int seq;
-        /** номер по открытой записи */
+        /** номер до применяемых событий; 0 - вагона в составе не было */
         int num;
         /** номер после применяемых событий */
         int newNum;
@@ -59,6 +59,12 @@ public class TripRouteJournal {
             this.wagon = wagon;
         }
     }
+
+    /** Запись участия вагона; dend null - открыта. */
+    private record State(long wagon, int seq, int num, OffsetDateTime dbeg, OffsetDateTime dend) {
+    }
+
+    private static final List<String> STATE_KEYS = List.of("wagon", "seq", "num");
 
     private final Db db;
     private final TripRouteJournalStore store;
@@ -74,13 +80,6 @@ public class TripRouteJournal {
     public OffsetDateTime lastFact(long tripRoute) throws Exception {
         DbRec rec = db.loadSqlRec(CompositionSql.lastFact(), Map.of("tripRoute", tripRoute,
                 "fact", TripRouteWagonKind.FACT));
-        return rec == null || rec.get("dt") == null ? null : rec.getDateTimeTZ("dt");
-    }
-
-    /** Время последней записи Факта прицепки или отцепки вагона во всех маршрутах рейса и вне рейса; нет - null. */
-    public OffsetDateTime lastWagonFact(long wagon) throws Exception {
-        DbRec rec = db.loadSqlRec(CompositionSql.lastWagonFact(), Map.of("wagon", wagon, "fact", TripRouteWagonKind.FACT,
-                "attach", TripRouteWagonChangeType.ATTACH, "detach", TripRouteWagonChangeType.DETACH));
         return rec == null || rec.get("dt") == null ? null : rec.getDateTimeTZ("dt");
     }
 
@@ -113,58 +112,80 @@ public class TripRouteJournal {
     // --- изменение
 
     /**
-     * Применить к слою Факт записи Факта журнала маршрута рейса со временем time (п. 5 и 7 техники): записи Факта
-     * участия, созданные с этого времени, удаляются, закрытые с этого времени - снова открыты, затем записи Факта
-     * журнала с этого времени применяются по порядку и открытые записи закрываются прибытием. time - время новой записи
-     * Факта (не раньше последнего Факта маршрута рейса) или удалённой (любое: оставшиеся Факты с этого времени
-     * применяются заново), или отметки прибытия.
+     * Применить к слою Факт записи Факта журнала маршрута рейса со временем time (п. 5 и 7 техники): участие до time не
+     * меняется, записи Факта журнала с этого времени применяются по порядку и открытые записи закрываются прибытием.
+     * time - время новой записи Факта (не раньше последнего Факта маршрута рейса) или удалённой (любое: оставшиеся
+     * Факты с этого времени применяются заново), или отметки прибытия.
      */
     public void applyFact(long tripRoute, OffsetDateTime time) throws Exception {
-        Map<String, Object> params = Map.of("tripRoute", tripRoute, "kind", TripRouteWagonKind.FACT, "time", time);
-        db.execSql(CompositionSql.deleteStatesFrom(), params);
-        db.execSql(CompositionSql.reopenStatesFrom(), params);
+        List<DbRec> old = new ArrayList<>();
         List<Slot> order = new ArrayList<>();
-        for (DbRec r : db.loadSql(CompositionSql.openStates(), Map.of("tripRoute", tripRoute,
-                "kind", TripRouteWagonKind.FACT))) {
-            order.add(slot(r));
+        for (DbRec r : states(tripRoute, TripRouteWagonKind.FACT)) {
+            OffsetDateTime dend = WagonModel.time(r, "dend");
+            boolean lasts = dend == null || !dend.isBefore(time);
+            if (r.getDateTimeTZ("dbeg").isBefore(time)) {
+                if (!lasts) {
+                    continue;
+                }
+                order.add(slot(r.getLong("wagon"), r.getInt("seq"), r.getInt("num"), r.getDateTimeTZ("dbeg")));
+            }
+            old.add(r);
         }
+        order.sort(Comparator.comparingInt(s -> s.seq));
         List<DbRec> events = store.list(Map.of("trip_route", tripRoute, "kind", TripRouteWagonKind.FACT)).stream()
                 .filter(r -> !r.getDateTimeTZ("dt").isBefore(time))
                 .toList();
-        play(tripRoute, TripRouteWagonKind.FACT, order, events, null);
-        closeAtArrival(tripRoute, TripRouteWagonKind.FACT, arrival(tripRoute, true));
+        write(tripRoute, TripRouteWagonKind.FACT, old, play(order, events, null, arrival(tripRoute, true)));
     }
 
     /**
-     * Перестроить слой План маршрута рейса - ожидаемый состав (п. 5 техники): записи Плана участия удаляются;
-     * записи Факта копируются с тем же началом и концом (закрытые прибытием - тоже: после прибытия ожидаемый состав
-     * совпадает с фактом); ожидающие записи Плана журнала применяются по порядку времени, просроченные - временем
-     * последнего Факта маршрута рейса; открытые записи закрываются прибытием - фактическим, а до прибытия плановым.
+     * Перестроить слой План маршрута рейса - ожидаемый состав (п. 5 техники): записи Факта копируются с тем же началом
+     * и концом (закрытые прибытием - тоже: после прибытия ожидаемый состав совпадает с фактом); ожидающие записи Плана
+     * журнала применяются по порядку времени, просроченные - временем последнего Факта маршрута рейса; открытые записи
+     * закрываются прибытием - фактическим, а до прибытия плановым.
      */
     public void rebuildPlan(long tripRoute) throws Exception {
-        db.deleteRec("trip_route_wagon", Map.of("trip_route", tripRoute, "kind", TripRouteWagonKind.PLAN));
         OffsetDateTime arrived = arrival(tripRoute, true);
         List<Slot> order = new ArrayList<>();
-        List<DbRec> facts = arrived == null
-                ? db.loadSql(CompositionSql.openStates(), Map.of("tripRoute", tripRoute, "kind", TripRouteWagonKind.FACT))
-                : db.loadSql(CompositionSql.arrivedStates(), Map.of("tripRoute", tripRoute,
-                "kind", TripRouteWagonKind.FACT, "arrived", arrived));
-        for (DbRec r : facts) {
-            Slot s = slot(r);
-            s.record = insert(tripRoute, s.wagon, TripRouteWagonKind.PLAN, s.seq, s.num, s.dbeg);
-            order.add(s);
+        for (DbRec r : states(tripRoute, TripRouteWagonKind.FACT)) {
+            OffsetDateTime dend = WagonModel.time(r, "dend");
+            if (arrived == null ? dend == null : dend != null && dend.isEqual(arrived)) {
+                order.add(slot(r.getLong("wagon"), r.getInt("seq"), r.getInt("num"), r.getDateTimeTZ("dbeg")));
+            }
         }
+        order.sort(Comparator.comparingInt(s -> s.seq));
+        List<State> rows;
         if (arrived != null) {
-            closeAtArrival(tripRoute, TripRouteWagonKind.PLAN, arrived);
-            return;
+            rows = play(order, List.of(), null, arrived);
+        } else {
+            OffsetDateTime last = lastFact(tripRoute);
+            List<DbRec> plans = new ArrayList<>(store.list(Map.of("trip_route", tripRoute,
+                    "kind", TripRouteWagonKind.PLAN, "plan_status", TripRouteWagonPlanStatus.WAITING)));
+            plans.sort(Comparator.<DbRec, OffsetDateTime>comparing(e -> timeOf(e, last))
+                    .thenComparing(TripRouteJournalStore.JOURNAL_ORDER));
+            rows = play(order, plans, last, arrival(tripRoute, false));
         }
-        OffsetDateTime last = lastFact(tripRoute);
-        List<DbRec> plans = new ArrayList<>(store.list(Map.of("trip_route", tripRoute,
-                "kind", TripRouteWagonKind.PLAN, "plan_status", TripRouteWagonPlanStatus.WAITING)));
-        plans.sort(Comparator.<DbRec, OffsetDateTime>comparing(e -> timeOf(e, last))
-                .thenComparing(TripRouteJournalStore.JOURNAL_ORDER));
-        play(tripRoute, TripRouteWagonKind.PLAN, order, plans, last);
-        closeAtArrival(tripRoute, TripRouteWagonKind.PLAN, arrival(tripRoute, false));
+        write(tripRoute, TripRouteWagonKind.PLAN, states(tripRoute, TripRouteWagonKind.PLAN), rows);
+    }
+
+    private List<DbRec> states(long tripRoute, int kind) throws Exception {
+        return db.loadList("trip_route_wagon", Map.of("trip_route", tripRoute, "kind", kind));
+    }
+
+    private void write(long tripRoute, int kind, List<DbRec> old, List<State> rows) throws Exception {
+        List<Map<String, Object>> values = new ArrayList<>();
+        for (State s : rows) {
+            Map<String, Object> row = new HashMap<>();
+            row.put("trip_route", tripRoute);
+            row.put("wagon", s.wagon());
+            row.put("kind", kind);
+            row.put("seq", s.seq());
+            row.put("num", s.num());
+            row.put("dbeg", s.dbeg());
+            row.put("dend", s.dend());
+            values.add(row);
+        }
+        StateRows.write(db, "trip_route_wagon", old, values, STATE_KEYS);
     }
 
     /**
@@ -179,30 +200,20 @@ public class TripRouteJournal {
         return onlyFact ? null : rec.getDateTimeTZ("arrival");
     }
 
-    /**
-     * Закрыть открытые записи слоя kind временем прибытия arrival: запись с началом не раньше прибытия удаляется.
-     * arrival null - ничего.
-     */
-    private void closeAtArrival(long tripRoute, int kind, OffsetDateTime arrival) throws Exception {
-        if (arrival == null) {
-            return;
-        }
-        Map<String, Object> params = Map.of("tripRoute", tripRoute, "kind", kind, "time", arrival);
-        db.execSql(CompositionSql.deleteOpenFrom(), params);
-        db.execSql(CompositionSql.closeOpen(), params);
-    }
-
     // --- внутреннее
 
     /**
-     * Применить события по порядку: события одного времени - вместе, у каждого вагона, позиция которого изменилась,
-     * закрывается одна запись и создаётся одна.
+     * Применить события по порядку к составу order: события одного времени - вместе, у каждого вагона, позиция или
+     * номер которого изменились, закрывается одна запись и создаётся одна. Затем открытые записи закрываются прибытием:
+     * запись с началом не раньше прибытия не нужна.
      *
-     * @param floor время, раньше которого событие не применяется (последний Факт маршрута рейса); null - время
-     *              события
+     * @param floor   время, раньше которого событие не применяется (последний Факт маршрута рейса); null - время
+     *                события
+     * @param arrival время прибытия; null - записи остаются открытыми
      */
-    private void play(long tripRoute, int kind, List<Slot> order, List<DbRec> events, OffsetDateTime floor)
-            throws Exception {
+    private static List<State> play(List<Slot> order, List<DbRec> events, OffsetDateTime floor,
+                                    OffsetDateTime arrival) {
+        List<State> res = new ArrayList<>();
         int i = 0;
         while (i < events.size()) {
             OffsetDateTime time = timeOf(events.get(i), floor);
@@ -214,7 +225,30 @@ public class TripRouteJournal {
                 i++;
             }
             resolveNums(order, listed, attached);
-            commit(tripRoute, kind, was, order, time);
+            for (Slot s : was) {
+                int index = order.indexOf(s);
+                if (index < 0 || index + 1 != s.seq || s.newNum != s.num) {
+                    close(res, s, time);
+                    s.num = 0;
+                }
+            }
+            for (int j = 0; j < order.size(); j++) {
+                Slot s = order.get(j);
+                if (s.num == 0) {
+                    s.seq = j + 1;
+                    s.num = s.newNum;
+                    s.dbeg = time;
+                }
+            }
+        }
+        order.forEach(s -> close(res, s, arrival));
+        return res;
+    }
+
+    /** Записать участие вагона до dend; пустое (конец не позже начала) не нужно. */
+    private static void close(List<State> res, Slot s, OffsetDateTime dend) {
+        if (dend == null || dend.isAfter(s.dbeg)) {
+            res.add(new State(s.wagon, s.seq, s.num, s.dbeg, dend));
         }
     }
 
@@ -341,53 +375,12 @@ public class TripRouteJournal {
         }
     }
 
-    /**
-     * Записать изменения состава временем time: у вагона, который ушёл или сменил позицию или номер, запись закрывается (запись
-     * этого же времени - удаляется); у вагона без открытой записи - создаётся. Сначала закрытие, затем создание.
-     */
-    private void commit(long tripRoute, int kind, List<Slot> was, List<Slot> order, OffsetDateTime time)
-            throws Exception {
-        for (Slot s : was) {
-            int index = order.indexOf(s);
-            if (s.record != 0 && (index < 0 || index + 1 != s.seq || s.newNum != s.num)) {
-                if (s.dbeg.isEqual(time)) {
-                    db.deleteRec("trip_route_wagon", s.record);
-                } else {
-                    db.updateRec("trip_route_wagon", Map.of("id", s.record, "dend", time));
-                }
-                s.record = 0;
-            }
-        }
-        for (int j = 0; j < order.size(); j++) {
-            Slot s = order.get(j);
-            if (s.record == 0) {
-                s.seq = j + 1;
-                s.num = s.newNum;
-                s.dbeg = time;
-                s.record = insert(tripRoute, s.wagon, kind, s.seq, s.num, time);
-            }
-        }
-    }
-
-    private long insert(long tripRoute, long wagon, int kind, int seq, int num, OffsetDateTime dbeg)
-            throws Exception {
-        Map<String, Object> values = new HashMap<>();
-        values.put("trip_route", tripRoute);
-        values.put("wagon", wagon);
-        values.put("kind", kind);
-        values.put("seq", seq);
-        values.put("num", num);
-        values.put("dbeg", dbeg);
-        return db.insertRec("trip_route_wagon", values);
-    }
-
-    private static Slot slot(DbRec r) {
-        Slot s = new Slot(r.getLong("wagon"));
-        s.record = r.getLong("id");
-        s.seq = r.getInt("seq");
-        s.num = r.getInt("num");
-        s.newNum = s.num;
-        s.dbeg = r.getDateTimeTZ("dbeg");
+    private static Slot slot(long wagon, int seq, int num, OffsetDateTime dbeg) {
+        Slot s = new Slot(wagon);
+        s.seq = seq;
+        s.num = num;
+        s.newNum = num;
+        s.dbeg = dbeg;
         return s;
     }
 

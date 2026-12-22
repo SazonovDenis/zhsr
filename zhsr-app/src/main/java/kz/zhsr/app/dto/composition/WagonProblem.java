@@ -8,7 +8,7 @@ import lombok.Setter;
 import java.time.OffsetDateTime;
 
 /**
- * Неготовность вагона к прицепке или к маршруту рейса - вычисляемое (WagonProblems). Расположение (виды «другая станция»
+ * Неготовность вагона к прицепке или к маршруту рейса - вычисляемое (WagonConflicts). Расположение (виды «другая станция»
  * и «в депо или парке») - поля locationType, place, station и needStation; занятость в другом маршруте рейса - поля
  * tripRoute, dbeg, dend и fact, на каждый другой маршрут рейса - своя запись. Вид «вагон нужен другому плану» - поля
  * другого плана: tripRoute - маршрут рейса, пусто - передача; needDt, needStation или needLocationType и needPlace -
@@ -59,6 +59,8 @@ public class WagonProblem {
     private OffsetDateTime dend;
     /** станция запланированной отцепки или прибытия (dend); null - не известна */
     private Long dendStation;
-    /** вагон в другом маршруте рейса по факту, а не по плану */
+    /**
+     * вагон в другом маршруте рейса по факту, а не по плану; у причины «передача» - передача, которая ожидает приёма
+     */
     private boolean fact;
 }

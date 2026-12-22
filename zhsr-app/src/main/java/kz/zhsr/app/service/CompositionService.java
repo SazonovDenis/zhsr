@@ -9,6 +9,7 @@ import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
 import kz.zhsr.app.constants.TripRouteWagonChangeType;
 import kz.zhsr.app.constants.TripRouteWagonPlanStatus;
+import kz.zhsr.app.constants.WagonLocationCause;
 import kz.zhsr.app.constants.WagonResponsiblePlanStatus;
 import kz.zhsr.app.constants.WagonResponsibleTripPoint;
 import kz.zhsr.app.dto.composition.AttachDetach;
@@ -20,7 +21,7 @@ import kz.zhsr.app.dto.composition.CompositionWagon;
 import kz.zhsr.app.dto.composition.PlanProblem;
 import kz.zhsr.app.dto.composition.TripComposition;
 import kz.zhsr.app.dto.composition.WagonBusy;
-import kz.zhsr.app.dto.composition.WagonProblem;
+import kz.zhsr.app.dto.composition.WagonCheck;
 import kz.zhsr.app.dto.composition.WagonTrain;
 import kz.zhsr.app.dto.ref.TrainRef;
 import kz.zhsr.app.dto.ref.TripRef;
@@ -42,7 +43,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -67,14 +67,11 @@ import java.util.stream.Collectors;
  * факта маршрута рейса и вагона. Маршрут рейса в статусе «выполняется» меняется фактом только на промежуточной
  * остановке: вагон выходит на станцию остановки (или входит в рейс), вносится участок пробега.
  * <p>
- * Права: состав меняют планировщик вагонов и администратор; прицепку и отцепку в маршруте рейса в статусе
- * «выполняется» оформляют ещё ЛНП рейса и мастер депо станции маршрута. План маршрута рейса отмечает ЛНП рейса.
+ * Правила и права прицепки и отцепки (doc/tz.checks.md) проверяет {@link WagonChecker} по данным в памяти: он один и
+ * для окон, и для сохранения. Методы write* только записывают проверенное.
  */
 @Service
 public class CompositionService {
-
-    /** Состояние вагона рабочего парка (park_type.tsv: WORKING). */
-    private static final Set<Long> WORKING = Set.of(WagonStatus.IN_IDLE, WagonStatus.IN_TRIP, WagonStatus.RESERVE);
 
     private static final List<Long> ACTIVE = List.of(TripStatus.PLANNED, TripStatus.IN_PROGRESS);
 
@@ -171,13 +168,13 @@ public class CompositionService {
     private final TripResponsibleService tripResponsibleService;
     private final TripRouteJournalStore journalStore;
     private final RefResolver refResolver;
-    private final WagonProblems wagonProblems;
+    private final WagonPlans wagonPlans;
 
     public CompositionService(Db db, CurrentUserService currentUserService, TripRouteJournal journal,
                               TrainMembership trainMembership, WagonJournal wagonJournal, WagonRun wagonRun,
                               ResponsibleService responsibleService, TripResponsibleService tripResponsibleService,
                               TripRouteJournalStore journalStore, RefResolver refResolver,
-                              WagonProblems wagonProblems) {
+                              WagonPlans wagonPlans) {
         this.db = db;
         this.currentUserService = currentUserService;
         this.journal = journal;
@@ -188,7 +185,7 @@ public class CompositionService {
         this.tripResponsibleService = tripResponsibleService;
         this.journalStore = journalStore;
         this.refResolver = refResolver;
-        this.wagonProblems = wagonProblems;
+        this.wagonPlans = wagonPlans;
     }
 
     // --- чтение
@@ -479,7 +476,7 @@ public class CompositionService {
 
     /** Занятость вагонов по факту: маршруты рейса, в которых вагоны находятся сейчас. */
     List<WagonBusy> factBusy(List<Long> wagons) throws Exception {
-        return wagonProblems.factBusy(wagons).stream().map(p -> {
+        return wagonPlans.factBusy(wagons).stream().map(p -> {
             WagonBusy b = new WagonBusy();
             b.setNumber(p.getWagon().getNumber());
             b.setTripRoute(p.getTripRoute());
@@ -497,15 +494,13 @@ public class CompositionService {
     public List<PlanProblem> wagonProblems(long tripRoute, ProblemsQuery query) throws Exception {
         currentUserService.get();
         requireRoute(tripRoute);
-        Long station = null;
-        if (query.routeStation() != null) {
-            DbRec rs = db.loadRec("route_station", query.routeStation());
-            station = rs == null ? null : rs.getLong("station");
+        if (query.wagons() == null || query.wagons().isEmpty()) {
+            return new ArrayList<>();
         }
-        OffsetDateTime time = query.time() == null ? OffsetDateTime.now() : query.time();
-        List<Long> wagons = query.wagons() == null ? List.of() : query.wagons();
-        return wagonProblems.preview(new WagonProblems.Change(tripRoute, query.changeType(), query.fact(), time,
-                station, query.plan()), wagons);
+        Checked checked = check(tripRoute, query.changeType(), query.wagons(), query.fact(), query.time(),
+                query.routeStation(), query.plan());
+        refResolver.resolve(checked.verdict().problems());
+        return checked.verdict().problems();
     }
 
     /**
@@ -521,9 +516,9 @@ public class CompositionService {
             return new ArrayList<>();
         }
         return switch (action) {
-            case "cancel" -> wagonProblems.previewCancel(change);
-            case "restore" -> wagonProblems.previewRestore(change);
-            case "undo" -> wagonProblems.previewUndo(change);
+            case "cancel" -> wagonPlans.afterCancel(change);
+            case "restore" -> wagonPlans.afterRestore(change);
+            case "undo" -> wagonPlans.afterUndo(change);
             default -> throw ApiException.badRequest("Неизвестное действие над записью журнала");
         };
     }
@@ -558,59 +553,164 @@ public class CompositionService {
     // --- прицепка и отцепка
 
     /**
-     * Прицепить вагоны к маршруту рейса фактом или планом: подряд с позиции body.seq; вагоны входят в поезд маршрута
-     * рейса. Формирующие операции (отцепку от другого маршрута рейса, передачу из депо) прицепка сама не делает: их
-     * перед ней выполняет пакетная прицепка ({@link AttachBatchService}).
+     * Проверенная операция.
+     *
+     * @param time время операции: заданное; у факта по умолчанию - сейчас, у плана - время стоянки по расписанию
      */
+    record Checked(WagonPlans.Verdict verdict, OffsetDateTime time) {
+    }
+
+    /** Проверить прицепку или отцепку вагонов (changeType - TripRouteWagonChangeType). */
+    private Checked check(long tripRoute, int changeType, List<Long> wagons, boolean fact, OffsetDateTime chosen,
+                          Long routeStation, Long plan) throws Exception {
+        WagonModel m = wagonPlans.loadForCheck(wagons, List.of(tripRoute), chosen);
+        OffsetDateTime time = operationTime(m, tripRoute, routeStation, fact, chosen);
+        int cause = changeType == TripRouteWagonChangeType.ATTACH ? WagonLocationCause.ATTACH
+                : WagonLocationCause.DETACH;
+        List<List<WagonPlanner.Operation>> ops = wagons.stream().map(w -> List.of(WagonPlanner.Operation.change(cause,
+                w, fact, time, tripRoute, routeStation, plan, null))).toList();
+        return new Checked(wagonPlans.check(m, ops, false), time);
+    }
+
+    /** Время операции на маршруте рейса; у плана без времени и остановки - null. */
+    static OffsetDateTime operationTime(WagonModel m, long tripRoute, Long routeStation, boolean fact,
+                                        OffsetDateTime chosen) {
+        if (fact) {
+            // минута в будущем - погрешность часов: сейчас
+            return chosen == null || chosen.isAfter(m.now) && !chosen.isAfter(m.now.plusMinutes(1)) ? m.now : chosen;
+        }
+        if (chosen != null) {
+            return chosen;
+        }
+        WagonModel.Route route = m.routes.get(tripRoute);
+        WagonModel.Stop stop = route == null ? null : route.stop(routeStation);
+        return stop == null ? null : stop.dt();
+    }
+
+    /** Прицепить вагоны к маршруту рейса фактом или планом: подряд с позиции body.seq. */
     @Transactional
     public TripComposition attach(long tripRoute, ChangeBody body) throws Exception {
-        CurrentUser me = currentUserService.get();
-        Place place = placeFor(tripRoute, body.routeStation(), body.fact());
-        requireRight(me, place, body.fact());
+        requireRoute(tripRoute);
         List<Long> wagons = wagons(body.wagons());
-        OffsetDateTime time = time(body.fact(), body.time(), place);
-        if (body.fact() && place.inProgress()) {
-            responsibleService.check(body.responsibleUsrs(), place.station(), place.trip());
+        Map<Long, Integer> nums = nums(body.wagons(), body.nums());
+        Checked checked = check(tripRoute, TripRouteWagonChangeType.ATTACH, wagons, body.fact(), body.time(),
+                body.routeStation(), null);
+        List<WagonChecker.Check> checks = checked.verdict().checks();
+        checkComposition(checks, tripRoute, TripRouteWagonChangeType.ATTACH, body.fact(), checked.time(),
+                body.routeStation(), nums, body.responsibleUsrs());
+        WagonPlans.require(checked.verdict());
+        writeAttach(tripRoute, body, wagons, nums, checked.time(), targetPlans(checks));
+        return card(requireRoute(tripRoute).getLong("trip"));
+    }
+
+    /** Ожидающие планы, которые отработала целевая операция, по вагону; без плана вагона в map нет. */
+    static Map<Long, Long> targetPlans(List<WagonChecker.Check> checks) {
+        Map<Long, Long> res = new HashMap<>();
+        for (WagonChecker.Check c : checks) {
+            Long plan = c.plans.isEmpty() ? null : c.plans.get(c.plans.size() - 1);
+            if (plan != null) {
+                res.put(c.wagon, plan);
+            }
         }
-        try {
-            attachWagons(tripRoute, place, wagons, nums(body.wagons(), body.nums()), body.fact(), time, body.seq(),
-                    body.comment(), body.responsibleUsrs(), me);
-        } catch (ApiException e) {
-            throw e;
-        } catch (Exception e) {
-            throw DbErrors.translate(e);
-        }
-        evictCrew(tripRoute);
-        return card(place.trip());
+        return res;
     }
 
     /**
-     * Станция и время прицепки к маршруту рейса по выбору окна: проверки места, времени и права - как у прицепки.
+     * Дополнить проверку вагонов правилами состава: номера свободны и не повторяются, выбранных ответственных можно
+     * назначить. Маршрут рейса или остановка не заданы - эти правила не проверяются.
      *
-     * @param station станция остановки прицепки
-     * @param time    время прицепки: факт - указанное или сейчас; план - указанное или время стоянки по расписанию
+     * @param nums заданные номера по вагону; у отцепки пусто
      */
-    record AttachAt(long station, OffsetDateTime time) {
+    void checkComposition(List<WagonChecker.Check> checks, long tripRoute, int changeType, boolean fact,
+                          OffsetDateTime time, Long routeStation, Map<Long, Integer> nums, List<Long> responsibles)
+            throws Exception {
+        if (time == null || routeStation == null) {
+            return;
+        }
+        DbRec rs = db.loadRec("route_station", routeStation);
+        DbRec route = requireRoute(tripRoute);
+        if (rs == null || !Objects.equals(rs.getLong("route"), route.getLong("route"))) {
+            return;
+        }
+        if (!nums.isEmpty()) {
+            Set<Long> own = checks.stream().map(c -> c.wagon).collect(Collectors.toSet());
+            Set<Integer> used = composition(tripRoute, fact, time).stream()
+                    .filter(i -> !own.contains(i.wagon())).map(TripRouteJournalStore.Item::num)
+                    .collect(Collectors.toSet());
+            for (WagonChecker.Check c : checks) {
+                Integer num = nums.get(c.wagon);
+                if (num != null && num < 1) {
+                    c.block("Номер вагона в составе - с 1");
+                } else if (num != null && !used.add(num)) {
+                    c.block("Номер {num} в составе уже занят: укажите другой", "num", num);
+                }
+            }
+        }
+        if (responsibles != null) {
+            checkResponsibles(checks, placeAny(route, routeStation), changeType, fact, responsibles);
+        }
     }
 
-    AttachAt attachAt(long tripRoute, Long routeStation, boolean fact, OffsetDateTime chosen) throws Exception {
-        CurrentUser me = currentUserService.get();
-        Place place = placeFor(tripRoute, routeStation, fact);
-        requireRight(me, place, fact);
-        return new AttachAt(place.station(), time(fact, chosen, place));
+    /** Выбранных ответственных можно назначить: фактом в пути и планом. */
+    private void checkResponsibles(List<WagonChecker.Check> checks, Place place, int changeType, boolean fact,
+                                   List<Long> usrs) throws Exception {
+        boolean attach = changeType == TripRouteWagonChangeType.ATTACH;
+        boolean departure = place.stopIndex() == 0;
+        try {
+            if (fact) {
+                if (place.inProgress()) {
+                    responsibleService.check(usrs, place.station(), place.trip());
+                }
+                return;
+            }
+            if (departure && attach) {
+                requireCrew(usrs, place.trip());
+            } else {
+                responsibleService.check(usrs, place.station(), place.trip());
+            }
+        } catch (ApiException e) {
+            checks.forEach(c -> c.block(e.getMsg()));
+            return;
+        }
+        if (attach && !departure) {
+            for (WagonChecker.Check c : checks) {
+                if (!holdsResponsibles(place.tripRoute(), c.wagon, changeType, place)) {
+                    c.block("Вагон на отправлении маршрута рейса уже в составе: ответственных для прицепки в пути "
+                            + "выбирают при отметке выполнения");
+                }
+            }
+        }
     }
 
     /**
-     * Отцепить вагон от другого маршрута рейса перед прицепкой (формирующая операция пакетной прицепки): на станции
-     * маршрута routeStation, остановке или станции следования, в момент time; право - как у отцепки в том маршруте.
+     * Записать проверенную прицепку вагонов.
+     *
+     * @param nums  заданные номера по вагону
+     * @param plans отработанные планы по вагону
      */
-    void detachBeforeAttach(long tripRoute, long routeStation, long wagon, boolean fact, OffsetDateTime time,
-                            String comment) throws Exception {
+    void writeAttach(long tripRoute, ChangeBody body, List<Long> wagons, Map<Long, Integer> nums, OffsetDateTime time,
+                     Map<Long, Long> plans) throws Exception {
         CurrentUser me = currentUserService.get();
-        Place place = placeAny(requireRoute(tripRoute), routeStation);
-        requireRight(me, place, fact);
+        Place place = placeAny(requireRoute(tripRoute), body.routeStation());
         try {
-            detachWagons(tripRoute, place, List.of(wagon), fact, time, comment, null, me);
+            int kind = body.fact() ? TripRouteWagonKind.FACT : TripRouteWagonKind.PLAN;
+            int seq = position(tripRoute, kind, time, body.seq());
+            List<Integer> all = attachNums(composition(tripRoute, body.fact(), time), wagons, nums, seq);
+            for (int i = 0; i < wagons.size(); i++) {
+                long wagon = wagons.get(i);
+                if (body.fact()) {
+                    insertFact(place, wagon, TripRouteWagonChangeType.ATTACH, time, seq + i, all.get(i),
+                            plans.get(wagon), false, body.comment(), body.responsibleUsrs(), me);
+                } else {
+                    insertPlan(place, wagon, TripRouteWagonChangeType.ATTACH, time, seq + i, all.get(i),
+                            body.comment(), body.responsibleUsrs(), me);
+                }
+            }
+            if (body.fact()) {
+                journal.applyFact(tripRoute, time);
+            }
+            journal.rebuildPlan(tripRoute);
+            trainMembership.rebuild(wagons);
         } catch (ApiException e) {
             throw e;
         } catch (Exception e) {
@@ -621,240 +721,99 @@ public class CompositionService {
 
     /**
      * Где вагоны пришлось бы отцепить перед прицепкой (GET /trip-routes/{id}/attach-detaches): вагон в составе
-     * другого маршрута рейса, который проходит станцию прицепки, - отцепка от него на этой станции. Формирующую
-     * операцию из этих данных составляет окно прицепки.
+     * другого маршрута рейса, который проходит станцию узла прицепки, - отцепка от него на этой станции
+     * ({@link WagonChecker#detachOf}). Формирующую операцию из этих данных составляет окно прицепки.
      */
     public List<AttachDetach> attachDetaches(long tripRoute, ProblemsQuery query) throws Exception {
-        CurrentUser me = currentUserService.get();
+        currentUserService.get();
         requireRoute(tripRoute);
+        List<AttachDetach> res = new ArrayList<>();
         if (query.routeStation() == null || query.wagons() == null || query.wagons().isEmpty()) {
-            return new ArrayList<>();
+            return res;
         }
         DbRec rs = db.loadRec("route_station", query.routeStation());
         if (rs == null) {
-            return new ArrayList<>();
+            return res;
         }
-        OffsetDateTime time = query.time() == null ? OffsetDateTime.now() : query.time();
-        List<AttachDetach> res = attachDetaches(tripRoute, rs.getLong("station"), query.wagons(), query.fact(), time);
-        // право отцепить фактом - как у отцепки в том маршруте рейса: ЛНП того рейса и мастер депо его станции тоже
-        for (AttachDetach d : res) {
-            if (query.fact()) {
-                markWaitingDetach(d, time);
+        WagonModel m = wagonPlans.loadForCheck(query.wagons(), List.of(tripRoute), query.time());
+        OffsetDateTime time = query.time() == null ? m.now : query.time();
+        for (WagonModel.Wagon w : m.wagons.values()) {
+            AttachDetach d = WagonChecker.detachOf(m, w, tripRoute, rs.getLong("station"), query.fact(), time);
+            if (d != null) {
+                res.add(d);
             }
-            Place place = placeAny(requireRoute(d.getTripRoute().getId()), d.getRouteStation());
-            d.setFactDetachAllowed(hasRight(me, place, true));
         }
         refResolver.resolve(res);
         return res;
     }
 
-    /**
-     * Факт: у вагона ожидающий план отцепки от того маршрута рейса не позже прицепки - отцепка фактом отмечает его:
-     * время и станция - плана.
-     */
-    private void markWaitingDetach(AttachDetach d, OffsetDateTime time) throws Exception {
-        DbRec waiting = waitingOf(d.getTripRoute().getId(), d.getWagon().getId(), TripRouteWagonChangeType.DETACH);
-        if (waiting == null || waiting.getDateTimeTZ("dt").isAfter(time)) {
-            return;
-        }
-        d.setPlan(waiting.getLong("id"));
-        d.setDt(waiting.getDateTimeTZ("dt"));
-        if (waiting.get("route_station") != null) {
-            DbRec stop = db.loadRec("route_station", waiting.getLong("route_station"));
-            d.setRouteStation(stop.getLong("id"));
-            d.setStation(stop.getLong("station"));
-            d.setHaveStop(stop.getBoolean("have_stop"));
-        }
+    /** Проверка отцепки по вагонам перед сохранением (POST /trip-routes/{id}/detach-check). */
+    public List<WagonCheck> detachCheck(long tripRoute, ChangeBody body) throws Exception {
+        requireRoute(tripRoute);
+        List<Long> wagons = body.wagons() == null ? List.of()
+                : body.wagons().stream().filter(Objects::nonNull).distinct().toList();
+        return wagons.isEmpty() ? List.of() : WagonPlans.dto(checkDetach(tripRoute, body, wagons).verdict().checks());
     }
 
-    /**
-     * Отцепки перед прицепкой вагонов к маршруту рейса на станции station во время time. Вагон в составе другого
-     * маршрута рейса (слой - по виду прицепки), участие началось не позже time и не закончилось до станции: если тот
-     * маршрут рейса проходит станцию того же узла (кроме своей последней - там вагон освобождает прибытие), вагон
-     * отцепляется там. План - во время маршрута рейса на станции по расписанию: из подходящих - самое позднее не позже
-     * time; есть только позже - late. Факт - во время прицепки.
-     */
-    private List<AttachDetach> attachDetaches(long tripRoute, long station, List<Long> wagons, boolean fact,
-                                              OffsetDateTime time) throws Exception {
-        if (wagons.isEmpty()) {
-            return new ArrayList<>();
-        }
-        List<DbRec> stays = db.loadSql(CompositionSql.otherStays(), Map.of("wagons", wagons, "tripRoute", tripRoute,
-                "kind", fact ? TripRouteWagonKind.FACT : TripRouteWagonKind.PLAN, "time", time,
-                "planned", TripStatus.PLANNED, "inProgress", TripStatus.IN_PROGRESS));
-        if (stays.isEmpty()) {
-            return new ArrayList<>();
-        }
-        // станции узла прицепки: сама станция и станции её участка
-        DbRec own = db.loadRec("station", station);
-        Set<Long> node = new HashSet<>(List.of(station));
-        if (own != null && own.get("section") != null) {
-            db.loadList("station", Map.of("section", own.getLong("section")))
-                    .forEach(st -> node.add(st.getLong("id")));
-        }
-        // станции маршрутов - по маршруту, время на станциях - по маршруту рейса
-        Map<Long, List<DbRec>> stationsOf = new HashMap<>();
-        Map<Long, Map<Long, OffsetDateTime>> timesOf = new HashMap<>();
-        Map<Long, AttachDetach> best = new LinkedHashMap<>();
-        for (DbRec stay : stays) {
-            long other = stay.getLong("trip_route");
-            long otherRoute = stay.getLong("route");
-            List<DbRec> all = stationsOf.computeIfAbsent(otherRoute, r -> {
-                try {
-                    return allStations(r);
-                } catch (Exception e) {
-                    throw new IllegalStateException(e);
-                }
-            });
-            if (all.stream().limit(Math.max(0, all.size() - 1)).noneMatch(rs -> node.contains(rs.getLong("station")))) {
-                continue;
-            }
-            if (!timesOf.containsKey(other)) {
-                List<Integer> minutes = RouteService.stationMinutes(all);
-                OffsetDateTime start = stay.getDateTimeTZ("planned_dt");
-                Map<Long, OffsetDateTime> times = new HashMap<>();
-                for (int i = 0; i < all.size(); i++) {
-                    times.put(all.get(i).getLong("id"), start.plusMinutes(minutes.get(i)));
-                }
-                timesOf.put(other, times);
-            }
-            Map<Long, OffsetDateTime> otherTimes = timesOf.get(other);
-            OffsetDateTime dend = stay.get("dend") == null ? null : stay.getDateTimeTZ("dend");
-            for (int i = 0; i < all.size() - 1; i++) {
-                DbRec rs = all.get(i);
-                if (!node.contains(rs.getLong("station"))) {
-                    continue;
-                }
-                OffsetDateTime at = fact ? time : timesOf.get(other).get(rs.getLong("id"));
-                if (dend != null && !dend.isAfter(fact ? time : at)) {
-                    continue;
-                }
-                boolean late = at.isAfter(time);
-                long wagon = stay.getLong("wagon");
-                AttachDetach cur = best.get(wagon);
-                // лучше: не позже прицепки, затем ближайшая по времени; при равном - первая по ходу маршрута
-                // (временно без предпочтения станций с остановкой)
-                boolean better = cur == null || (cur.isLate() && !late)
-                        || (!late && !cur.isLate() && at.isAfter(cur.getDt()))
-                        || (late && cur.isLate() && at.isBefore(cur.getDt()));
-                if (better) {
-                    AttachDetach d = new AttachDetach();
-                    d.setWagon(new WagonRef(wagon));
-                    d.setTripRoute(new TripRouteRef(other));
-                    d.setRouteStation(rs.getLong("id"));
-                    d.setStation(rs.getLong("station"));
-                    d.setDt(at);
-                    d.setHaveStop(rs.getBoolean("have_stop"));
-                    d.setLate(late);
-                    d.setArrivedDt(stay.get("arrived_dt") == null ? null : stay.getDateTimeTZ("arrived_dt"));
-                    d.setArrivalStation(all.get(all.size() - 1).getLong("station"));
-                    if (!fact) {
-                        // стоянка по расписанию: от прибытия до отправления
-                        OffsetDateTime dep = otherTimes.get(rs.getLong("id"));
-                        Integer arrMin = rs.get("arrival_min") == null ? null : rs.getInt("arrival_min");
-                        Integer depMin = rs.get("departure_min") == null ? null : rs.getInt("departure_min");
-                        d.setStopFrom(arrMin != null && depMin != null
-                                ? dep.minusMinutes(Math.floorMod(depMin - arrMin, 1440)) : dep);
-                        d.setStopTo(dep);
-                    }
-                    best.put(wagon, d);
-                }
-            }
-        }
-        List<AttachDetach> res = new ArrayList<>(best.values());
-        refResolver.resolve(res);
-        return res;
-    }
-
-    private void attachWagons(long tripRoute, Place place, List<Long> wagons, Map<Long, Integer> chosenNums,
-                              boolean fact, OffsetDateTime time, Integer chosenSeq, String comment,
-                              List<Long> responsibles, CurrentUser me) throws Exception {
-        int kind = fact ? TripRouteWagonKind.FACT : TripRouteWagonKind.PLAN;
-        int seq = position(tripRoute, kind, time, chosenSeq);
-        List<Integer> nums = attachNums(composition(tripRoute, fact, time), wagons, chosenNums, seq);
-        for (int i = 0; i < wagons.size(); i++) {
-            DbRec wagon = requireWagon(wagons.get(i));
-            long wagonId = wagon.getLong("id");
-            if (fact) {
-                insertFact(place, wagon, TripRouteWagonChangeType.ATTACH, time, seq + i, nums.get(i), null, comment,
-                        responsibles, me);
-            } else {
-                requireWorking(wagon);
-                requireNotIn(tripRoute, wagon, TripRouteWagonKind.PLAN, time);
-                journalStore.insert(changeValues(TripRouteWagonKind.PLAN, time, place, null, me, comment), wagonId,
-                        TripRouteWagonChangeType.ATTACH, seq + i, nums.get(i),
-                        trainFor(tripRoute, wagonId, TripRouteWagonKind.PLAN, time), Map.of());
-                setPlanResponsibles(tripRoute, wagonId, TripRouteWagonChangeType.ATTACH, place, time, responsibles);
-            }
-        }
-        if (fact) {
-            journal.applyFact(tripRoute, time);
-        }
-        journal.rebuildPlan(tripRoute);
-        trainMembership.rebuild(wagons);
+    private Checked checkDetach(long tripRoute, ChangeBody body, List<Long> wagons) throws Exception {
+        Checked checked = check(tripRoute, TripRouteWagonChangeType.DETACH, wagons, body.fact(), body.time(),
+                body.routeStation(), null);
+        checkComposition(checked.verdict().checks(), tripRoute, TripRouteWagonChangeType.DETACH, body.fact(),
+                checked.time(), body.routeStation(), Map.of(), body.responsibleUsrs());
+        return checked;
     }
 
     /** Отцепить вагоны от маршрута рейса фактом или планом (POST /trip-routes/{id}/detach). */
     @Transactional
     public TripComposition detach(long tripRoute, ChangeBody body) throws Exception {
-        CurrentUser me = currentUserService.get();
-        Place place = placeFor(tripRoute, body.routeStation(), body.fact());
-        requireRight(me, place, body.fact());
+        requireRoute(tripRoute);
         List<Long> wagons = wagons(body.wagons());
-        OffsetDateTime time = time(body.fact(), body.time(), place);
-        if (body.fact() && place.inProgress()) {
-            responsibleService.check(body.responsibleUsrs(), place.station(), place.trip());
-        }
+        Checked checked = checkDetach(tripRoute, body, wagons);
+        WagonPlans.require(checked.verdict());
+        writeDetach(tripRoute, body.routeStation(), wagons, body.fact(), checked.time(), body.comment(),
+                body.responsibleUsrs(), targetPlans(checked.verdict().checks()));
+        return card(requireRoute(tripRoute).getLong("trip"));
+    }
+
+    /**
+     * Записать проверенную отцепку вагонов; станция - остановка или станция следования (отцепка перед прицепкой).
+     *
+     * @param plans отработанные планы по вагону
+     */
+    void writeDetach(long tripRoute, long routeStation, List<Long> wagons, boolean fact, OffsetDateTime time,
+                     String comment, List<Long> responsibles, Map<Long, Long> plans) throws Exception {
+        CurrentUser me = currentUserService.get();
+        Place place = placeAny(requireRoute(tripRoute), routeStation);
         try {
-            detachWagons(tripRoute, place, wagons, body.fact(), time, body.comment(), body.responsibleUsrs(), me);
+            for (long wagon : wagons) {
+                if (fact) {
+                    insertFact(place, wagon, TripRouteWagonChangeType.DETACH, time, null, null, plans.get(wagon),
+                            false, comment, responsibles, me);
+                } else {
+                    insertPlan(place, wagon, TripRouteWagonChangeType.DETACH, time, null, null, comment,
+                            responsibles, me);
+                }
+            }
+            if (fact) {
+                journal.applyFact(tripRoute, time);
+            }
+            journal.rebuildPlan(tripRoute);
+            trainMembership.rebuild(wagons);
         } catch (ApiException e) {
             throw e;
         } catch (Exception e) {
             throw DbErrors.translate(e);
         }
         evictCrew(tripRoute);
-        return card(place.trip());
     }
 
-    private void detachWagons(long tripRoute, Place place, List<Long> wagons, boolean fact, OffsetDateTime time,
-                              String comment, List<Long> responsibles, CurrentUser me) throws Exception {
-        for (long wagonId : wagons) {
-            DbRec wagon = requireWagon(wagonId);
-            String number = wagon.getString("number");
-            if (fact) {
-                insertFact(place, wagon, TripRouteWagonChangeType.DETACH, time, null, null, null, comment,
-                        responsibles, me);
-                continue;
-            }
-            if (journal.at(tripRoute, TripRouteWagonKind.PLAN, time).stream()
-                    .noneMatch(r -> r.getLong("wagon").longValue() == wagonId)) {
-                throw ApiException.conflict("На момент {time} вагона {number} в составе маршрута рейса по плану уже нет",
-                        "time", time, "number", number);
-            }
-            if (waitingOf(tripRoute, wagonId, TripRouteWagonChangeType.DETACH) != null) {
-                throw ApiException.conflict("У вагона {number} уже запланирована отцепка", "number", number);
-            }
-            journalStore.insert(changeValues(TripRouteWagonKind.PLAN, time, place, null, me, comment), wagonId,
-                    TripRouteWagonChangeType.DETACH, null, null,
-                    trainFor(tripRoute, wagonId, TripRouteWagonKind.PLAN, time), Map.of());
-            setPlanResponsibles(tripRoute, wagonId, TripRouteWagonChangeType.DETACH, place, time, responsibles);
-        }
-        if (fact) {
-            journal.applyFact(tripRoute, time);
-        }
-        journal.rebuildPlan(tripRoute);
-        trainMembership.rebuild(wagons);
-    }
-
-    /** Станции одного участка (та же станция или станции одного участка). */
-    private boolean sameSection(long a, long b) throws Exception {
-        if (a == b) {
-            return true;
-        }
-        DbRec sa = db.loadRec("station", a);
-        DbRec sb = db.loadRec("station", b);
-        return sa != null && sb != null && sa.get("section") != null
-                && Objects.equals(sa.getLong("section"), sb.getLong("section"));
+    /** Записать план прицепки или отцепки и выбранных ответственных. Участие строит вызывающий. */
+    private void insertPlan(Place place, long wagon, int changeType, OffsetDateTime time, Integer seq, Integer num,
+                            String comment, List<Long> responsibles, CurrentUser me) throws Exception {
+        long tripRoute = place.tripRoute();
+        journalStore.insert(changeValues(TripRouteWagonKind.PLAN, time, place, null, me, comment), wagon, changeType,
+                seq, num, trainFor(tripRoute, wagon, TripRouteWagonKind.PLAN, time), Map.of());
+        setPlanResponsibles(tripRoute, wagon, changeType, place, time, responsibles);
     }
 
     /**
@@ -865,14 +824,12 @@ public class CompositionService {
     @Transactional
     public TripComposition seq(long tripRoute, ChangeBody body) throws Exception {
         CurrentUser me = currentUserService.get();
-        Place place = placeFor(tripRoute, body.routeStation(), body.fact());
+        Place place = placeFor(tripRoute, body.routeStation());
         requireRight(me, place, body.fact());
         List<TripRouteJournalStore.Item> items = seqItems(body.wagons(), body.nums());
         OffsetDateTime time = time(body.fact(), body.time(), place);
         try {
-            if (body.fact()) {
-                requireRouteFactTime(tripRoute, time);
-            }
+            requireRouteFactTime(tripRoute, time);
             requireNewSeqNum(composition(tripRoute, body.fact(), time), items);
             if (body.fact()) {
                 insertSeqFact(tripRoute, items, time, place, null, body.comment(), me);
@@ -956,6 +913,7 @@ public class CompositionService {
             throws Exception {
         long wagonId = wagon.getLong("id");
         String number = wagon.getString("number");
+        requireTrainDetachTime(wagonId, fact, time);
         int kind = fact ? TripRouteWagonKind.FACT : TripRouteWagonKind.PLAN;
         Long train = trainMembership.trainAt(wagonId, kind, time);
         if (train == null) {
@@ -968,17 +926,19 @@ public class CompositionService {
         }
         Place place;
         if (fact) {
-            OffsetDateTime last = journal.lastWagonFact(wagonId);
-            if (last != null && time.isBefore(last)) {
-                throw ApiException.badRequest("Время должно быть не раньше последней прицепки или отцепки вагона: {time}",
-                        "time", last);
-            }
             place = stationOf(wagon, time);
         } else {
             place = currentStationOf(wagon, time);
         }
         journalStore.insert(changeValues(kind, time, place, null, me, comment), wagonId,
                 TripRouteWagonChangeType.DETACH, null, null, train, Map.of());
+    }
+
+    /** Время отцепки от поезда вне рейса: не раньше последнего факта вагона; фактом - вагон не ожидает приёма. */
+    private void requireTrainDetachTime(long wagon, boolean fact, OffsetDateTime time) throws Exception {
+        WagonModel m = wagonPlans.loadForCheck(List.of(wagon), List.of(), time);
+        WagonPlans.require(new WagonPlans.Verdict(m, List.of(WagonChecker.trainDetach(m, wagon, fact, time)),
+                List.of()));
     }
 
     // --- записи журнала
@@ -1000,18 +960,19 @@ public class CompositionService {
         if (!canMark(me, place)) {
             throw ApiException.forbidden(place.route() == null
                     ? "Отцепку от поезда вне рейса отмечает планировщик вагонов"
-                    : "План маршрута рейса отмечает ЛНП рейса");
+                    : "План маршрута рейса отмечает планировщик вагонов или ЛНП рейса");
         }
-        if (place.route() != null) {
+        if (reorder) {
             requireActiveRoute(place.route());
             if (!place.inProgress() && place.stopIndex() != 0) {
                 throw ApiException.conflict(
                         "Изменение состава на остановке в пути отмечается после отправления маршрута рейса");
             }
+        } else if (place.route() != null) {
+            return markWagon(plan, place, body);
         }
         OffsetDateTime time = place.inProgress() ? ActTime.check(body.time()) : notFuture(body.time());
         String comment = body.comment() != null ? body.comment() : plan.getString("comment");
-        DbRec wagon = reorder ? null : db.loadRec("wagon", plan.getLong("wagon"));
         try {
             if (reorder) {
                 long tripRoute = place.tripRoute();
@@ -1024,7 +985,9 @@ public class CompositionService {
                         time, place, changeId, comment, me);
                 journal.applyFact(tripRoute, time);
                 journal.rebuildPlan(tripRoute);
-            } else if (place.route() == null) {
+            } else {
+                DbRec wagon = db.loadRec("wagon", plan.getLong("wagon"));
+                requireTrainDetachTime(wagon.getLong("id"), true, time);
                 journalStore.update(Map.of("id", changeId, "plan_status", TripRouteWagonPlanStatus.DONE));
                 Place where = stationOf(wagon, time);
                 Long train = trainMembership.trainAt(wagon.getLong("id"), TripRouteWagonKind.FACT, time);
@@ -1036,19 +999,6 @@ public class CompositionService {
                         wagon.getLong("id"), TripRouteWagonChangeType.DETACH, null, null, train, Map.of());
                 trainMembership.rebuild(List.of(wagon.getLong("id")));
                 return null;
-            } else {
-                long tripRoute = place.tripRoute();
-                responsibleService.check(body.responsibleUsrs(), place.station(), place.trip());
-                boolean attach = plan.getInt("change_type") == TripRouteWagonChangeType.ATTACH;
-                Integer seq = attach ? (body.seq() != null ? body.seq() : Integer.valueOf(plan.getInt("seq"))) : null;
-                Integer num = attach ? markNum(composition(tripRoute, true, time), body.num(), plan.getInt("num"), seq)
-                        : null;
-                insertFact(place, wagon, plan.getInt("change_type"), time, seq, num, changeId, comment,
-                        body.responsibleUsrs(), me);
-                journalStore.update(Map.of("id", changeId, "plan_status", TripRouteWagonPlanStatus.DONE));
-                journal.applyFact(tripRoute, time);
-                journal.rebuildPlan(tripRoute);
-                trainMembership.rebuild(List.of(wagon.getLong("id")));
             }
         } catch (ApiException e) {
             throw e;
@@ -1056,6 +1006,43 @@ public class CompositionService {
             throw DbErrors.translate(e);
         }
         evictCrew(place.tripRoute());
+        return card(place.trip());
+    }
+
+    /** Отметить план прицепки или отцепки вагона маршрута рейса. */
+    private TripComposition markWagon(DbRec plan, Place place, MarkBody body) throws Exception {
+        CurrentUser me = currentUserService.get();
+        long changeId = plan.getLong("id");
+        long tripRoute = place.tripRoute();
+        long wagon = plan.getLong("wagon");
+        int changeType = plan.getInt("change_type");
+        boolean attach = changeType == TripRouteWagonChangeType.ATTACH;
+        Map<Long, Integer> nums = body.num() == null ? Map.of() : Map.of(wagon, body.num());
+        Checked checked = check(tripRoute, changeType, List.of(wagon), true, body.time(), place.routeStation(),
+                changeId);
+        OffsetDateTime time = checked.time();
+        checkComposition(checked.verdict().checks(), tripRoute, changeType, true, time, place.routeStation(), nums,
+                null);
+        WagonPlans.require(checked.verdict());
+        responsibleService.check(body.responsibleUsrs(), place.station(), place.trip());
+        String comment = body.comment() != null ? body.comment() : plan.getString("comment");
+        try {
+            Integer seq = null;
+            Integer num = null;
+            if (attach) {
+                seq = body.seq() != null ? body.seq() : Integer.valueOf(plan.getInt("seq"));
+                num = markNum(composition(tripRoute, true, time), body.num(), plan.getInt("num"), seq);
+            }
+            insertFact(place, wagon, changeType, time, seq, num, changeId, true, comment, body.responsibleUsrs(), me);
+            journal.applyFact(tripRoute, time);
+            journal.rebuildPlan(tripRoute);
+            trainMembership.rebuild(List.of(wagon));
+        } catch (ApiException e) {
+            throw e;
+        } catch (Exception e) {
+            throw DbErrors.translate(e);
+        }
+        evictCrew(tripRoute);
         return card(place.trip());
     }
 
@@ -1099,32 +1086,30 @@ public class CompositionService {
             return editTrainDetach(change, body, comment, me);
         }
         long tripRoute = old.tripRoute();
-        Place place = placeFor(tripRoute, body.routeStation(), false);
-        requireRight(me, place, false);
-        OffsetDateTime time = time(false, body.time(), place);
         if (TripRouteJournalStore.isSeq(change)) {
-            return editSeq(changeId, tripRoute, seqItems(body.wagons(), body.nums()), place, time, comment);
+            Place place = placeFor(tripRoute, body.routeStation());
+            return editSeq(changeId, tripRoute, seqItems(body.wagons(), body.nums()), place,
+                    time(false, body.time(), place), comment);
         }
-        DbRec wagon = db.loadRec("wagon", change.getLong("wagon"));
-        long wagonId = wagon.getLong("id");
-        boolean attach = change.getInt("change_type") == TripRouteWagonChangeType.ATTACH;
+        long wagonId = change.getLong("wagon");
+        int changeType = change.getInt("change_type");
+        boolean attach = changeType == TripRouteWagonChangeType.ATTACH;
+        Integer chosen = body.nums() == null || body.nums().isEmpty() ? null : body.nums().get(0);
+        Map<Long, Integer> nums = !attach || chosen == null ? Map.of() : Map.of(wagonId, chosen);
+        Checked checked = check(tripRoute, changeType, List.of(wagonId), false, body.time(), body.routeStation(),
+                changeId);
+        OffsetDateTime time = checked.time();
+        checkComposition(checked.verdict().checks(), tripRoute, changeType, false, time, body.routeStation(), nums,
+                body.responsibleUsrs());
+        WagonPlans.require(checked.verdict());
+        Place place = placeAny(old.route(), body.routeStation());
         try {
             // выбор ответственных прежнего места снимается; новый записывается после изменения плана
             switchPlanResponsibles(change, old, WagonResponsiblePlanStatus.WAITING,
                     WagonResponsiblePlanStatus.CANCELLED);
-            // проверки - по ожидаемому составу без исправляемого плана: он на время проверок отменён
+            // позиция и номер - по ожидаемому составу без исправляемого плана
             journalStore.update(Map.of("id", changeId, "plan_status", TripRouteWagonPlanStatus.CANCELLED));
             journal.rebuildPlan(tripRoute);
-            Integer seq = null;
-            if (attach) {
-                requireWorking(wagon);
-                requireNotIn(tripRoute, wagon, TripRouteWagonKind.PLAN, time);
-                seq = position(tripRoute, TripRouteWagonKind.PLAN, time, body.seq());
-            } else if (journal.at(tripRoute, TripRouteWagonKind.PLAN, time).stream()
-                    .noneMatch(r -> r.getLong("wagon").longValue() == wagonId)) {
-                throw ApiException.conflict("На момент {time} вагона {number} в составе маршрута рейса по плану уже нет",
-                        "time", time, "number", wagon.getString("number"));
-            }
             Map<String, Object> values = new HashMap<>();
             values.put("id", changeId);
             values.put("plan_status", TripRouteWagonPlanStatus.WAITING);
@@ -1132,13 +1117,12 @@ public class CompositionService {
             values.put("route_station", place.routeStation());
             values.put("comment", comment);
             if (attach) {
-                Integer chosen = body.nums() == null || body.nums().isEmpty() ? null : body.nums().get(0);
+                int seq = position(tripRoute, TripRouteWagonKind.PLAN, time, body.seq());
                 journalStore.updateAttach(changeId, seq, attachNums(composition(tripRoute, false, time),
-                        List.of(wagonId), Collections.singletonMap(wagonId, chosen), seq).get(0));
+                        List.of(wagonId), nums, seq).get(0));
             }
             journalStore.update(values);
-            setPlanResponsibles(tripRoute, wagonId, change.getInt("change_type"), place, time,
-                    body.responsibleUsrs());
+            setPlanResponsibles(tripRoute, wagonId, changeType, place, time, body.responsibleUsrs());
             journal.rebuildPlan(tripRoute);
             trainMembership.rebuild(List.of(wagonId));
         } catch (ApiException e) {
@@ -1155,6 +1139,7 @@ public class CompositionService {
             throws Exception {
         OffsetDateTime time = trainTime(new TrainBody(false, body.time(), comment));
         long wagonId = change.getLong("wagon");
+        requireTrainDetachTime(wagonId, false, time);
         try {
             journalStore.update(Map.of("id", change.getLong("id"), "plan_status",
                     TripRouteWagonPlanStatus.CANCELLED));
@@ -1224,7 +1209,7 @@ public class CompositionService {
 
     /**
      * Вернуть отменённый план (POST /composition-journal/{id}/restore): статус снова «ожидает»; проверки - как у нового
-     * плана на его время. План с прошедшим плановым временем не возвращается. Права - как у отмены плана.
+     * плана на его время. Права - как у отмены плана.
      *
      * @return состав рейса; у отцепки от поезда вне рейса - null
      */
@@ -1243,6 +1228,15 @@ public class CompositionService {
         boolean reorder = TripRouteJournalStore.isSeq(plan);
         DbRec wagon = reorder ? null : db.loadRec("wagon", plan.getLong("wagon"));
         OffsetDateTime time = plan.getDateTimeTZ("dt");
+        if (place.route() == null) {
+            requireTrainDetachTime(wagon.getLong("id"), false, time);
+        } else if (reorder) {
+            requireActiveRoute(place.route());
+            requireRouteFactTime(place.tripRoute(), time);
+        } else {
+            WagonPlans.require(check(place.tripRoute(), plan.getInt("change_type"), List.of(wagon.getLong("id")), false,
+                    time, place.routeStation(), changeId).verdict());
+        }
         try {
             if (place.route() == null) {
                 if (trainMembership.trainAt(wagon.getLong("id"), TripRouteWagonKind.PLAN, time) == null) {
@@ -1254,30 +1248,6 @@ public class CompositionService {
                 return null;
             }
             long tripRoute = place.tripRoute();
-            requireActiveRoute(place.route());
-            // план раньше последнего факта действует с последнего факта
-            OffsetDateTime last = journal.lastFact(tripRoute);
-            if (last != null && time.isBefore(last)) {
-                time = last;
-            }
-            if (!reorder) {
-                long wagonId = wagon.getLong("id");
-                if (plan.getInt("change_type") == TripRouteWagonChangeType.ATTACH) {
-                    requireWorking(wagon);
-                    requireNotIn(tripRoute, wagon, TripRouteWagonKind.PLAN, time);
-                } else {
-                    if (journal.at(tripRoute, TripRouteWagonKind.PLAN, time).stream()
-                            .noneMatch(r -> r.getLong("wagon").longValue() == wagonId)) {
-                        throw ApiException.conflict(
-                                "На момент {time} вагона {number} в составе маршрута рейса по плану уже нет",
-                                "time", time, "number", wagon.getString("number"));
-                    }
-                    if (waitingOf(tripRoute, wagonId, TripRouteWagonChangeType.DETACH) != null) {
-                        throw ApiException.conflict("У вагона {number} уже запланирована отцепка",
-                                "number", wagon.getString("number"));
-                    }
-                }
-            }
             journalStore.update(Map.of("id", changeId, "plan_status", TripRouteWagonPlanStatus.WAITING));
             journal.rebuildPlan(tripRoute);
             if (!reorder) {
@@ -1314,34 +1284,24 @@ public class CompositionService {
         if (TripRouteJournalStore.isSeq(change)) {
             undoOrder(change);
         } else {
+            wagonPlans.requireLastFact(change);
             undoWagonFact(change);
         }
         return place.route() == null ? null : card(place.trip());
     }
 
     /**
-     * Отменить факт прицепки или отцепки вагона: проверки порядка фактов, журналы вагона, участие в маршруте рейса и в
-     * поезде. Права не проверяет - их проверяет вызывающий.
+     * Отменить факт прицепки или отцепки вагона: журналы вагона, участие в маршруте рейса и в поезде. Права и порядок
+     * фактов проверяет вызывающий.
      */
     private void undoWagonFact(DbRec change) throws Exception {
         long changeId = change.getLong("id");
         Long tripRoute = change.getLong("trip_route");
         long wagon = change.getLong("wagon");
         OffsetDateTime dt = change.getDateTimeTZ("dt");
-        for (DbRec r : journalStore.wagonChanges(Map.of("wagon", wagon, "kind", TripRouteWagonKind.FACT))) {
-            OffsetDateTime rdt = r.getDateTimeTZ("dt");
-            boolean after = rdt.isAfter(dt) || (rdt.isEqual(dt) && r.getLong("id") > changeId);
-            if (after) {
-                throw ApiException.conflict("После этого вагон {number} прицепляли или отцепляли - сначала отмените это",
-                        "number", db.loadRec("wagon", wagon).getString("number"));
-            }
-        }
         WagonJournal.Opened opened = opened(change);
         boolean attach = change.getInt("change_type") == TripRouteWagonChangeType.ATTACH;
         try {
-            if (tripRoute != null && opened == null) {
-                requireNotDepartedSince(tripRoute, dt);
-            }
             if (!attach && tripRoute != null && opened != null) {
                 Long attachChange = journal.attachOf(tripRoute, wagon, dt);
                 if (attachChange != null) {
@@ -1461,6 +1421,7 @@ public class CompositionService {
             // проверки - по ожидаемому составу без исправляемого плана: он на время проверок отменён
             journalStore.update(Map.of("id", id, "plan_status", TripRouteWagonPlanStatus.CANCELLED));
             journal.rebuildPlan(tripRoute);
+            requireRouteFactTime(tripRoute, time);
             requireNewSeqNum(composition(tripRoute, false, time), items);
             Map<String, Object> values = new HashMap<>();
             values.put("id", id);
@@ -1554,21 +1515,14 @@ public class CompositionService {
         return res;
     }
 
-    private static ApiException numBusy(int num) {
-        return ApiException.conflict("Номер {num} в составе уже занят: укажите другой", "num", num);
-    }
-
-    /**
-     * Номера прицепляемых вагонов: заданные не повторяются между собой и с номерами состава; вагон без номера получает
-     * номер по порядку своей позиции.
-     */
+    /** Номера прицепляемых вагонов: заданные (проверены), а вагон без номера получает номер по своей позиции. */
     private static List<Integer> attachNums(List<TripRouteJournalStore.Item> composition, List<Long> wagons,
                                             Map<Long, Integer> chosen, int seq) {
         Set<Integer> used = composition.stream().map(TripRouteJournalStore.Item::num).collect(Collectors.toSet());
         for (Long wagon : wagons) {
             Integer num = chosen.get(wagon);
-            if (num != null && !used.add(num)) {
-                throw numBusy(num);
+            if (num != null) {
+                used.add(num);
             }
         }
         List<Integer> res = new ArrayList<>();
@@ -1583,18 +1537,12 @@ public class CompositionService {
         return res;
     }
 
-    /** Номер прицепки при отметке плана: заданный (должен быть свободен), иначе номер плана или свободный. */
+    /** Номер прицепки при отметке плана: заданный (проверен), иначе номер плана или свободный. */
     private static int markNum(List<TripRouteJournalStore.Item> composition, Integer chosen, int planned, int seq) {
-        Set<Integer> used = composition.stream().map(TripRouteJournalStore.Item::num).collect(Collectors.toSet());
         if (chosen != null) {
-            if (chosen < 1) {
-                throw ApiException.badRequest("Номер вагона в составе - с 1");
-            }
-            if (used.contains(chosen)) {
-                throw numBusy(chosen);
-            }
             return chosen;
         }
+        Set<Integer> used = composition.stream().map(TripRouteJournalStore.Item::num).collect(Collectors.toSet());
         return used.contains(planned) ? TripRouteJournal.freeNum(used, seq) : planned;
     }
 
@@ -1641,47 +1589,25 @@ public class CompositionService {
     }
 
     /**
-     * Внести запись Факта прицепки или отцепки вагона маршрута рейса: проверки, журналы вагона в маршруте рейса в
-     * статусе «выполняется», участок пробега отцепки, снятие планов ответственных. Участие применяет вызывающий.
+     * Внести запись Факта прицепки или отцепки вагона маршрута рейса (проверена): журналы вагона в маршруте рейса в
+     * статусе «выполняется», участок пробега отцепки, снятие планов ответственных, отработанный план - «отработан».
+     * Участие применяет вызывающий.
      *
-     * @param plan отработанный план; null - факт без плана: тогда факт отрабатывает ожидающий план того же вида у
-     *             вагона этого маршрута рейса с временем не позже факта, если он есть
+     * @param plan   отработанный план; null - факт без плана
+     * @param marked план отмечает пользователь; false - план отработал факт, внесённый без плана
      */
-    private void insertFact(Place place, DbRec wagon, int type, OffsetDateTime time, Integer seq, Integer num,
-                            Long plan, String comment, List<Long> responsibles, CurrentUser me) throws Exception {
+    private void insertFact(Place place, long wagonId, int type, OffsetDateTime time, Integer seq, Integer num,
+                            Long plan, boolean marked, String comment, List<Long> responsibles, CurrentUser me)
+            throws Exception {
         long tripRoute = place.tripRoute();
-        long wagonId = wagon.getLong("id");
-        String number = wagon.getString("number");
-        requireFactTime(tripRoute, wagonId, time);
         boolean attach = type == TripRouteWagonChangeType.ATTACH;
-        if (attach) {
-            requireWorking(wagon);
-            requireNotIn(tripRoute, wagon, TripRouteWagonKind.FACT, time);
-            requireNotElsewhere(tripRoute, wagon);
-            requireAtStation(wagon, place, time);
-        } else {
-            if (inRoute(tripRoute, wagonId) == null) {
-                throw ApiException.conflict("На момент {time} вагона {number} в составе маршрута рейса уже нет",
-                        "time", time, "number", number);
-            }
-            if (!place.inProgress()) {
-                requireDetachStation(wagon, place, time);
-            }
-        }
-        boolean marked = plan != null;
-        if (plan == null) {
-            DbRec waiting = waitingOf(tripRoute, wagonId, type);
-            if (waiting != null && !waiting.getDateTimeTZ("dt").isAfter(time)) {
-                plan = waiting.getLong("id");
-                journalStore.update(Map.of("id", plan, "plan_status", TripRouteWagonPlanStatus.DONE));
-            }
-        }
         // до отправления отметка отцепки на станции отправления назначает вагону выбранных; читается до отработки выбора
         List<Long> afterDetach = plan != null && !attach && !place.inProgress()
                 ? departureDetachResponsibles(plan, marked ? responsibles : null) : null;
         // выбор ответственных плана отработан - до изменения журналов вагона: отцепка отменяет ожидающий план на прибытие
         if (plan != null) {
             switchPlanResponsibles(plan, WagonResponsiblePlanStatus.WAITING, WagonResponsiblePlanStatus.DONE);
+            journalStore.update(Map.of("id", plan, "plan_status", TripRouteWagonPlanStatus.DONE));
         }
         Map<String, Object> values = changeValues(TripRouteWagonKind.FACT, time, place, plan, me, comment);
         Map<String, Object> effect = new HashMap<>();
@@ -1690,19 +1616,14 @@ public class CompositionService {
                 putOpened(effect, wagonJournal.move(wagonId, time, LocationType.TRIP, null, tripRoute,
                         WagonStatus.IN_TRIP, responsibles));
             } else {
-                DbRec info = db.loadRec("wagon_info", Map.of("wagon", wagonId));
-                Long infoRoute = info.getLong("trip_route");
-                if (UtCnv.toLong(info.get("location_type")) != LocationType.TRIP || infoRoute == null
-                        || infoRoute != tripRoute) {
-                    throw ApiException.conflict("Вагон {number} не едет в этом маршруте рейса", "number", number);
-                }
                 putOpened(effect, wagonJournal.move(wagonId, time, LocationType.STATION, place.station(), null,
                         WagonStatus.IN_IDLE, responsibles));
             }
         }
         if (afterDetach != null
                 && !WagonJournal.sameUsrs(afterDetach, wagonJournal.currentUsrs(List.of(wagonId)).get(wagonId))) {
-            WagonJournal.Responsibles changed = wagonJournal.assign(wagonId, time, afterDetach);
+            WagonJournal.Responsibles changed = wagonJournal.assign(wagonId,
+                    wagonJournal.freeResponsibleTime(wagonId, time), afterDetach);
             effect.put("wagon_responsible", changed.opened());
             effect.put("closed_wagon_responsible", changed.closed());
         }
@@ -1734,27 +1655,7 @@ public class CompositionService {
         return seq;
     }
 
-    /** Открытая запись Факта участия вагона в маршруте рейса; вагона нет - null. */
-    private DbRec inRoute(long tripRoute, long wagon) throws Exception {
-        Map<String, Object> params = new HashMap<>();
-        params.put("trip_route", tripRoute);
-        params.put("wagon", wagon);
-        params.put("kind", TripRouteWagonKind.FACT);
-        params.put("dend", null);
-        return db.loadRec("trip_route_wagon", params);
-    }
-
-    /** Вагон ещё не в составе: по факту сейчас или в ожидаемом составе на время time. */
-    private void requireNotIn(long tripRoute, DbRec wagon, int kind, OffsetDateTime time) throws Exception {
-        long wagonId = wagon.getLong("id");
-        boolean in = kind == TripRouteWagonKind.FACT ? inRoute(tripRoute, wagonId) != null
-                : journal.at(tripRoute, kind, time).stream().anyMatch(r -> r.getLong("wagon").longValue() == wagonId);
-        if (in) {
-            throw ApiException.conflict("Вагон {number} уже в составе маршрута рейса", "number", wagon.getString("number"));
-        }
-    }
-
-    /** Время факта - не раньше последнего факта маршрута рейса. */
+    /** Время порядка и нумерации, факта и плана, - не раньше последнего факта маршрута рейса. */
     private void requireRouteFactTime(long tripRoute, OffsetDateTime time) throws Exception {
         OffsetDateTime last = journal.lastFact(tripRoute);
         if (last != null && time.isBefore(last)) {
@@ -1762,18 +1663,8 @@ public class CompositionService {
         }
     }
 
-    /** Время факта - не раньше последнего факта маршрута рейса и вагона. */
-    private void requireFactTime(long tripRoute, long wagon, OffsetDateTime time) throws Exception {
-        requireRouteFactTime(tripRoute, time);
-        OffsetDateTime wagonLast = journal.lastWagonFact(wagon);
-        if (wagonLast != null && time.isBefore(wagonLast)) {
-            throw ApiException.badRequest("Время должно быть не раньше последней прицепки или отцепки вагона: {time}",
-                    "time", wagonLast);
-        }
-    }
-
-    /** Место изменения состава маршрута рейса по выбранной остановке. */
-    private Place placeFor(long tripRoute, Long routeStation, boolean fact) throws Exception {
+    /** Место порядка и нумерации по выбранной остановке. */
+    private Place placeFor(long tripRoute, Long routeStation) throws Exception {
         DbRec route = requireRoute(tripRoute);
         requireActiveRoute(route);
         if (routeStation == null) {
@@ -1800,8 +1691,8 @@ public class CompositionService {
     }
 
     /**
-     * Место отцепки, которую делает прицепка: маршрут рейса и его станция, остановка или станция следования; номер
-     * остановки - последней остановки не позже станции.
+     * Место изменения состава на любой станции маршрута рейса, остановке или станции следования (отцепка перед
+     * прицепкой); номер остановки - последней остановки не позже станции.
      */
     private Place placeAny(DbRec route, long routeStation) throws Exception {
         DbRec rs = db.loadRec("route_station", routeStation);
@@ -1825,7 +1716,7 @@ public class CompositionService {
         if (tripRoute == null) {
             return Place.station(UtCnv.toLong(change.get("station")));
         }
-        return place(requireRoute(tripRoute), change.getLong("route_station"));
+        return placeAny(requireRoute(tripRoute), change.getLong("route_station"));
     }
 
     /**
@@ -1849,7 +1740,7 @@ public class CompositionService {
     }
 
     /**
-     * Время изменения: факт - не в будущем (в маршруте рейса в статусе «выполняется» - не раньше суток назад), сейчас
+     * Время порядка и нумерации: факт - не в будущем (в маршруте рейса в статусе «выполняется» - не раньше суток назад), сейчас
      * по умолчанию; план - в любое время, и задним числом: указанное, а по умолчанию - время стоянки на остановке.
      */
     private OffsetDateTime time(boolean fact, OffsetDateTime chosen, Place place) {
@@ -1923,85 +1814,6 @@ public class CompositionService {
         return Place.station(station);
     }
 
-    /**
-     * До отправления вагон отцепляется фактом только там, где он был на время отцепки: отцепка расположение вагона не
-     * меняет.
-     */
-    private void requireDetachStation(DbRec wagon, Place place, OffsetDateTime time) throws Exception {
-        DbRec rec = db.loadSqlRec(CompositionSql.wagonPlaceAt(), Map.of("wagon", wagon.getLong("id"),
-                "time", time));
-        if (rec == null || !atStationOrSection(rec, place)) {
-            throw ApiException.conflict(
-                    "Вагон {number} на {time} не на станции отправления: отцепить его можно только там, где он был",
-                    "number", wagon.getString("number"), "time", time);
-        }
-    }
-
-    /** Расположение rec (CompositionSql.wagonPlaceAt) - станция места или депо и парк отстоя её участка. */
-    private boolean atStationOrSection(DbRec rec, Place place) throws Exception {
-        Long station = rec.getLong("station");
-        if (station != null) {
-            return station == place.station();
-        }
-        if (!isYardOrDepot(rec.getLong("location_type")) || rec.get("section") == null) {
-            return false;
-        }
-        DbRec st = db.loadRec("station", place.station());
-        return st != null && Objects.equals(st.getLong("section"), rec.getLong("section"));
-    }
-
-    /**
-     * Фактом прицепляется вагон, который стоит на самой станции прицепки: из депо и парка отстоя вагон сначала
-     * передаётся на станцию (передача - с тем, кто сдал и принял).
-     */
-    private void requireAtStation(DbRec wagon, Place place, OffsetDateTime time) throws Exception {
-        String number = wagon.getString("number");
-        if (place.inProgress()) {
-            DbRec info = db.loadRec("wagon_info", Map.of("wagon", wagon.getLong("id")));
-            Long station = info.getLong("station");
-            if (UtCnv.toLong(info.get("location_type")) != LocationType.STATION || station == null
-                    || station != place.station()) {
-                throw ApiException.conflict("Вагон {number} должен стоять на станции прицепки; вагон в депо или "
-                        + "парке отстоя сначала передаётся на станцию", "number", number);
-            }
-            return;
-        }
-        DbRec rec = db.loadSqlRec(CompositionSql.wagonPlaceAt(), Map.of("wagon", wagon.getLong("id"),
-                "time", time));
-        Long station = rec == null ? null : rec.getLong("station");
-        if (station == null || station != place.station()) {
-            throw ApiException.conflict("Вагон {number} не на станции отправления: фактом прицепляется вагон на "
-                    + "станции; из депо или парка отстоя его сначала передают на станцию", "number", number);
-        }
-    }
-
-    /** Вагон рабочего парка, в эксплуатации. */
-    private void requireWorking(DbRec wagon) throws Exception {
-        if (wagon.get("dend") != null) {
-            throw ApiException.conflict("Вагон {number} выведен из эксплуатации", "number", wagon.getString("number"));
-        }
-        DbRec info = db.loadRec("wagon_info", Map.of("wagon", wagon.getLong("id")));
-        if (!WORKING.contains(info.getLong("wagon_status_type"))) {
-            throw ApiException.conflict("Вагон {number} не в рабочем парке", "number", wagon.getString("number"));
-        }
-    }
-
-    /**
-     * Фактом прицепляется вагон, который по факту не в составе другого маршрута рейса. Планы других маршрутов рейса
-     * факту не мешают: их пересечения показывает расчёт неготовности вагонов ({@link WagonProblems}).
-     */
-    private void requireNotElsewhere(long tripRoute, DbRec wagon) throws Exception {
-        DbRec other = db.loadSqlRec(CompositionSql.inOtherRoute(), Map.of("wagon", wagon.getLong("id"),
-                "fact", TripRouteWagonKind.FACT, "tripRoute", tripRoute));
-        if (other != null) {
-            TripRouteRef ref = new TripRouteRef(other.getLong("trip_route"));
-            refResolver.resolve(List.of(ref));
-            throw ApiException.conflict(
-                    "Вагон {number} нельзя прицепить: по факту вагон в составе маршрута рейса {route} {name}",
-                    "number", wagon.getString("number"), "route", ref.getRouteNumber(), "name", ref.getName());
-        }
-    }
-
     /** Маршрут рейса не отправлялся после времени since: иначе изменение до отправления уже не отменить. */
     private void requireNotDepartedSince(long tripRoute, OffsetDateTime since) throws Exception {
         DbRec route = db.loadRec("trip_route", tripRoute);
@@ -2025,14 +1837,6 @@ public class CompositionService {
         values.put("usr", me.id());
         values.put("comment", comment == null || comment.isBlank() ? null : comment.trim());
         return values;
-    }
-
-    /** Ожидающий план прицепки или отцепки вагона в маршруте рейса; нет - null. */
-    private DbRec waitingOf(long tripRoute, long wagon, int changeType) throws Exception {
-        List<DbRec> plans = journalStore.wagonChanges(Map.of("trip_route", tripRoute, "wagon", wagon,
-                "kind", TripRouteWagonKind.PLAN, "plan_status", TripRouteWagonPlanStatus.WAITING,
-                "change_type", changeType));
-        return plans.isEmpty() ? null : plans.get(0);
     }
 
     private static void putOpened(Map<String, Object> values, WagonJournal.Opened opened) {
@@ -2114,29 +1918,24 @@ public class CompositionService {
         requirePlanner(me);
     }
 
+    private RouteRights rights(CurrentUser me, Place place) throws Exception {
+        boolean planner = isPlanner(me);
+        return RouteRights.of(planner, !planner && isChief(place.route(), me), !planner && isMaster(place.route(), me),
+                place.inProgress());
+    }
+
     /** Есть ли у сотрудника право на изменение состава - правило {@link #requireRight}. */
     private boolean hasRight(CurrentUser me, Place place, boolean fact) throws Exception {
-        if (me.hasRole(RoleType.ADMIN)) {
-            return true;
-        }
-        if (fact && place.inProgress()) {
-            return isPlanner(me) || isChief(place.route(), me) || isMaster(place.route(), me);
-        }
-        return isPlanner(me) || (place.inProgress() && isChief(place.route(), me));
+        RouteRights rights = rights(me, place);
+        return fact ? rights.fact() : rights.plan();
     }
 
     /**
-     * Может ли сотрудник отметить план: вне рейса - планировщик; план маршрута рейса - ЛНП рейса, в пути - ещё мастер
+     * Может ли сотрудник отметить план: вне рейса - планировщик; план маршрута рейса - ещё ЛНП рейса, в пути - и мастер
      * депо станции маршрута.
      */
     private boolean canMark(CurrentUser me, Place place) throws Exception {
-        if (me.hasRole(RoleType.ADMIN)) {
-            return true;
-        }
-        if (place.route() == null) {
-            return isPlanner(me);
-        }
-        return isChief(place.route(), me) || (place.inProgress() && isMaster(place.route(), me));
+        return place.route() == null ? isPlanner(me) : rights(me, place).mark();
     }
 
     /** Может ли сотрудник отменить план: кто может отметить его, и планировщик вагонов. */
@@ -2246,7 +2045,7 @@ public class CompositionService {
     private Place placeQuiet(long tripRoute, Long routeStation) {
         try {
             DbRec route = db.loadSqlRec(CompositionSql.tripRoute(), Map.of("id", tripRoute));
-            return place(route, routeStation);
+            return placeAny(route, routeStation);
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {
@@ -2292,31 +2091,19 @@ public class CompositionService {
     }
 
     /**
-     * Записать выбранных заранее ответственных плана маршрута рейса.
+     * Записать выбранных заранее ответственных плана маршрута рейса (проверены).
      *
      * @param time плановое время прицепки или отцепки
      * @param usrs ответственные; пусто - "не назначен", null - не выбраны
-     * @throws ApiException 400 - сотрудника нельзя назначить; 409 - у прицепки в пути вагон на отправлении уже в
-     *                      составе
      */
     private void setPlanResponsibles(long tripRoute, long wagon, int changeType, Place place, OffsetDateTime time,
                                      List<Long> usrs) throws Exception {
-        boolean departure = place.stopIndex() == 0;
         if (!holdsResponsibles(tripRoute, wagon, changeType, place)) {
-            if (usrs != null && !departure) {
-                throw ApiException.conflict("Вагон на отправлении маршрута рейса уже в составе: ответственных для "
-                        + "прицепки в пути выбирают при отметке выполнения");
-            }
             return;
         }
         if (usrs == null) {
             wagonJournal.cancelPlan(wagon, tripRoute, responsiblePoint(changeType));
             return;
-        }
-        if (departure && changeType == TripRouteWagonChangeType.ATTACH) {
-            requireCrew(usrs, place.trip());
-        } else {
-            responsibleService.check(usrs, place.station(), place.trip());
         }
         wagonJournal.setPlan(wagon, tripRoute, responsiblePoint(changeType), time, usrs);
     }

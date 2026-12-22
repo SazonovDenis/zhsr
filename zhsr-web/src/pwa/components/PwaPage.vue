@@ -92,7 +92,7 @@ defineExpose({ body })
   position: sticky;
   top: 0;
   z-index: 3;
-  border-bottom: 0.0625rem solid $zs-border;
+  border-bottom: $zs-gray-border;
   background: $zs-bg-header;
 }
 
@@ -117,7 +117,7 @@ defineExpose({ body })
   justify-content: center;
   width: 2.8rem;
   height: 2.8rem;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.5rem;
   background: #fff;
   color: $zs-text;
@@ -180,7 +180,7 @@ defineExpose({ body })
   gap: 0.5rem;
   // отступ вокруг кнопок одинаковый со всех сторон; снизу — ещё и вырез экрана (safe-area)
   padding: 0.5rem 0.5rem calc(0.5rem + env(safe-area-inset-bottom));
-  border-top: 0.0625rem solid $zs-border;
+  border-top: $zs-gray-border;
   background: #fff;
 }
 </style>

@@ -787,7 +787,7 @@ function formatDateHeader(dateStr: string | null): string {
   align-items: stretch;
   gap: 0.1rem;
   height: var(--period-picker-height);
-  border: var(--period-picker-border) solid $zs-border-input;
+  border: var(--period-picker-border) solid $zs-border;
   border-radius: var(--period-picker-radius);
   background: #fff;
 }

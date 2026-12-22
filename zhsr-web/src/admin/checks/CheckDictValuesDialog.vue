@@ -127,7 +127,7 @@ async function edit(value: CheckDictValue | null) {
   flex: 1 1 0;
   min-height: 6rem;
   overflow-y: auto;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
 }
 
@@ -136,7 +136,7 @@ async function edit(value: CheckDictValue | null) {
   grid-template-columns: 6rem minmax(0, 1fr) minmax(0, 1fr);
   gap: 0.8rem;
   align-items: center;
-  border-bottom: 0.0625rem solid $zs-border;
+  border-bottom: $zs-gray-border;
   color: $zs-text;
   font-size: 0.9rem;
 
@@ -168,7 +168,7 @@ async function edit(value: CheckDictValue | null) {
 .dict-values__move {
   width: 2.5em;
   height: 1.8em;
-  border: 0.0625rem solid $zs-border-input;
+  border: $zs-gray-border;
   border-radius: 0.2rem;
   background: #fff;
   color: $zs-text-muted;

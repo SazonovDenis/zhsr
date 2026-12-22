@@ -20,10 +20,15 @@ export interface TimelineEvent {
   /** где: станция прицепки или отцепки; у передачи — расположение «куда»: вид (LocationType) и место */
   locationType: number
   place: number | null
+  /** передача: расположение «откуда» — вид (LocationType) и место; у прицепки и отцепки или не выбрано — null */
+  fromLocationType: number | null
+  fromPlace: number | null
   /** операция, которую готовит окно, ещё не записанная: черта пунктиром */
   candidate?: boolean
   /** записанный план, выполнение которого отметит окно: время и подпись — как у операции окна, черта — плана */
   marked?: boolean
+  /** передача по акту, который ожидает приёма: вагон ещё в «откуда» */
+  pending?: boolean
 }
 
 /** Участок полосы: вагон в одном расположении от dbeg до dend. */
@@ -103,8 +108,10 @@ export interface TimelineCandidate {
   toStation?: number | null
   toDepot?: number | null
   toYard?: number | null
-  /** отметка выполнения записанного плана (trip_route_wagon_change.id): новой операции нет, событие плана помечается */
+  /** отметка выполнения записанного плана (trip_route_wagon_change.id): событие плана помечается; прицепка — во время dt */
   markPlan?: number | null
+  /** передача: записанный план (transfer_wagon.id), вместо которого показывается операция окна */
+  replacePlan?: number | null
 }
 
 /**

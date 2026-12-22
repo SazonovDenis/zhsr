@@ -51,7 +51,7 @@ const actions: DialogAction[] = [{ title: 'Закрыть', default: true }]
 <style scoped lang="scss">
 .user-view__item {
   flex: none;
-  border: 0.1rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.4rem;
 }
 

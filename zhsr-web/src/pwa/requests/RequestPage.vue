@@ -539,7 +539,7 @@ function goBack() {
   flex-direction: column;
   gap: 0.8rem;
   margin: 0 -0.5rem;
-  border-top: 0.0625rem solid $zs-border;
+  border-top: $zs-gray-border;
 }
 
 // отступ под кнопками — промежуток между разделами страницы (1rem) уменьшен до отступа по бокам (0.5rem)

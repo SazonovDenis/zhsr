@@ -60,7 +60,7 @@ const emit = defineEmits<{ open: [id: string] }>()
   min-height: 22rem;
   // отступы заголовка чуть меньше ступеней Quasar
   padding-top: 0.7rem;
-  border: 0.1rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.5rem;
   background: $zs-bg-panel;
   cursor: pointer;

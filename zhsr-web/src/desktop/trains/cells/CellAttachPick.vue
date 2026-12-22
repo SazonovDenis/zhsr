@@ -7,7 +7,7 @@
       v-else
       :model-value="pick.isPicked(row) || !!fit.busy"
       :color="fit.busy ? 'grey-6' : undefined"
-      :disable="!!fit.block"
+      :disable="!!fit.block && !pick.isPicked(row)"
       :title="fit.block || undefined"
       dense
       @update:model-value="pick.toggle(row)"
@@ -36,7 +36,7 @@ import { ATTACH_PICK } from '../attachPick'
 /**
  * Первая колонка экрана «Прицепить вагоны», без заголовка: отметка выбора, под ней номер в поезде (у отмеченного —
  * задаётся диалогом «Нумерация в поезде», AttachNumsDialog, по ссылке под ответственными). Вагон, прицепку которого
- * невозможно выполнить (блокеры), — замок вместо отметки; вагон уже в составе — отметка стоит и недоступна, «Уже в
+ * невозможно выполнить (блокеры), — замок вместо отметки (отмеченный остаётся с отметкой, её можно снять); вагон уже в составе — отметка стоит и недоступна, «Уже в
  * составе маршрута» — в колонке «Выполнимость». Предварительные шаги и конфликты планов — в колонке «Выполнимость»
  * (CellAttachFeasibility).
  */
@@ -44,7 +44,7 @@ const props = defineProps<CellProps<WagonRow>>()
 
 const pick = inject(ATTACH_PICK)!
 const fit = computed(() => pick.fit(props.row))
-const locked = computed(() => !fit.value.busy && fit.value.locks.length > 0)
+const locked = computed(() => !pick.isPicked(props.row) && !fit.value.busy && fit.value.locks.length > 0)
 const lockTitle = computed(() => fit.value.locks.map((b) => upperFirst(phraseText(b))).join('\n'))
 const num = computed(() => pick.numOf(props.row))
 </script>

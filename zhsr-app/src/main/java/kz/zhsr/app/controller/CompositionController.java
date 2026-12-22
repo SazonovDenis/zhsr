@@ -12,7 +12,6 @@ import kz.zhsr.app.dto.composition.WagonTrain;
 import kz.zhsr.app.service.AttachBatchService;
 import kz.zhsr.app.service.CompositionService;
 import kz.zhsr.app.service.PlanProblemService;
-import kz.zhsr.app.service.WagonCheckService;
 import kz.zhsr.app.service.CompositionMomentService;
 import kz.zhsr.app.service.analytics.GeoService;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -40,13 +39,11 @@ public class CompositionController {
     private final GeoService geoService;
     private final CompositionMomentService trainMomentService;
     private final AttachBatchService attachBatchService;
-    private final WagonCheckService wagonCheckService;
 
     public CompositionController(CompositionService compositionService, PlanProblemService planProblemService,
                                  GeoService geoService, CompositionMomentService trainMomentService,
-                                 AttachBatchService attachBatchService, WagonCheckService wagonCheckService) {
+                                 AttachBatchService attachBatchService) {
         this.attachBatchService = attachBatchService;
-        this.wagonCheckService = wagonCheckService;
         this.compositionService = compositionService;
         this.planProblemService = planProblemService;
         this.geoService = geoService;
@@ -78,6 +75,13 @@ public class CompositionController {
     public AttachPreview attachProblems(@PathVariable long id, @RequestBody AttachBatchService.AttachBody body)
             throws Exception {
         return attachBatchService.preview(id, body);
+    }
+
+    /** Проверка передачи фактом перед прицепкой: блокеры всех операций вагона и конфликты планов самой передачи. */
+    @PostMapping("/trip-routes/{id}/attach-transfer-problems")
+    public AttachPreview attachTransferProblems(@PathVariable long id,
+                                                @RequestBody AttachBatchService.AttachBody body) throws Exception {
+        return attachBatchService.transferPreview(id, body);
     }
 
     /** Где вагоны пришлось бы отцепить от других маршрутов рейса перед прицепкой. */
@@ -121,11 +125,11 @@ public class CompositionController {
         return attachBatchService.attach(id, body);
     }
 
-    /** Проверка отцепки по вагонам перед сохранением: отказ пробной отцепки вагона - его блокер. */
+    /** Проверка отцепки по вагонам перед сохранением: блокеры и предупреждения. */
     @PostMapping("/trip-routes/{id}/detach-check")
     public List<WagonCheck> detachCheck(@PathVariable long id, @RequestBody CompositionService.ChangeBody body)
             throws Exception {
-        return wagonCheckService.detach(id, body);
+        return compositionService.detachCheck(id, body);
     }
 
     @PostMapping("/trip-routes/{id}/detach")

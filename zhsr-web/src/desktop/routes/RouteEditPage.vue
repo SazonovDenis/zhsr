@@ -5,10 +5,10 @@
     </template>
 
     <template v-if="route">
-      <div v-if="previewPoints.length > 0" class="route-edit__chain">
+      <div class="route-edit__chain">
         <!-- маршрут на карте — по остановкам из редактора, перерисовывается при их правке. В левом углу, маленький;
              станции следования развёрнуты — карта крупнее и показывает их всегда, свёрнуты — только при увеличении.
-             Щелчок по станции выбирает её -->
+             Щелчок по станции выбирает её. Остановок ещё нет (новый маршрут) — на карте вся республика -->
         <RouteMap
           :points="previewPoints"
           :selected="selectedStation"
@@ -498,7 +498,7 @@ void init()
 }
 
 .route-edit__card {
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: #fff;
 }

@@ -157,7 +157,7 @@ defineExpose({ check })
   overflow: hidden;
   max-width: calc(100% - 4rem);
   max-height: 50%;
-  border: 0.1rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: rgb(255 255 255 / 85%);
   font-size: 0.8rem;

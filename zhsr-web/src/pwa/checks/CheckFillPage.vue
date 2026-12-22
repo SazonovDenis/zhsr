@@ -385,7 +385,7 @@ $zs-check-request: #c2410c;
   width: 100%;
   min-height: 3.3rem;
   margin-top: 0.5rem;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.5rem;
   background: #fff;
   color: $zs-text;
@@ -396,7 +396,7 @@ $zs-check-request: #c2410c;
 .pwa-check__input {
   width: 100%;
   height: 2.8rem;
-  border: 0.0625rem solid $zs-border-input;
+  border: $zs-gray-border;
   border-radius: 0.5rem;
   background: #fff;
   font: inherit;
@@ -427,7 +427,7 @@ $zs-check-request: #c2410c;
 }
 
 .pwa-check__card {
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.8rem;
   background: #fff;
 }

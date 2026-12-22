@@ -1,6 +1,7 @@
 package kz.zhsr.app.service;
 
 import kz.kis.kiscore.model.DbRec;
+import kz.kis.kiscore.utils.UtDb;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.constants.TripRouteWagonChangeType;
 import kz.zhsr.app.constants.TripRouteWagonPlanStatus;
@@ -11,6 +12,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -39,6 +41,8 @@ public class TrainMembership {
         }
     }
 
+    private static final List<String> ROW_KEYS = List.of("wagon", "kind", "train");
+
     private final Db db;
     private final TripRouteJournalStore store;
 
@@ -47,12 +51,30 @@ public class TrainMembership {
         this.store = store;
     }
 
-    /** Перестроить оба слоя участия вагонов в поездах. */
+    /** Перестроить оба слоя участия вагонов в поездах: расчёт в памяти, в БД записывается только разница. */
     public void rebuild(List<Long> wagons) throws Exception {
-        for (long wagon : wagons) {
-            rebuildFact(wagon);
-            rebuildPlan(wagon);
+        if (wagons.isEmpty()) {
+            return;
         }
+        Map<Long, List<DbRec>> facts = UtDb.collectGroupBy_records(store.wagonChanges(Map.of("wagon", wagons,
+                "kind", TripRouteWagonKind.FACT)), "wagon");
+        Map<Long, List<DbRec>> plans = UtDb.collectGroupBy_records(store.wagonChanges(Map.of("wagon", wagons,
+                "kind", TripRouteWagonKind.PLAN, "plan_status", TripRouteWagonPlanStatus.WAITING)), "wagon");
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (long wagon : new LinkedHashSet<>(wagons)) {
+            List<DbRec> events = facts.getOrDefault(wagon, List.of());
+            List<Stay> fact = play(new ArrayList<>(), events, null);
+            addRows(rows, wagon, TripRouteWagonKind.FACT, fact);
+            // ожидаемый поезд: открытое пребывание по факту и планы, просроченные - временем последнего факта
+            List<Stay> plan = new ArrayList<>();
+            fact.stream().filter(s -> s.dend == null).forEach(s -> plan.add(new Stay(s.train, s.dbeg)));
+            OffsetDateTime floor = events.isEmpty() ? null : events.get(events.size() - 1).getDateTimeTZ("dt");
+            List<DbRec> waiting = new ArrayList<>(plans.getOrDefault(wagon, List.of()));
+            waiting.sort(Comparator.<DbRec, OffsetDateTime>comparing(e -> timeOf(e, floor))
+                    .thenComparing(TripRouteJournalStore.JOURNAL_ORDER));
+            addRows(rows, wagon, TripRouteWagonKind.PLAN, play(plan, waiting, floor));
+        }
+        StateRows.write(db, "train_wagon", db.loadList("train_wagon", Map.of("wagon", wagons)), rows, ROW_KEYS);
     }
 
     /**
@@ -89,35 +111,6 @@ public class TrainMembership {
         return db.loadSqlRec(CompositionSql.trainCreate(), Map.of()).getLong("id");
     }
 
-    private void rebuildFact(long wagon) throws Exception {
-        db.deleteRec("train_wagon", Map.of("wagon", wagon, "kind", TripRouteWagonKind.FACT));
-        List<DbRec> events = store.wagonChanges(Map.of("wagon", wagon, "kind", TripRouteWagonKind.FACT));
-        write(wagon, TripRouteWagonKind.FACT, play(new ArrayList<>(), events, null));
-    }
-
-    private void rebuildPlan(long wagon) throws Exception {
-        db.deleteRec("train_wagon", Map.of("wagon", wagon, "kind", TripRouteWagonKind.PLAN));
-        List<Stay> stays = new ArrayList<>();
-        Map<String, Object> open = new HashMap<>();
-        open.put("wagon", wagon);
-        open.put("kind", TripRouteWagonKind.FACT);
-        open.put("dend", null);
-        DbRec fact = db.loadRec("train_wagon", open);
-        if (fact != null) {
-            stays.add(new Stay(fact.getLong("train"), fact.getDateTimeTZ("dbeg")));
-        }
-        OffsetDateTime last = null;
-        for (DbRec r : store.wagonChanges(Map.of("wagon", wagon, "kind", TripRouteWagonKind.FACT))) {
-            last = r.getDateTimeTZ("dt");
-        }
-        OffsetDateTime floor = last;
-        List<DbRec> plans = new ArrayList<>(store.wagonChanges(Map.of("wagon", wagon,
-                "kind", TripRouteWagonKind.PLAN, "plan_status", TripRouteWagonPlanStatus.WAITING)));
-        plans.sort(Comparator.<DbRec, OffsetDateTime>comparing(e -> timeOf(e, floor))
-                .thenComparing(TripRouteJournalStore.JOURNAL_ORDER));
-        write(wagon, TripRouteWagonKind.PLAN, play(stays, plans, floor));
-    }
-
     /**
      * Применить прицепки и отцепки вагона по порядку: прицепка открывает пребывание в поезде строки (прежнее
      * пребывание в другом поезде закрывается), отцепка закрывает пребывание в поезде строки.
@@ -144,8 +137,8 @@ public class TrainMembership {
         return stays;
     }
 
-    /** Записать пребывания; пустое (конец не позже начала) пропускается. */
-    private void write(long wagon, int kind, List<Stay> stays) throws Exception {
+    /** Записи пребываний; пустое (конец не позже начала) пропускается. */
+    private static void addRows(List<Map<String, Object>> rows, long wagon, int kind, List<Stay> stays) {
         for (Stay s : stays) {
             if (s.dend != null && !s.dend.isAfter(s.dbeg)) {
                 continue;
@@ -156,7 +149,7 @@ public class TrainMembership {
             values.put("kind", kind);
             values.put("dbeg", s.dbeg);
             values.put("dend", s.dend);
-            db.insertRec("train_wagon", values);
+            rows.add(values);
         }
     }
 

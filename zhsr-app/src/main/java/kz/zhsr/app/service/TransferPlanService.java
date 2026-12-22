@@ -1,6 +1,7 @@
 package kz.zhsr.app.service;
 
 import kz.kis.kiscore.model.DbRec;
+import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
@@ -8,20 +9,16 @@ import kz.zhsr.app.constants.TransferKind;
 import kz.zhsr.app.constants.TransferPlanStatus;
 import kz.zhsr.app.dto.composition.PlanProblem;
 import kz.zhsr.app.dto.wagon.TransferPlace;
+import kz.zhsr.app.dto.wagon.TransferPreview;
 import kz.zhsr.app.dto.wagon.TransferRow;
 import kz.zhsr.core.constants.TransferStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.OffsetDateTime;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
  * Планы передачи вагонов (Ф-АКТ-02): исправление, отмена, возврат и предупреждения о том, что будет мешать планам
@@ -54,15 +51,17 @@ public class TransferPlanService {
     private final CurrentUserService currentUserService;
     private final TransferService transferService;
     private final ResponsibleService responsibleService;
-    private final WagonProblems wagonProblems;
+    private final WagonPlans wagonPlans;
+    private final RefResolver refResolver;
 
     public TransferPlanService(Db db, CurrentUserService currentUserService, TransferService transferService,
-                               ResponsibleService responsibleService, WagonProblems wagonProblems) {
+                               ResponsibleService responsibleService, WagonPlans wagonPlans, RefResolver refResolver) {
+        this.refResolver = refResolver;
         this.db = db;
         this.currentUserService = currentUserService;
         this.transferService = transferService;
         this.responsibleService = responsibleService;
-        this.wagonProblems = wagonProblems;
+        this.wagonPlans = wagonPlans;
     }
 
     /**
@@ -78,11 +77,10 @@ public class TransferPlanService {
         if (rows.size() != items.size()) {
             throw ApiException.badRequest("Вагон без плана в план не добавляется: оформите новый план");
         }
+        WagonPlans.require(transferService.verdict(plan(body), false));
         TransferPlace from = body.from();
         TransferPlace to = body.to();
-        long section = transferService.requirePlaces(from, to);
-        transferService.requirePlanRight(me, from, to, section);
-        OffsetDateTime time = TransferService.requirePlanTime(body.dt());
+        long section = transferService.sectionOf(from);
         Long giver = transferService.optionalPerson(body.transferredByUsr());
         Long receiver = transferService.optionalPerson(body.receivedByUsr());
         responsibleService.checkInSection(body.responsibleUsrs(), section,
@@ -101,7 +99,7 @@ public class TransferPlanService {
                 Map<String, Object> values = TransferService.places(from, to);
                 values.put("id", item.plan());
                 values.put("transfer_act", act);
-                values.put("dt", time);
+                values.put("dt", body.dt());
                 values.put("with_property", item.withProperty());
                 values.put("transferred_by_usr", giver);
                 values.put("received_by_usr", receiver);
@@ -115,6 +113,13 @@ public class TransferPlanService {
         } catch (Exception e) {
             throw DbErrors.translate(e);
         }
+    }
+
+    /** Исправляется план: body.fact не учитывается. */
+    private static TransferService.TransferBody plan(TransferService.TransferBody b) {
+        return new TransferService.TransferBody(b.fromStation(), b.fromDepot(), b.fromYard(), b.toStation(),
+                b.toDepot(), b.toYard(), false, b.dt(), b.transferredByUsr(), b.receivedByUsr(), b.comment(),
+                b.wagons(), b.responsibleUsrs());
     }
 
     /** Исправить основания, примечания акта. */
@@ -148,7 +153,16 @@ public class TransferPlanService {
     @Transactional
     public TransferRow restore(long id, TransferService.WagonsBody body) throws Exception {
         CurrentUser me = currentUserService.get();
-        for (DbRec row : requirePlans(me, id, body.transferWagons(), TransferPlanStatus.CANCELLED)) {
+        List<DbRec> rows = requirePlans(me, id, body.transferWagons(), TransferPlanStatus.CANCELLED);
+        // вагоны одного акта передаются в одно время между одними расположениями
+        DbRec first = rows.get(0);
+        TransferPlace from = TransferService.from(first);
+        TransferPlace to = TransferService.to(first);
+        WagonPlans.require(transferService.verdict(new TransferService.TransferBody(from.station(), from.depot(),
+                from.yard(), to.station(), to.depot(), to.yard(), false, first.getDateTimeTZ("dt"), null, null, null,
+                rows.stream().map(r -> new TransferService.WagonItem(r.getLong("wagon"), null, r.getLong("id")))
+                        .toList(), null), false));
+        for (DbRec row : rows) {
             db.updateRec("transfer_wagon",
                     Map.of("id", row.getLong("id"), "plan_status", TransferPlanStatus.WAITING));
         }
@@ -156,71 +170,52 @@ public class TransferPlanService {
     }
 
     /**
-     * Что будет мешать планам вагонов, если сохранить передачу body: новый план, исправление плана или факт. Расположения
-     * или время не заданы - пусто.
+     * Проверить передачу body перед сохранением: новый план, исправление плана или факт. «Откуда» или время не
+     * заданы - проверять нечего, пусто; не задано только «куда» - где вагоны и конфликты планов, которым вагон нужен в
+     * «откуда».
      */
-    public List<PlanProblem> problems(TransferService.TransferBody body) throws Exception {
-        currentUserService.get();
-        TransferPlace from = body.from();
-        TransferPlace to = body.to();
-        OffsetDateTime time = body.dt() != null ? body.dt() : body.fact() ? OffsetDateTime.now() : null;
-        if (from.filled() != 1 || to.filled() != 1 || time == null || body.wagons() == null
-                || body.wagons().isEmpty()) {
-            return List.of();
+    public TransferPreview problems(TransferService.TransferBody body) throws Exception {
+        CurrentUser me = currentUserService.get();
+        TransferPreview res = new TransferPreview();
+        if (body.from().filled() != 1 || body.to().filled() > 1 || body.dt() == null && !body.fact()
+                || body.wagons() == null || body.wagons().isEmpty()) {
+            return res;
         }
-        Set<Long> removed = body.wagons().stream().map(TransferService.WagonItem::plan).filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-        List<DbRec> added = new ArrayList<>();
-        for (TransferService.WagonItem item : body.wagons()) {
-            if (body.fact() && item.plan() == null) {
-                DbRec matched = transferService.matchingPlan(item.wagon(), from, to, time);
-                if (matched != null) {
-                    removed.add(matched.getLong("id"));
-                }
-            }
-            added.add(change(item.wagon(), from, to, time, body.fact()));
+        if (body.to().filled() == 0) {
+            WagonPlans.Verdict verdict = transferService.takenAway(body);
+            refResolver.resolve(verdict.problems());
+            res.setWagons(WagonPlans.dto(verdict.checks()));
+            res.setProblems(verdict.problems());
+            return res;
         }
-        return wagonProblems.previewTransfer(body.wagons().stream().map(TransferService.WagonItem::wagon).toList(),
-                removed, added);
+        WagonPlans.Verdict verdict = transferService.verdict(body, true);
+        refResolver.resolve(verdict.problems());
+        res.setWagons(WagonPlans.dto(verdict.checks()));
+        res.setProblems(verdict.problems());
+        try {
+            transferService.requireUsrs(me, body);
+        } catch (ApiException e) {
+            res.setBlocker(e.getMsg().json());
+        }
+        return res;
     }
 
     /** Что будет мешать планам вагонов после отмены плана, его возврата или отмены факта. */
     public List<PlanProblem> planProblems(long id, PlanProblemsBody body) throws Exception {
         currentUserService.get();
         List<DbRec> rows = transferService.requireRows(id, body.transferWagons());
-        Set<Long> removed = new HashSet<>();
-        List<DbRec> added = new ArrayList<>();
-        for (DbRec row : rows) {
-            long wagon = row.getLong("wagon");
-            if (CANCEL.equals(body.action())) {
-                removed.add(row.getLong("id"));
-            } else if (RESTORE.equals(body.action())) {
-                added.add(change(wagon, TransferService.from(row), TransferService.to(row),
-                        row.getDateTimeTZ("dt"), false));
-            } else if (UNDO.equals(body.action()) && row.getLong("kind") == TransferKind.FACT
-                    && row.getLong("transfer_status_type") == TransferStatus.DONE) {
-                // вагон вернётся в «откуда», отработанный план снова будет ожидать
-                added.add(change(wagon, TransferService.to(row), TransferService.from(row), OffsetDateTime.now(),
-                        true));
-                Long plan = row.getLong("transfer_wagon_plan");
-                if (plan != null) {
-                    DbRec rec = db.loadRec("transfer_wagon", plan);
-                    added.add(change(wagon, TransferService.from(rec), TransferService.to(rec),
-                            rec.getDateTimeTZ("dt"), false));
-                }
-            }
+        if (CANCEL.equals(body.action())) {
+            return wagonPlans.afterTransferCancel(rows);
         }
-        return wagonProblems.previewTransfer(rows.stream().map(r -> r.getLong("wagon")).toList(), removed, added);
-    }
-
-    /** Передача в памяти для предупреждений: поля записи передачи и признак факта. */
-    private static DbRec change(long wagon, TransferPlace from, TransferPlace to, OffsetDateTime time, boolean fact) {
-        DbRec rec = new DbRec();
-        TransferService.places(from, to).forEach(rec::put);
-        rec.put("wagon", wagon);
-        rec.put("dt", time);
-        rec.put("fact", fact);
-        return rec;
+        if (RESTORE.equals(body.action())) {
+            return wagonPlans.afterTransferRestore(rows);
+        }
+        if (UNDO.equals(body.action())) {
+            return wagonPlans.afterTransferUndo(rows.stream()
+                    .filter(r -> r.getLong("kind") == TransferKind.FACT
+                            && r.getLong("transfer_status_type") == TransferStatus.DONE).toList());
+        }
+        return List.of();
     }
 
     /** Записи планов акта в состоянии status, по которым вагон не ждёт приёма; с проверкой прав. */

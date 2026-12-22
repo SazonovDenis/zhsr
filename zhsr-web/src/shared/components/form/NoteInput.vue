@@ -76,7 +76,7 @@ defineExpose({ focus })
   width: 100%;
   // справа — место под крестик
   padding: 0.5rem calc(var(--zs-clear-size) + 0.8rem) 0.5rem 0.5rem;
-  border: 0.0625rem solid $zs-border-input;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: #fff;
   color: $zs-text;

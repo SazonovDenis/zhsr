@@ -90,7 +90,7 @@ const { visibleValues, hiddenValues, isSelected, onButtonClick, onMenuPick, tabS
   align-items: stretch;
   gap: 0.1rem;
   height: var(--zs-control-height);
-  border: var(--cb-segment-border) solid $zs-border-input;
+  border: var(--cb-segment-border) solid $zs-border;
   border-radius: var(--cb-segment-radius);
   background: #fff;
 

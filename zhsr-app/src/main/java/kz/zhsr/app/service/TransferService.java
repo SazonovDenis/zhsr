@@ -14,7 +14,6 @@ import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.dto.ref.TripRouteRef;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.wagon.TransferFilter;
-import kz.zhsr.app.dto.wagon.TransferChainStep;
 import kz.zhsr.app.dto.wagon.TransferPlace;
 import kz.zhsr.app.dto.wagon.TransferPlaceWagons;
 import kz.zhsr.app.dto.wagon.TransferRow;
@@ -128,15 +127,15 @@ public class TransferService {
     private final SectionService sectionService;
     private final CheckService checkService;
     private final TgNotify tgNotify;
-    private final WagonProblems wagonProblems;
+    private final WagonPlans wagonPlans;
     private final CompositionService compositionService;
 
     public TransferService(Db db, CurrentUserService currentUserService, Visibility visibility,
                            WagonJournal wagonJournal, ResponsibleService responsibleService,
                            ListService listService, RefResolver refResolver,
                            SectionService sectionService, CheckService checkService, TgNotify tgNotify,
-                           WagonProblems wagonProblems, CompositionService compositionService) {
-        this.wagonProblems = wagonProblems;
+                           WagonPlans wagonPlans, CompositionService compositionService) {
+        this.wagonPlans = wagonPlans;
         this.compositionService = compositionService;
         this.tgNotify = tgNotify;
         this.sectionService = sectionService;
@@ -210,40 +209,19 @@ public class TransferService {
         params.put("waiting", TransferPlanStatus.WAITING);
         params.put("states", List.of(TripStatus.PLANNED, TripStatus.IN_PROGRESS));
         params.put("detach", TripRouteWagonChangeType.DETACH);
-        List<TransferWagon> res = wagonRows(db.loadSql(TransferSql.expectedWagons(), params));
-        addExpected(res, from);
-        return res;
-    }
-
-    /** Когда вагон, который стоит не в «откуда», окажется там по другим планам. */
-    private void addExpected(List<TransferWagon> wagons, TransferPlace from) throws Exception {
-        long type = from.locationType();
-        Long place = from.station() != null ? from.station() : from.depot() != null ? from.depot() : from.yard();
-        List<Long> away = wagons.stream()
-                .filter(w -> w.getLocationType() == null || w.getLocationType() != type
-                        || !Objects.equals(w.getPlace(), place))
-                .map(TransferWagon::getId).toList();
-        Map<Long, WagonProblems.Chain> chains = wagonProblems.chains(away, from);
-        for (TransferWagon w : wagons) {
-            WagonProblems.Chain chain = chains.get(w.getId());
-            if (chain != null && chain.arrives()) {
-                w.setExpectedDt(chain.steps().get(chain.steps().size() - 1).getDt());
-            }
-        }
+        return wagonRows(db.loadSql(TransferSql.expectedWagons(), params));
     }
 
     /**
-     * Цепочка событий, которая приведёт вагон в расположение from: текущее расположение, прицепки, прибытия рейсов,
-     * отцепки и передачи по ожидающим планам.
+     * Вагоны, номер которых содержит number, в любом расположении; видимость по роли - как у списка вагонов.
      */
-    public List<TransferChainStep> chain(long wagon, TransferPlace from) throws Exception {
-        currentUserService.get();
-        if (from.filled() != 1) {
+    public List<TransferWagon> wagonsByNumber(String number) throws Exception {
+        List<Long> ids = listService.wagonIdsByNumber(number);
+        if (ids.isEmpty()) {
             return List.of();
         }
-        List<TransferChainStep> steps = wagonProblems.chains(List.of(wagon), from).get(wagon).steps();
-        refResolver.resolve(steps);
-        return steps;
+        return wagonRows(db.loadSql(TransferSql.wagonsByIds(),
+                Map.of("pending", TransferStatus.PENDING, "wagons", ids)));
     }
 
     private List<TransferWagon> wagonRows(List<DbRec> recs) throws Exception {
@@ -449,19 +427,69 @@ public class TransferService {
     // --- оформление
 
     /**
+     * Проверить передачу вагонов в памяти: новый план, исправление плана (WagonItem.plan) или факт.
+     *
+     * @param onlyNew только конфликты планов, которых до передачи не было
+     */
+    WagonPlans.Verdict verdict(TransferBody body, boolean onlyNew) throws Exception {
+        WagonModel m = wagonPlans.loadForCheck(body.wagons().stream().map(WagonItem::wagon).toList(), List.of(),
+                body.dt());
+        return wagonPlans.check(m, operations(m, body).stream().map(List::of).toList(), onlyNew);
+    }
+
+    /** Проверить передачу, у которой «куда» ещё не выбрано: где вагоны и каким планам они нужны в «откуда». */
+    WagonPlans.Verdict takenAway(TransferBody body) throws Exception {
+        WagonModel m = wagonPlans.loadForCheck(body.wagons().stream().map(WagonItem::wagon).toList(), List.of(),
+                body.dt());
+        return wagonPlans.takenAway(m, operations(m, body));
+    }
+
+    private static List<WagonPlanner.Operation> operations(WagonModel m, TransferBody body) {
+        OffsetDateTime time = time(m, body);
+        return body.wagons().stream().map(item -> WagonPlanner.Operation.transfer(item.wagon(), body.fact(), time,
+                body.from(), body.to(), item.plan(), item.withProperty())).toList();
+    }
+
+    /** Время передачи: у факта по умолчанию - сейчас; у плана - заданное. */
+    private static OffsetDateTime time(WagonModel m, TransferBody body) {
+        boolean now = body.fact() && (body.dt() == null || body.dt().isAfter(m.now)
+                && !body.dt().isAfter(m.now.plusMinutes(1)));
+        return now ? m.now : body.dt();
+    }
+
+    /** Сдавший, принявший и ответственные указаны и могут ими быть; «откуда» и «куда» не заданы - не проверяются. */
+    void requireUsrs(CurrentUser me, TransferBody body) throws Exception {
+        TransferPlace from = body.from();
+        if (from.filled() != 1 || body.to().filled() != 1) {
+            return;
+        }
+        Long section = sectionOf(from);
+        if (body.fact() && canTake(me, body.to(), section)) {
+            person(me, body.transferredByUsr(), "Укажите, кто сдал вагоны");
+            person(me, body.receivedByUsr(), "Укажите, кто принял вагоны");
+        } else {
+            optionalPerson(body.transferredByUsr());
+            optionalPerson(body.fact() ? null : body.receivedByUsr());
+        }
+        responsibleService.checkInSection(body.responsibleUsrs(), section,
+                body.wagons().stream().map(WagonItem::wagon).toList());
+    }
+
+    /**
      * Оформить передачу: план или факт. Факт принимающей стороны проводится сразу, факт передающей ждёт приёма
      * (сообщение принимающей стороне в Telegram).
      */
     @Transactional
     public TransferRow create(TransferBody body) throws Exception {
         CurrentUser me = currentUserService.get();
-        TransferPlace from = body.from();
-        TransferPlace to = body.to();
-        long section = requirePlaces(from, to);
-        List<WagonItem> items = requireItems(body.wagons());
+        requireItems(body.wagons());
+        WagonPlans.Verdict verdict = verdict(body, false);
+        WagonPlans.require(verdict);
+        requireUsrs(me, body);
         try {
-            long id = body.fact() ? createFact(me, body, from, to, section, items)
-                    : createPlan(me, body, from, to, section, items);
+            OffsetDateTime time = time(verdict.model(), body);
+            long id = body.fact() ? writeFact(me, body, time, CompositionService.targetPlans(verdict.checks()))
+                    : writePlan(me, body, time);
             return row(id, me);
         } catch (ApiException e) {
             throw e;
@@ -470,50 +498,32 @@ public class TransferService {
         }
     }
 
-    private long createFact(CurrentUser me, TransferBody body, TransferPlace from, TransferPlace to, long section,
-                            List<WagonItem> items) throws Exception {
+    /**
+     * Записать проверенный факт передачи.
+     *
+     * @param plans отработанные планы по вагону
+     */
+    private long writeFact(CurrentUser me, TransferBody body, OffsetDateTime time, Map<Long, Long> plans)
+            throws Exception {
+        TransferPlace from = body.from();
+        TransferPlace to = body.to();
+        long section = sectionOf(from);
         boolean immediate = canTake(me, to, section);
-        if (!immediate && !canGive(me, from, section)) {
-            throw ApiException.forbidden("Передачу оформляют приёмщик и мастер депо в участке своего депо и "
-                    + "планировщик вагонов");
-        }
-        Map<Long, DbRec> available = UtDb.collectGroupBy_record(candidates(from), "id");
-        for (WagonItem item : items) {
-            DbRec w = available.get(item.wagon());
-            if (w == null) {
-                throw ApiException.conflict("Вагон не там, откуда передаётся");
-            }
-            if (w.get("pending_act") != null) {
-                throw ApiException.conflict("Вагон {number} ожидает приёма по акту {act}",
-                        "number", w.getString("number"), "act", w.getString("pending_act"));
-            }
-            if (item.withProperty() == null) {
-                throw ApiException.badRequest("Укажите, передаётся вагон {number} с имуществом или без",
-                        "number", w.getString("number"));
-            }
-        }
-
-        OffsetDateTime time = ActTime.check(body.dt());
-        // сдающий и принимающий передачи, проведённой сразу, - сотрудники из списка
-        long giver = person(me, body.transferredByUsr(), immediate ? "Укажите, кто сдал вагоны" : null);
-        Long receiver = immediate ? person(me, body.receivedByUsr(), "Укажите, кто принял вагоны") : null;
-        responsibleService.checkInSection(body.responsibleUsrs(), section,
-                items.stream().map(WagonItem::wagon).toList());
-
+        long giver = person(me, body.transferredByUsr(), null);
+        Long receiver = immediate ? body.receivedByUsr() : null;
         long act = insertAct(me, body.comment());
         int seq = 1;
-        for (WagonItem item : items) {
+        for (WagonItem item : body.wagons()) {
             long wagon = item.wagon();
-            DbRec plan = item.plan() != null ? requireMarkedPlan(item.plan(), wagon)
-                    : matchingPlan(wagon, from, to, time);
-            WagonJournal.Responsibles responsibles = wagonJournal.assign(wagon, time, body.responsibleUsrs());
+            WagonJournal.Responsibles responsibles = wagonJournal.assign(wagon,
+                    wagonJournal.freeResponsibleTime(wagon, time), body.responsibleUsrs());
             Map<String, Object> row = places(from, to);
             row.put("transfer_act", act);
             row.put("wagon", wagon);
             row.put("seq", seq++);
             row.put("with_property", item.withProperty());
             row.put("kind", TransferKind.FACT);
-            row.put("transfer_wagon_plan", plan == null ? null : plan.getLong("id"));
+            row.put("transfer_wagon_plan", plans.get(wagon));
             row.put("dt", time);
             row.put("transfer_status_type", immediate ? TransferStatus.DONE : TransferStatus.PENDING);
             row.put("created_by_usr", me.id());
@@ -533,21 +543,43 @@ public class TransferService {
         return act;
     }
 
-    private long createPlan(CurrentUser me, TransferBody body, TransferPlace from, TransferPlace to, long section,
-                            List<WagonItem> items) throws Exception {
-        requirePlanRight(me, from, to, section);
-        OffsetDateTime time = requirePlanTime(body.dt());
-        Long giver = optionalPerson(body.transferredByUsr());
-        Long receiver = optionalPerson(body.receivedByUsr());
-        responsibleService.checkInSection(body.responsibleUsrs(), section,
-                items.stream().map(WagonItem::wagon).toList());
+    /**
+     * Записать проверенный факт передачи вагонов перед прицепкой: сотрудник принимает вагоны сразу.
+     *
+     * @param plans отработанные планы по вагону
+     */
+    void writeAccepted(TransferBody body, Map<Long, Long> plans) throws Exception {
+        CurrentUser me = currentUserService.get();
+        requireUsrs(me, body);
+        try {
+            writeFact(me, body, body.dt(), plans);
+        } catch (ApiException e) {
+            throw e;
+        } catch (Exception e) {
+            throw DbErrors.translate(e);
+        }
+    }
+
+    /** Записать проверенный план передачи вагонов перед прицепкой: без сдавшего, принявшего и ответственных. */
+    void writePlan(TransferPlace from, TransferPlace to, OffsetDateTime time, String comment, List<Long> wagons)
+            throws Exception {
+        TransferBody body = new TransferBody(from.station(), from.depot(), from.yard(), to.station(), to.depot(),
+                to.yard(), false, time, null, null, comment,
+                wagons.stream().map(id -> new WagonItem(id, null, null)).toList(), null);
+        try {
+            writePlan(currentUserService.get(), body, time);
+        } catch (ApiException e) {
+            throw e;
+        } catch (Exception e) {
+            throw DbErrors.translate(e);
+        }
+    }
+
+    private long writePlan(CurrentUser me, TransferBody body, OffsetDateTime time) throws Exception {
         long act = insertAct(me, body.comment());
         int seq = 1;
-        for (WagonItem item : items) {
-            if (db.loadRec("wagon", item.wagon()) == null) {
-                throw ApiException.badRequest("Вагон не найден");
-            }
-            Map<String, Object> row = places(from, to);
+        for (WagonItem item : body.wagons()) {
+            Map<String, Object> row = places(body.from(), body.to());
             row.put("transfer_act", act);
             row.put("wagon", item.wagon());
             row.put("seq", seq++);
@@ -556,8 +588,8 @@ public class TransferService {
             row.put("plan_status", TransferPlanStatus.WAITING);
             row.put("dt", time);
             row.put("created_by_usr", me.id());
-            row.put("transferred_by_usr", giver);
-            row.put("received_by_usr", receiver);
+            row.put("transferred_by_usr", body.transferredByUsr());
+            row.put("received_by_usr", body.receivedByUsr());
             insertPlanUsrs(db.insertRec("transfer_wagon", row), body.responsibleUsrs());
         }
         return act;
@@ -682,7 +714,7 @@ public class TransferService {
             // вагон, переданный в депо, уже не в поезде: отцепка - временем передачи, до смены расположения
             compositionService.detachOnTransfer(wagon, time);
         }
-        long opened = wagonJournal.moveLocation(wagon, time, to.locationType(), to.station(), to.depot(), to.yard());
+        long opened = wagonJournal.moveLocation(wagon, wagonJournal.freeTime(wagon, time), to.locationType(), to.station(), to.depot(), to.yard());
         db.updateRec("transfer_wagon", Map.of("id", row.getLong("id"), "wagon_location", opened));
         if (!row.getBoolean("with_property")) {
             for (long checkList : checkService.zeroEquipment(wagon, receiver, time)) {
@@ -732,44 +764,10 @@ public class TransferService {
         checkService.deleteZeroEquipment(links.stream().map(r -> r.getLong("check_list")).toList());
     }
 
-    /** Отмечаемый план вагона: ожидает и по нему нет передачи, ждущей приёма. */
-    private DbRec requireMarkedPlan(long id, long wagon) throws Exception {
-        DbRec plan = db.loadRec("transfer_wagon", id);
-        if (plan == null || plan.getLong("wagon") != wagon || plan.getLong("kind") != TransferKind.PLAN
-                || plan.getLong("plan_status") != TransferPlanStatus.WAITING) {
-            throw ApiException.conflict("Отмечается только ожидающий план передачи вагона");
-        }
-        if (planPending(id)) {
-            throw ApiException.conflict("По плану вагон уже сдан и ждёт приёма");
-        }
-        return plan;
-    }
-
     /** По плану вагон сдан и передача ждёт приёма: такой план не отмечают, не исправляют и не отменяют. */
     boolean planPending(long plan) throws Exception {
         return !db.loadList("transfer_wagon",
                 Map.of("transfer_wagon_plan", plan, "transfer_status_type", TransferStatus.PENDING)).isEmpty();
-    }
-
-    /**
-     * План, который отрабатывает факт без указания плана: самый ранний наступивший к time ожидающий план вагона с теми
-     * же «откуда» и «куда»; нет - null.
-     */
-    DbRec matchingPlan(long wagon, TransferPlace from, TransferPlace to, OffsetDateTime time) throws Exception {
-        Map<String, Object> params = places(from, to);
-        params.put("wagon", wagon);
-        params.put("kind", TransferKind.PLAN);
-        params.put("plan_status", TransferPlanStatus.WAITING);
-        List<DbRec> plans = db.loadList("transfer_wagon", params).stream()
-                .filter(p -> !p.getDateTimeTZ("dt").isAfter(time))
-                .sorted(Comparator.<DbRec, OffsetDateTime>comparing(p -> p.getDateTimeTZ("dt")))
-                .toList();
-        for (DbRec p : plans) {
-            if (!planPending(p.getLong("id"))) {
-                return p;
-            }
-        }
-        return null;
     }
 
     /** Поля «откуда» и «куда» записи передачи. */
@@ -800,14 +798,6 @@ public class TransferService {
             throw ApiException.badRequest("Вагон указан дважды");
         }
         return items;
-    }
-
-    /** Плановое время передачи задано; план - в любое время, и задним числом. */
-    static OffsetDateTime requirePlanTime(OffsetDateTime time) {
-        if (time == null) {
-            throw ApiException.badRequest("Укажите плановое время");
-        }
-        return time;
     }
 
     long insertAct(CurrentUser me, String comment) throws Exception {
@@ -905,30 +895,6 @@ public class TransferService {
         return db.loadSql(TransferSql.yardWagons(), params);
     }
 
-    /**
-     * Проверить «откуда» и «куда»: по одному расположению, разные, в одном узле: на станциях одного участка, в их депо
-     * и парках отстоя. Между участками вагоны передаются только рейсом.
-     *
-     * @return участок передачи
-     */
-    long requirePlaces(TransferPlace from, TransferPlace to) throws Exception {
-        if (from.filled() != 1) {
-            throw ApiException.badRequest("Укажите, откуда передаются вагоны: станция, депо или парк отстоя");
-        }
-        if (to.filled() != 1) {
-            throw ApiException.badRequest("Укажите, куда передаются вагоны: станция, депо или парк отстоя");
-        }
-        if (from.equals(to)) {
-            throw ApiException.badRequest("Откуда и куда - одно и то же расположение");
-        }
-        Long section = sectionOf(from);
-        if (section == null || !section.equals(sectionOf(to))) {
-            throw ApiException.badRequest("Откуда и куда - расположения разных участков или без участка: между "
-                    + "участками вагоны передаются только рейсом");
-        }
-        return section;
-    }
-
     /** Участок расположения: станции, депо или парка отстоя; null - у расположения участка нет. */
     Long sectionOf(TransferPlace place) throws Exception {
         if (place.station() != null) {
@@ -959,11 +925,11 @@ public class TransferService {
         return to.station() != null ? RoleType.RECEIVER : RoleType.MASTER;
     }
 
-    boolean canGive(CurrentUser me, TransferPlace from, Long section) {
+    static boolean canGive(CurrentUser me, TransferPlace from, Long section) {
         return planner(me) || (me.hasRole(giverRole(from)) && section != null && section.equals(me.section()));
     }
 
-    boolean canTake(CurrentUser me, TransferPlace to, Long section) {
+    static boolean canTake(CurrentUser me, TransferPlace to, Long section) {
         return planner(me) || (me.hasRole(takerRole(to)) && section != null && section.equals(me.section()));
     }
 

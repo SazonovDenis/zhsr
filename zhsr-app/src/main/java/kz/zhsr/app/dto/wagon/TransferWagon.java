@@ -30,6 +30,4 @@ public class TransferWagon extends WagonRow {
     private Long plannedToStation;
     private Long plannedToDepot;
     private Long plannedToYard;
-    /** когда вагон окажется в расположении «откуда» по другим планам; null - стоит там или не окажется - вычисляемое */
-    private OffsetDateTime expectedDt;
 }

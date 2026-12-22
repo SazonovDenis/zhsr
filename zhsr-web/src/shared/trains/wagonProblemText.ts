@@ -90,10 +90,14 @@ export function planProblemPhrase(row: PlanProblem, p: WagonProblem, links = tru
       params: { place: { bold: placeText(p.locationType, p.place) } },
     }
   }
+  // вагон забирают передачей, у которой «куда» ещё не выбрано: где он окажется, не известно
+  const takenAway = p.causeType === WagonLocationCause.TRANSFER && p.place === null
   if (row.transfer) {
     const need = placeText(p.needLocationType, p.needPlace)
     return {
-      key: 'перед планируемой передачей {when} вагон будет {where}, а должен быть {target}.',
+      key: takenAway
+        ? 'нужен {target} для планируемой передачи {when}, а эта передача заберёт вагон раньше.'
+        : 'перед планируемой передачей {when} вагон будет {where}, а должен быть {target}.',
       params: {
         where,
         when: dayTime(p.needDt),
@@ -122,9 +126,17 @@ export function planProblemPhrase(row: PlanProblem, p: WagonProblem, links = tru
   }
   // вагон окажется не там из-за передачи: конфликт передачи с этим планом
   const afterTransfer = p.causeType === WagonLocationCause.TRANSFER
+  if (takenAway) {
+    return {
+      key: 'нужен будет {when} {target}, {purpose}, а эта передача заберёт вагон раньше.',
+      params: { when: dayTime(p.needDt), target: station(p.needStation), purpose },
+    }
+  }
   return {
     key: afterTransfer
-      ? 'после запланированной передачи {transfer} будет {where}, а должен быть {when} {target}, {purpose}.'
+      ? p.fact
+        ? 'после передачи {transfer}, которая ожидает приёма, будет {where}, а должен быть {when} {target}, {purpose}.'
+        : 'после запланированной передачи {transfer} будет {where}, а должен быть {when} {target}, {purpose}.'
       : 'будет {where}, а нужен будет {when} {target}, {purpose}.',
     params: {
       transfer: p.causeDt ? dayTime(p.causeDt) : '',
@@ -268,7 +280,9 @@ function wagonCauseText(p: WagonProblem): string {
       trip,
     })
   if (p.causeType === WagonLocationCause.TRANSFER)
-    return t('Окажется {where}: на {time} запланирована передача', { where: wagonStandText(p), time })
+    return p.fact
+      ? t('Окажется {where}: передача {time} ожидает приёма', { where: wagonStandText(p), time })
+      : t('Окажется {where}: на {time} запланирована передача', { where: wagonStandText(p), time })
   if (p.locationType === LocationType.TRIP)
     return p.causeDt
       ? t('Окажется в рейсе: сейчас едет по маршруту {trip}, по плану прибытие {time} на станцию {station}', {

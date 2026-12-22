@@ -15,6 +15,6 @@ import java.util.List;
 public class AttachPreview {
     /** проверка каждого вагона, в порядке тела запроса */
     private List<WagonCheck> wagons = new ArrayList<>();
-    /** конфликты планов после прицепки */
+    /** конфликты планов после прицепки; в проверке передачи перед прицепкой - только самой передачи */
     private List<PlanProblem> problems = new ArrayList<>();
 }

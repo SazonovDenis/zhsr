@@ -220,7 +220,7 @@ function openEquip() {
 // остальные поля — под чертой во всю ширину панели, как у поезда
 .wagon-panel__main {
   margin: 0 -1.5rem;
-  border-top: 0.0625rem solid $zs-border;
+  border-top: $zs-gray-border;
 }
 
 // подзаголовок блока — как «История» в панели заявки
@@ -230,6 +230,6 @@ function openEquip() {
   flex-wrap: wrap;
   gap: 1rem;
   margin: 0 -1.5rem;
-  border-top: 0.0625rem solid $zs-border;
+  border-top: $zs-gray-border;
 }
 </style>

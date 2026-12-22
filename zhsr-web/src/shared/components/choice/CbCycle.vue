@@ -48,7 +48,7 @@ function next() {
 <style scoped lang="scss">
 .cb-cycle {
   min-height: 2.8rem;
-  border: 0.0625rem solid $zs-border-input;
+  border: $zs-gray-border;
   border-radius: 1.4rem;
   background: #fff;
   color: $zs-text;

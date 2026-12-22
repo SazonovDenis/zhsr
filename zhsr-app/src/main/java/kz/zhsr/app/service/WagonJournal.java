@@ -59,8 +59,35 @@ public class WagonJournal {
      */
     public Opened move(long wagon, OffsetDateTime time, long locationType, Long station, Long tripRoute, long status,
                        List<Long> usrs) throws Exception {
-        Opened opened = moveKeepResponsible(wagon, time, locationType, station, tripRoute, status);
-        return new Opened(opened.location(), opened.status(), assign(wagon, time, usrs));
+        Opened opened = moveKeepResponsible(wagon, freeTime(wagon, time), locationType, station, tripRoute, status);
+        return new Opened(opened.location(), opened.status(), assign(wagon, freeResponsibleTime(wagon, time), usrs));
+    }
+
+    /**
+     * Время перевода вагона, начатого в тот же момент, что и прежний (отцепка и прицепка в одно время): записи одного
+     * журнала разделяет микросекунда. Обычный перевод - время не меняется.
+     */
+    OffsetDateTime freeTime(long wagon, OffsetDateTime time) throws Exception {
+        DbRec info = db.loadRec("wagon_info", Map.of("wagon", wagon));
+        OffsetDateTime res = after(time, WagonModel.time(info, "dbeg_location"));
+        return after(res, WagonModel.time(info, "dbeg_status"));
+    }
+
+    /** То же для смены ответственных. */
+    OffsetDateTime freeResponsibleTime(long wagon, OffsetDateTime time) throws Exception {
+        DbRec last = db.loadSqlRec(WagonSql.lastResponsibleFact(),
+                Map.of("wagon", wagon, "fact", WagonResponsibleKind.FACT));
+        if (last == null) {
+            return time;
+        }
+        OffsetDateTime end = WagonModel.time(last, "dend");
+        OffsetDateTime res = after(time, last.getDateTimeTZ("dbeg"));
+        return end != null && res.isBefore(end) && !WagonModel.before(res, end) ? end : res;
+    }
+
+    /** Время не раньше last и того же момента, что last, - на микросекунду позже last; иначе time. */
+    private static OffsetDateTime after(OffsetDateTime time, OffsetDateTime last) {
+        return last == null || time.isAfter(last) || WagonModel.before(time, last) ? time : last.plusNanos(1000);
     }
 
     /**

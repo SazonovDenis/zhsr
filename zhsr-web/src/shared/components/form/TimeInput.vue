@@ -186,7 +186,7 @@ function onEsc(e: KeyboardEvent) {
 .time-input__field {
   width: 100%;
   height: var(--zs-control-height);
-  border: 0.0625rem solid $zs-border-input;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: #fff;
   color: $zs-text;

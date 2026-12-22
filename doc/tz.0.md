@@ -7,6 +7,7 @@
 - [3. Функции](tz.functions.md)
 - [4. Процессы](tz.processes.md)
 - [5. Акторы](tz.actors.md)
+- [6. Проверки прицепки, отцепки и передачи](tz.checks.md)
 
 ---
 

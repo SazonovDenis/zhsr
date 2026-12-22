@@ -237,7 +237,7 @@ async function submit() {
   gap: 1rem;
   width: 22rem;
   max-width: 100%;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: #fff;
   box-shadow: 0 0.8rem 1.9rem rgba(0, 0, 0, 0.08);
@@ -291,7 +291,7 @@ async function submit() {
 }
 
 .login-page__dev-user {
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: #fff;
   color: inherit;

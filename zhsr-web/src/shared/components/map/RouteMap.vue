@@ -503,7 +503,7 @@ void load.run()
   position: relative;
   min-height: 10em;
   overflow: hidden;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: $zs-bg-header;
 }
@@ -640,7 +640,7 @@ $route-pass-size: 0.4rem;
 .route-map :deep(.route-map__label--hint) {
   z-index: 1;
   padding: 0.4rem 0.5rem;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: #fff;
   box-shadow: 0 0.1rem 0.5rem rgb(0 0 0 / 15%);

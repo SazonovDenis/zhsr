@@ -34,8 +34,12 @@ $zs-ok-fg: #15803d;
 $zs-ok-bg: #dcfce7;
 
 // рамки и фоны
+// цвет серой границы
 $zs-border: #d9dbdf;
-$zs-border-input: #d9dbdf;
+// серая граница — одна на все рамки и линии: таблицы, панели, поля, диалоги; писать border: $zs-gray-border
+$zs-gray-border: 0.0625rem solid $zs-border;
+// разделитель панелей, который тянут мышью: заливка при наведении
+$zs-splitter-hover-bg: #f7f8f9;
 // рамка недоступного поля или кнопки: рамка поля вполовину бледнее (текст внутри при этом обычный)
 $zs-border-disabled: #ecedef;
 $zs-border-row: #ecedef;
@@ -83,10 +87,10 @@ $zs-route-stop-size: 0.6rem;
 // станция следования — пустое кольцо
 $zs-route-pass-size: 0.5rem;
 $zs-route-pass-ring: 0.1rem;
-$zs-route-pass-ring-color: $zs-border-input;
+$zs-route-pass-ring-color: $zs-border;
 $zs-route-pass-bg: #fff;
 // линия пути между станциями
-$zs-route-line: $zs-border-input;
+$zs-route-line: $zs-border;
 $zs-route-line-width: 0.1rem;
 // названия станций: остановка — жирным, станция следования — бледным
 $zs-route-name-size: 0.9rem;

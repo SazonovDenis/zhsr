@@ -2,17 +2,15 @@ package kz.zhsr.app.controller;
 
 import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.dto.composition.PlanProblem;
-import kz.zhsr.app.dto.composition.WagonCheck;
 import kz.zhsr.app.dto.wagon.TransferFilter;
 import kz.zhsr.app.dto.wagon.TransferUser;
-import kz.zhsr.app.dto.wagon.TransferChainStep;
 import kz.zhsr.app.dto.wagon.TransferPlace;
 import kz.zhsr.app.dto.wagon.TransferPlaceWagons;
+import kz.zhsr.app.dto.wagon.TransferPreview;
 import kz.zhsr.app.dto.wagon.TransferRow;
 import kz.zhsr.app.dto.wagon.TransferWagon;
 import kz.zhsr.app.service.TransferPlanService;
 import kz.zhsr.app.service.TransferService;
-import kz.zhsr.app.service.WagonCheckService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -33,12 +31,9 @@ public class TransferController {
 
     private final TransferPlanService transferPlanService;
 
-    private final WagonCheckService wagonCheckService;
 
-    public TransferController(TransferService transferService, TransferPlanService transferPlanService,
-                              WagonCheckService wagonCheckService) {
+    public TransferController(TransferService transferService, TransferPlanService transferPlanService) {
         this.transferService = transferService;
-        this.wagonCheckService = wagonCheckService;
         this.transferPlanService = transferPlanService;
     }
 
@@ -66,10 +61,10 @@ public class TransferController {
         return transferService.wagons(from, plan);
     }
 
-    /** Цепочка событий, которая приведёт вагон в расположение «откуда» (station, depot или yard). */
-    @GetMapping("/transfers/wagon-chain")
-    public List<TransferChainStep> chain(@RequestParam long wagon, TransferPlace from) throws Exception {
-        return transferService.chain(wagon, from);
+    /** Вагоны по части номера в любом расположении: number. */
+    @GetMapping("/transfers/wagons/by-number")
+    public List<TransferWagon> wagonsByNumber(@RequestParam String number) throws Exception {
+        return transferService.wagonsByNumber(number);
     }
 
     /** Сколько вагонов стоит в каждом расположении участка. */
@@ -91,12 +86,6 @@ public class TransferController {
     @GetMapping("/transfers/users")
     public List<TransferUser> users(@RequestParam long section, @RequestParam long role) throws Exception {
         return transferService.users(section, role);
-    }
-
-    /** Проверка передачи по вагонам перед сохранением: отказ пробной передачи вагона - его блокер. */
-    @PostMapping("/transfers/check")
-    public List<WagonCheck> check(@RequestBody TransferService.TransferBody body) throws Exception {
-        return wagonCheckService.transfer(body);
     }
 
     @PostMapping("/transfers")
@@ -145,9 +134,9 @@ public class TransferController {
         return transferPlanService.restore(id, body);
     }
 
-    /** Предупреждения перед сохранением передачи. */
+    /** Проверка перед сохранением передачи: блокеры и предупреждения вагонов, конфликты планов. */
     @PostMapping("/transfers/problems")
-    public List<PlanProblem> problems(@RequestBody TransferService.TransferBody body) throws Exception {
+    public TransferPreview problems(@RequestBody TransferService.TransferBody body) throws Exception {
         return transferPlanService.problems(body);
     }
 

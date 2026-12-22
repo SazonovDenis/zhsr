@@ -58,7 +58,7 @@ const emit = defineEmits<{ pick: [key: string] }>()
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: #fff;
 

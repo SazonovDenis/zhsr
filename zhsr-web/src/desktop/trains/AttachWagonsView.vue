@@ -1,5 +1,6 @@
 <template>
   <CouplingFrame
+    v-model:focused="focused"
     title="Прицепить вагоны"
     :train-name="tripRouteText"
     :trip-route="tripRoute"
@@ -15,7 +16,6 @@
     :wagon-candidates="pickedCandidates"
     :schedule-wagon-candidates="pickedCandidates"
     :schedule-pick="schedulePick"
-    :focused="focused"
     side
     note=""
     :back="back"
@@ -121,10 +121,16 @@ import type {
   TripComposition,
   WagonProblemQuery,
 } from '@/api/composition'
-import { fetchAttachDetaches, fetchAttachProblems, fetchWagonBusy } from '@/api/composition'
+import {
+  fetchAttachDetaches,
+  fetchAttachProblems,
+  fetchAttachTransferProblems,
+  fetchWagonBusy,
+} from '@/api/composition'
 import type { WagonFilter, WagonRow } from '@/api/wagons'
 import { fetchWagons, wagonQuery } from '@/api/wagons'
 import { formatDateTime, isoDateTime } from '@/shared/format'
+import { TimelineCause } from '@/api/timeline'
 import type { WagonCandidate } from '@/api/timeline'
 import { t } from '@/boot/i18n'
 import { provideBusy } from '@/shared/busy'
@@ -146,7 +152,7 @@ import { dictChoices } from '@/shared/dict/dictChoices'
 import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
 import { formError, shownError } from '@/shared/errors'
-import { currentComposition, expectedAt } from '@/shared/trains/trainJournal'
+import { currentComposition, expectedAt, isAttach, isWaiting } from '@/shared/trains/trainJournal'
 import { attachNums } from '@/shared/trains/wagonNums'
 import type { Phrase } from '@/shared/trains/phrase'
 import { phraseText, upperFirst } from '@/shared/trains/phrase'
@@ -161,6 +167,8 @@ import type { AttachContext, AttachPlan } from './attachSteps'
 import { attachPlanOf } from './attachSteps'
 import type { StepKey } from './attachSteps'
 import AttachStepTimesDialog from './AttachStepTimesDialog.vue'
+import type { TransferStep, TransferStepValue } from '../acts/transferStep'
+import TransferStepDialog from '../acts/TransferStepDialog.vue'
 import CellAttachFeasibility from './cells/CellAttachFeasibility.vue'
 import CellAttachLocationAt from './cells/CellAttachLocationAt.vue'
 import CellAttachPick from './cells/CellAttachPick.vue'
@@ -175,6 +183,7 @@ import FormField from '@/shared/components/form/FormField.vue'
 import ResponsiblePicker from '@/shared/wagons/ResponsiblePicker.vue'
 import { useCouplingResponsible } from './couplingResponsible'
 import { stationSection } from '@/shared/section'
+import { placeCode } from '@/shared/transferPlace'
 import { tripRouteRefDatedText } from '@/shared/trips/tripRefText'
 
 /**
@@ -184,7 +193,8 @@ import { tripRouteRefDatedText } from '@/shared/trips/tripRefText'
  * расположению и состоянию; состояние «Отставлен» не подбирается. Колонки — номер в поезде, вагон и расположение на
  * момент прицепки (место, ответственные, с какого времени).
  * Окно само составляет операции каждого вагона (attachSteps): формирующие — отцепка от другого маршрута рейса (данные
- * GET /trip-routes/{id}/attach-detaches), план передачи из депо или парка отстоя участка на станцию — и прицепку. Они
+ * GET /trip-routes/{id}/attach-detaches), передача из депо или парка отстоя участка на станцию (фактом — с данными
+ * акта из диалога TransferStepDialog) — и прицепку. Они
  * видны под номером в поезде и на таймлайне; при сохранении весь список уходит на сервер одной пакетной прицепкой.
  * Проблемы вагона: блокеры (красным; с ними сохранение не выполняется) и предупреждения — что будет мешать будущим
  * планам вагона (POST /trip-routes/{id}/attach-problems по тем же операциям). Панель проблем и расписание вагона — справа
@@ -278,6 +288,15 @@ const routeOnly = ref<number[]>([])
 const routeOnlyChoices = computed<ChoiceItem[]>(() => [
   { id: 1, text: 'Назначенные на маршрут', disabled: routeId.value === null },
 ])
+/** Задан фильтр списка: отмеченные вагоны, которых нет в списке, скрыл он. */
+const filtered = computed(
+  () =>
+    searching.value ||
+    routeOnly.value.length > 0 ||
+    filter.classes.length > 0 ||
+    filter.locationKinds.length > 0 ||
+    filter.states.length > 0,
+)
 const searching = computed(() => filter.number.trim() !== '')
 const sort = ref<TableSort | null>(null)
 
@@ -296,46 +315,129 @@ const checksOf = shallowRef(new Map<number, WagonCheck>())
 const detachOf = shallowRef(new Map<number, AttachDetach>())
 /** Время формирующих операций, заданное пользователем («Указать время»), — по id вагона. */
 const stepTimes = shallowRef(new Map<number, ReadonlyMap<StepKey, string>>())
-// другой вид прицепки или станция — другие операции: заданное время не переносится
-watch([mode, targetStation], () => (stepTimes.value = new Map()))
+/** Передача фактом перед прицепкой, оформленная пользователем («Оформить передачу»), — по id вагона. */
+const stepActs = shallowRef(new Map<number, TransferStepValue>())
 
-/** Задать время формирующих операций вагона w. */
-async function editSteps(w: WagonRow) {
-  // у вагона такой шаг один: отцепка или передача
-  const step = planOf(w).editable[0]
+/** Оформить передачу вагона w фактом перед прицепкой — диалогом; записывает её прицепка. */
+async function editTransfer(w: WagonRow) {
+  const plan = planOf(w)
+  if (!plan.transfer) return
+  const step: TransferStep = {
+    wagon: w.id,
+    number: w.number,
+    from: placeCode(plan.transfer.from)!,
+    to: placeCode(plan.transfer.to)!,
+    dt: plan.transfer.dt,
+    value: stepActs.value.get(w.id) ?? null,
+    attach: {
+      tripRoute: tripRouteText.value,
+      station: targetStation.value,
+      dt: context.value.moment,
+      num: pickedNums.value.get(w.id) ?? null,
+    },
+    others: (dt) => operationsOf(w, { ...EMPTY_ACT, dt }).candidates.filter((c) => c.cause !== TimelineCause.TRANSFER),
+    check: async (value) => {
+      const body = batchBody([w])
+      const act: TransferStepValue = { ...value, giver: '', receiver: '' }
+      const steps = operationsOf(w, act).steps
+      const res = await fetchAttachTransferProblems(props.tripRoute, {
+        ...body,
+        wagons: body.wagons.map((i) => ({ ...i, steps })),
+      })
+      return { ...res, blocker: null }
+    },
+  }
+  const value = await openDialog<TransferStepValue>(TransferStepDialog, { step })
+  if (!value) return
+  stepActs.value = new Map(stepActs.value).set(w.id, value)
+  error.value = null
+}
+
+/** Исправить формирующую операцию key вагона w: передачу фактом — в окне передачи, у остальных — время. */
+async function editSteps(w: WagonRow, key: StepKey) {
+  if (key === 'transfer' && planOf(w).transfer) {
+    await editTransfer(w)
+    return
+  }
+  const step = planOf(w).editable.find((e) => e.key === key)
   if (!step) return
+  const withTime = (time: string) => new Map(stepTimes.value.get(w.id)).set(step.key, time)
   const time = await openDialog<string>(AttachStepTimesDialog, {
     number: w.number,
     tripRoute: tripRouteText.value,
     moment: context.value.moment,
     step,
+    // проверка сервера до закрытия диалога: причины, которых без этого времени у вагона не было
+    check: async (time: string) => {
+      const body = batchBody([w])
+      const steps = operationsOf(w, stepActs.value.get(w.id), withTime(time)).steps
+      const res = await fetchAttachProblems(props.tripRoute, {
+        ...body,
+        wagons: body.wagons.map((i) => ({ ...i, steps })),
+      })
+      const text = (check: WagonCheck | undefined) => (check?.blockers ?? []).map((b) => phraseText(msgPhrase(b)))
+      const before = new Set(text(checksOf.value.get(w.id)))
+      return text(res.wagons.find((c) => c.wagon === w.id)).filter((b) => !before.has(b))
+    },
   })
   if (!time) return
-  stepTimes.value = new Map(stepTimes.value).set(w.id, new Map([[step.key, time]]))
+  stepTimes.value = new Map(stepTimes.value).set(w.id, withTime(time))
+}
+
+/** Передача без данных акта: операции вагона на таймлайне зависят только от её времени. */
+const EMPTY_ACT: Omit<TransferStepValue, 'dt'> = {
+  withProperty: true,
+  transferredByUsr: null,
+  receivedByUsr: null,
+  giver: '',
+  receiver: '',
+  comment: '',
+  responsibleUsrs: [],
+}
+
+/**
+ * Записанный план прицепки вагона к этому маршруту рейса, который отметит прицепка фактом, — id: как на сервере, первый
+ * ожидающий не позже прицепки. Прицепка планом или такого плана нет — null.
+ */
+function plannedAttach(wagon: number): number | null {
+  if (!context.value.fact) return null
+  const at = Date.parse(context.value.moment)
+  const plans = props.card.changes.filter(
+    (c) =>
+      isWaiting(c) &&
+      isAttach(c) &&
+      c.wagon?.id === wagon &&
+      c.tripRoute?.id === props.tripRoute &&
+      Date.parse(c.dt) <= at,
+  )
+  plans.sort((a, b) => Date.parse(a.dt) - Date.parse(b.dt) || a.id - b.id)
+  return plans[0]?.id ?? null
+}
+
+/** Операции вагона w с оформленной передачей act и временем шагов times. */
+function operationsOf(
+  w: WagonRow,
+  act: TransferStepValue | undefined,
+  times: ReadonlyMap<StepKey, string> | undefined = stepTimes.value.get(w.id),
+): AttachPlan {
+  return attachPlanOf(
+    w,
+    context.value,
+    detachOf.value.get(w.id),
+    plannedAttach(w.id),
+    // введённое действует у отмеченного вагона; у неотмеченного — хранится до новой отметки
+    picked.value.has(w.id) ? times : undefined,
+    picked.value.has(w.id) ? act : undefined,
+    // шаги задаются только у отмеченного вагона
+    picked.value.has(w.id) ? (key) => void editSteps(w, key) : undefined,
+  )
 }
 
 /** Операции вагонов (формирующие и прицепка), блокеры и предупреждения окна — по id вагона. */
 const plans = computed(() => {
   const res = new Map<number, AttachPlan>()
-  for (const w of allRows.value)
-    res.set(
-      w.id,
-      // время шагов задаётся только у отмеченного вагона
-      attachPlanOf(
-        w,
-        context.value,
-        detachOf.value.get(w.id),
-        stepTimes.value.get(w.id),
-        picked.value.has(w.id) ? () => void editSteps(w) : undefined,
-      ),
-    )
+  for (const w of allRows.value) res.set(w.id, operationsOf(w, stepActs.value.get(w.id)))
   return res
-})
-// вагон, прицепку которого стало невозможно выполнить (блокеры сервера; время шага не в счёт), — с замком:
-// отметка снимается
-watch(checksOf, (all) => {
-  const next = new Set([...picked.value].filter((id) => (all.get(id)?.blockers.length ?? 0) === 0))
-  if (next.size !== picked.value.size) picked.value = next
 })
 /** Операции отмеченных вагонов на таймлайне: у неотмеченного вагона операции окна нет. */
 const pickedCandidates = computed(() => wagonCandidates.value.filter((c) => picked.value.has(c.wagon)))
@@ -346,14 +448,20 @@ const wagonCandidates = computed<WagonCandidate[]>(() =>
 const loadError = ref<ShownError | null>(null)
 const error = ref<ShownError | null>(null)
 const running = ref(false)
-// отмеченные вагоны — по id: отметка сохраняется при смене фильтра
+// отмеченные вагоны — по id. Фильтр и отказ сервера отметок не снимают: прицепить вагон нельзя — причина в панели
+// проблем, сохранение не выполняется
 const picked = ref(new Set<number>())
-// снятие отметки стирает заданное время шагов вагона
+// пользователь сменил вид прицепки или станцию — подбор начинается заново: сбрасываются отметки, номера, время шагов и
+// передачи; смена времени сбрасывает только исчезнувшие из списка вагоны (dropGone). undefined — полей экрана ещё не было
 watch(
-  () => [...picked.value],
-  (ids) => {
-    const kept = [...stepTimes.value].filter(([id]) => ids.includes(id))
-    if (kept.length !== stepTimes.value.size) stepTimes.value = new Map(kept)
+  () => fields.value && `${fields.value.state.mode}|${fields.value.routeStation}`,
+  (_, before) => {
+    if (!before) return
+    picked.value = new Set()
+    chosenNums.value = new Map()
+    stepTimes.value = new Map()
+    stepActs.value = new Map()
+    error.value = null
   },
 )
 // вагон, выделенный в списке строкой; повторный щелчок снимает выделение
@@ -369,7 +477,8 @@ const schedulePick: TimelinePick = {
   },
   block: (id) => {
     const w = rows.value.find((r) => r.id === id)
-    return w ? fit(w).block : ''
+    // отмеченный можно снять всегда
+    return w && !picked.value.has(id) ? fit(w).block : ''
   },
   toggle: (id) => {
     const w = rows.value.find((r) => r.id === id)
@@ -378,7 +487,7 @@ const schedulePick: TimelinePick = {
   // как в списке: невыполнимый (блокеры) — замок; уже в составе — отметка стоит, недоступна
   locked: (id) => {
     const w = rows.value.find((r) => r.id === id)
-    if (!w) return ''
+    if (!w || picked.value.has(id)) return ''
     const f = fit(w)
     return f.busy ? '' : f.locks.map((b) => upperFirst(phraseText(b))).join('\n')
   },
@@ -397,7 +506,7 @@ const columns = defineColumns<WagonRow>([
 
 /** Операции вагона; вагона нет среди загруженных — без операций. */
 function planOf(w: WagonRow): AttachPlan {
-  return plans.value.get(w.id) ?? attachPlanOf(w, context.value, undefined)
+  return plans.value.get(w.id) ?? attachPlanOf(w, context.value, undefined, null)
 }
 
 /**
@@ -421,6 +530,11 @@ function fit(w: WagonRow): AttachFit {
   }
 }
 
+/** Вагону нужна передача фактом, а пользователь её ещё не оформил. */
+function transferUnset(w: WagonRow): boolean {
+  return planOf(w).transfer !== null && !stepActs.value.has(w.id)
+}
+
 /** Проблемы вагона для панели проблем (CouplingFrame). */
 function notesOfRow(w: WagonRow): WagonNotes {
   const f = fit(w)
@@ -436,11 +550,11 @@ function notesOfRow(w: WagonRow): WagonNotes {
     steps: plan.lines,
   }
   if (f.busy) res.inTrain = inTrainLines(w)
-  else if (f.locks.length === 0 && plan.editable.length > 0) {
-    res.editSteps = () => void editSteps(w)
-  }
-  // время шага не задано — по проверке сервера
-  if (checksOf.value.get(w.id)?.stepsUnset) res.stepsUnset = true
+  // данных шага не хватает — по проверке сервера
+  if (checksOf.value.get(w.id)?.stepsUnset)
+    res.stepsUnset = transferUnset(w)
+      ? 'Оформите передачу: без неё выполнить нельзя'
+      : 'Укажите время предварительного шага: без него выполнить нельзя'
   return res
 }
 
@@ -528,7 +642,8 @@ const pickedNotes = computed<WagonNotes[]>(() =>
 )
 
 function toggle(w: WagonRow) {
-  if (fit(w).block || fit(w).locks.length > 0) return
+  // отметить можно только подходящий вагон, снять отметку — всегда
+  if (!picked.value.has(w.id) && (fit(w).block || fit(w).locks.length > 0)) return
   const next = new Set(picked.value)
   if (next.has(w.id)) next.delete(w.id)
   else next.add(w.id)
@@ -598,6 +713,29 @@ async function editNums() {
   error.value = null
 }
 
+/** Вагоны, которые подобрал сервер последней загрузкой, — id. */
+let listedIds = new Set<number>()
+/** Вагоны подбора до смены времени; null — время не меняли или вместе с ним сменили фильтр. */
+let listedBefore: Set<number> | null = null
+watch(moment, () => (listedBefore ??= listedIds))
+// фильтр сменили раньше, чем загрузился список на новое время: исчезнувшие и скрытые фильтром не различить — остаются
+watch([filter, routeOnly], () => (listedBefore = null), { deep: true })
+
+/** Вагоны, которых на новое время в подборе нет: сбросить отметку, номер, время шагов и передачу. */
+function dropGone(listed: Set<number>) {
+  const before = listedBefore
+  listedBefore = null
+  listedIds = listed
+  if (!before) return
+  const gone = (id: number) => before.has(id) && !listed.has(id)
+  if (![...picked.value].some(gone)) return
+  const rest = <T,>(map: ReadonlyMap<number, T>) => new Map([...map].filter(([id]) => !gone(id)))
+  picked.value = new Set([...picked.value].filter((id) => !gone(id)))
+  chosenNums.value = rest(chosenNums.value)
+  stepTimes.value = rest(stepTimes.value)
+  stepActs.value = rest(stepActs.value)
+}
+
 let loadSeq = 0
 async function load() {
   const seq = ++loadSeq
@@ -620,6 +758,8 @@ async function load() {
       )
       // отмеченные вагоны, скрытые фильтром, — по id: их операции уйдут на сервер вместе с остальными
       const listed = new Set(list.map((w) => w.id))
+      if (seq !== loadSeq) return
+      dropGone(listed)
       const missing = [...picked.value].filter((id) => !listed.has(id))
       const hidden =
         missing.length === 0
@@ -645,8 +785,10 @@ async function load() {
       ])
       if (seq !== loadSeq) return
       detachOf.value = new Map(detaches.map((d) => [d.wagon.id, d]))
-      rows.value = list
-      hiddenRows.value = hidden
+      // фильтр не задан — отмеченные вагоны, которых нет в подборе (найдены поиском), видны в конце списка
+      const shown = !filtered.value
+      rows.value = shown ? [...list, ...hidden] : list
+      hiddenRows.value = shown ? [] : hidden
       inTrain.value = new Set(busyList.filter((b) => b.tripRoute.id === props.tripRoute).map((b) => b.number))
       // проверка сервера — по тем же операциям, что уйдут при сохранении; вагонам уже в составе она не нужна
       const problems = await fetchAttachProblems(
@@ -674,7 +816,7 @@ function applyPreview(preview: AttachPreview) {
   checksOf.value = new Map(preview.wagons.map((c) => [c.wagon, c]))
 }
 
-/** Повторить проверку сервера: заданное пользователем время шагов меняет операции. */
+/** Повторить проверку сервера: заданное пользователем время шагов и передачи меняют операции. */
 let checkSeq = 0
 async function recheck() {
   const seq = ++checkSeq
@@ -688,20 +830,14 @@ async function recheck() {
     if (seq === checkSeq) loadError.value = shownError(e)
   }
 }
-watch(stepTimes, () => void recheck())
+/** Отмеченные вагоны с введёнными данными шагов: отметка и её снятие меняют операции вагона. */
+const pickedInputs = computed(() =>
+  [...new Set([...stepTimes.value.keys(), ...stepActs.value.keys()])].filter((id) => picked.value.has(id)).join(),
+)
+watch([stepTimes, stepActs, pickedInputs], () => void recheck())
 
 watch([filter, sort, moment, mode, targetStation, routeId, routeOnly, () => fields.value?.routeStation], load, {
   deep: true,
-})
-
-// отмеченный вагон, который при смене вида или времени перестал подходить, снимается
-watch([mode, moment, inTrain], () => {
-  picked.value = new Set(
-    [...picked.value].filter((id) => {
-      const row = allRows.value.find((w) => w.id === id)
-      return !row || !fit(row).block
-    }),
-  )
 })
 
 async function init() {
@@ -742,8 +878,16 @@ async function save() {
   for (const id of picked.value) {
     const row = allRows.value.find((w) => w.id === id)
     const first = row ? fit(row).blockers[0] : undefined
+    if (row && fit(row).busy) {
+      error.value = formError(t('Вагон {number}: {reason}', { number: row.number, reason: fit(row).busy }))
+      return
+    }
     if (row && checksOf.value.get(id)?.stepsUnset) {
-      error.value = formError(t('Вагон {number}: укажите время предварительного шага', { number: row.number }))
+      error.value = formError(
+        transferUnset(row)
+          ? t('Вагон {number}: оформите передачу', { number: row.number })
+          : t('Вагон {number}: укажите время предварительного шага', { number: row.number }),
+      )
       return
     }
     if (row && first) {

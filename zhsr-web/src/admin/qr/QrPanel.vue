@@ -236,7 +236,7 @@ async function download() {
 .qr-panel__image {
   width: 100%;
   cursor: pointer;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
 }
 

@@ -6,8 +6,6 @@ import { fetchJournalProblems, fetchWagonProblems } from '@/api/composition'
 import { dictManager } from '@/shared/dict/DictManager'
 import type { ShownError } from '@/shared/errors'
 import { shownError } from '@/shared/errors'
-import type { TransferDraft } from '@/api/transfers'
-import { fetchTransferProblems } from '@/api/transfers'
 
 /** Предупреждения с сервера и справочники для их текстов. */
 export async function loadProblems(fetch: () => Promise<PlanProblem[]>): Promise<PlanProblem[]> {
@@ -76,9 +74,4 @@ export function useJournalProblems(query: () => { change: CompositionJournalId; 
     },
     (q) => fetchJournalProblems(q, q.action),
   )
-}
-
-/** Предупреждения экрана передачи вагонов — что будет мешать планам вагонов, если сохранить; query — как выше. */
-export function useTransferProblems(query: () => TransferDraft | null) {
-  return useProblemRows(query, fetchTransferProblems)
 }

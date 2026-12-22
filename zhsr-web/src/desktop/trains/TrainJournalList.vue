@@ -193,7 +193,7 @@ onMounted(scrollToNow)
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: #fff;
 }

@@ -6,6 +6,7 @@
 [Акторы](tz.actors.md)
 [Функции](tz.functions.md)
 [Процессы](tz.processes.md)
+[Проверки](tz.checks.md)
 ---
 [Термины](abbr.md)
 [База данных](db.html)

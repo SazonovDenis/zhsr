@@ -23,7 +23,8 @@ import kz.zhsr.app.service.TripLayerSql;
 import kz.zhsr.app.service.TripNorm;
 import kz.zhsr.app.service.TripReadyService;
 import kz.zhsr.app.service.TripService;
-import kz.zhsr.app.service.WagonProblems;
+import kz.zhsr.app.service.WagonConflicts;
+import kz.zhsr.app.service.WagonPlans;
 import kz.zhsr.app.service.request.WagonRequests;
 import kz.zhsr.core.constants.CrewDuty;
 import kz.zhsr.core.constants.LocationType;
@@ -63,12 +64,12 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
 
     private final Db db;
     private final RouteService routeService;
-    private final WagonProblems wagonProblems;
+    private final WagonPlans wagonPlans;
     private final TripRouteJournalStore journalStore;
     private final WagonRequests wagonRequests;
     private final TripReadyService tripReadyService;
 
-    TripReadinessLoader(Db db, RouteService routeService, WagonProblems wagonProblems,
+    TripReadinessLoader(Db db, RouteService routeService, WagonPlans wagonPlans,
                         TripRouteJournalStore journalStore, WagonRequests wagonRequests,
                         TripReadyService tripReadyService) {
         this.tripReadyService = tripReadyService;
@@ -76,7 +77,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
         this.wagonRequests = wagonRequests;
         this.db = db;
         this.routeService = routeService;
-        this.wagonProblems = wagonProblems;
+        this.wagonPlans = wagonPlans;
     }
 
     @Override
@@ -430,7 +431,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                         "plan_status", TripRouteWagonPlanStatus.WAITING, "change_type", TripRouteWagonChangeType.DETACH)),
                 "trip_route");
         OffsetDateTime now = OffsetDateTime.now();
-        List<WagonProblems.Need> needs = new ArrayList<>();
+        List<WagonConflicts.Need> needs = new ArrayList<>();
         List<Long> needRoutes = new ArrayList<>();
         for (DbRec t : routes) {
             long id = t.getLong("id");
@@ -449,7 +450,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
             Long departure = inTrip ? null : first.getLong("station");
             List<DbRec> ownDetaches = detaches.getOrDefault(id, List.of());
             for (DbRec r : riding.getOrDefault(id, List.of())) {
-                needs.add(new WagonProblems.Need(r.getLong("wagon"), id, departure, from,
+                needs.add(new WagonConflicts.Need(r.getLong("wagon"), id, departure, from,
                         untilDetach(ownDetaches, r.getLong("wagon"), from, to)));
                 needRoutes.add(id);
             }
@@ -458,13 +459,13 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
                     continue;
                 }
                 OffsetDateTime dt = c.getDateTimeTZ("dt");
-                needs.add(new WagonProblems.Need(c.getLong("wagon"), id, c.getLong("place_station"), dt,
+                needs.add(new WagonConflicts.Need(c.getLong("wagon"), id, c.getLong("place_station"), dt,
                         untilDetach(ownDetaches, c.getLong("wagon"), dt, to.isAfter(dt) ? to : dt.plusMinutes(1))));
                 needRoutes.add(id);
             }
         }
         Map<Long, List<WagonProblem>> res = new HashMap<>();
-        List<List<WagonProblem>> found = wagonProblems.find(needs);
+        List<List<WagonProblem>> found = wagonPlans.find(needs);
         for (int i = 0; i < needs.size(); i++) {
             if (!found.get(i).isEmpty()) {
                 res.computeIfAbsent(needRoutes.get(i), k -> new ArrayList<>()).addAll(found.get(i));
@@ -472,7 +473,7 @@ class TripReadinessLoader extends RefLoader<TripReadiness> {
         }
         // встречные проблемы: неотмеченный маршрут рейса забирает вагон у другого плана
         Set<Long> own = new HashSet<>(ids);
-        for (PlanProblem row : wagonProblems.taken(needs.stream().map(WagonProblems.Need::wagon).distinct().toList())) {
+        for (PlanProblem row : wagonPlans.taken(needs.stream().map(WagonConflicts.Need::wagon).distinct().toList())) {
             if (row.getTripRoute() != null && own.contains(row.getTripRoute().getId())) {
                 res.computeIfAbsent(row.getTripRoute().getId(), k -> new ArrayList<>()).addAll(row.getProblems());
             }

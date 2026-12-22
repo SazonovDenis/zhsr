@@ -271,7 +271,7 @@ function photosOf(v: CheckListValue): RequestPhoto[] {
   // карточка и позиции — в рамках, как группы в редакторе маршрута (RouteEditPage)
   .quantity-view__card,
   .quantity-view__items {
-    border: 0.0625rem solid $zs-border;
+    border: $zs-gray-border;
     border-radius: 0.3rem;
     background: $zs-bg-panel;
   }

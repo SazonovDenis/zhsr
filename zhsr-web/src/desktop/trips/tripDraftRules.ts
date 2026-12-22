@@ -25,10 +25,14 @@ export interface DraftRoute {
 export interface RouteSchedule {
   /** остановки по порядку — id справочника Station */
   stops: number[]
+  /** все станции по порядку: остановки и станции следования — id справочника Station */
+  stations: number[]
   /** прибытие на остановку от отправления с начальной станции, мин, по порядку stops; у начальной — 0 */
   arrivals: number[]
   /** время в пути, мин */
   duration: number
+  /** отправление с начальной станции, мин от полуночи; null — в маршруте не задано */
+  departureMin: number | null
 }
 
 /** Расписание маршрута по его точкам: время остановок от отправления с начальной станции, с переходом через полночь. */
@@ -59,7 +63,13 @@ export function routeSchedule(points: RoutePoint[]): RouteSchedule {
       prev = p.departureMin
     } else prev = arr
   }
-  return { stops, arrivals, duration: arrivals.at(-1) ?? 0 }
+  return {
+    stops,
+    stations: points.map((p) => p.station),
+    arrivals,
+    duration: arrivals.at(-1) ?? 0,
+    departureMin: points[0]?.departureMin ?? null,
+  }
 }
 
 const MINUTE = 60_000
@@ -134,8 +144,21 @@ export function defaultTime(routes: DraftRoute[], index: number, schedules: Map<
 }
 
 /**
- * Ошибки рейса (Ф-РЕЙ-01): маршрут или время не заданы; маршрут не начинается на остановке ни одного маршрута перед ним
+ * Время по умолчанию для первого маршрута нового рейса: завтра во время отправления маршрута с начальной станции, время
+ * браузера без пояса; отправление в маршруте не задано — null.
+ */
+export function defaultFirstTime(schedule: RouteSchedule | undefined): string | null {
+  const min = schedule?.departureMin ?? null
+  if (min === null) return null
+  const now = new Date()
+  const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, min % 1440)
+  return date.formatDate(at, 'YYYY-MM-DDTHH:mm')
+}
+
+/**
+ * Ошибки рейса (Ф-РЕЙ-01): время не задано; маршрут не начинается на остановке ни одного маршрута перед ним
  * (та же станция или станция того же участка); время раньше, чем маршрут перед ним бывает на начальной станции.
+ * routes — без пустых строк (строка без маршрута считается отсутствующей).
  * Справочник Station загружает вызывающий; расписания — по выбранным маршрутам.
  */
 export function draftErrors(
@@ -144,14 +167,8 @@ export function draftErrors(
   numberOf: (route: number) => string,
 ): string[] {
   const res: string[] = []
-  if (routes.length === 0) return [t('Добавьте маршрут')]
   routes.forEach((r, i) => {
-    if (r.cancelled) return
-    const n = i + 1
-    if (!r.route) {
-      res.push(t('Маршрут {n}: выберите маршрут', { n }))
-      return
-    }
+    if (r.cancelled || r.route === null) return
     if (!r.plannedDt) {
       res.push(t('Маршрут {number}: укажите плановое отправление', { number: numberOf(r.route) }))
       return

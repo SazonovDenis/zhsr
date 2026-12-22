@@ -231,7 +231,7 @@ function pickNow(o: PickOption<T>) {
   flex-direction: column;
   min-height: 2.8rem;
   justify-content: center;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.4rem;
   background: #fff;
   color: $zs-text;

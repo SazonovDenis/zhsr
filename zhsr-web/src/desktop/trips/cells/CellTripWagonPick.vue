@@ -3,7 +3,7 @@
   <div class="row items-center no-wrap">
     <q-checkbox
       :model-value="pick.isPicked(row)"
-      :disable="!!fit.block"
+      :disable="!!fit.block && !pick.isPicked(row)"
       :title="fit.block || undefined"
       dense
       @update:model-value="pick.toggle(row)"
@@ -32,7 +32,7 @@ import { WAGON_PICK } from '../wagonPick'
 
 /**
  * Колонка «Номер в поезде» экрана «Отцепить вагоны»: отметка выбора и сразу за ней номер в поезде. Вагон выбрать нельзя
- * — отметка серая, причина в подсказке. У вагона с проблемами под галочкой — ссылка «Проблемы».
+ * — отметка серая, причина в подсказке; у отмеченного отметку можно снять. У вагона с проблемами под галочкой — ссылка «Проблемы».
  */
 const props = defineProps<CellProps<WagonRow>>()
 

@@ -15,9 +15,18 @@ withDefaults(defineProps<{ maxWidth?: string }>(), { maxWidth: '30rem' })
 </script>
 
 <style lang="scss">
+// Quasar ставит подсказку CSS-якорем (anchor). Якорь внутри диалога (position: fixed) браузер находит, только если блок
+// подсказки в конце документа сам fixed: иначе подсказка уходит от своего элемента
+[id^='q-portal--tooltip'] {
+  position: fixed;
+  z-index: 9000;
+  inset: 0;
+  pointer-events: none;
+}
+
 // подсказка выносится в конец документа: стиль не scoped
 .q-tooltip.zs-hint-tooltip {
-  border: 0.1rem solid $zs-border;
+  border: $zs-gray-border;
   background: #fafafa;
   box-shadow: 0 0.2rem 0.6rem rgb(0 0 0 / 12%);
   color: $zs-text;

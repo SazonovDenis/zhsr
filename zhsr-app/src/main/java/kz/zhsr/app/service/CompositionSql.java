@@ -23,49 +23,12 @@ final class CompositionSql {
     }
 
     /**
-     * Участие вагонов в составе других маршрутов рейса в слое kind, начавшееся не позже time и не закончившееся до
-     * планового отправления маршрута рейса: маршрут рейса в статусе «план» или «выполняется» (после прибытия вагон
-     * свободен). Поля wagon, dbeg, dend, trip_route, route, planned_dt, arrived_dt. Параметры wagons, tripRoute (свой маршрут рейса
-     * - не входит), kind, time, planned, inProgress.
-     */
-    static String otherStays() {
-        return """
-                select trip_route_wagon.wagon, trip_route_wagon.dbeg, trip_route_wagon.dend,
-                       trip_route_wagon.trip_route, trip_route.route, trip_route.planned_dt, trip_route.arrived_dt
-                from trip_route_wagon
-                join trip_route on trip_route.id = trip_route_wagon.trip_route
-                where trip_route_wagon.wagon = any(:wagons)
-                  and trip_route_wagon.trip_route <> :tripRoute
-                  and trip_route_wagon.kind = :kind
-                  and trip_route_wagon.dbeg <= :time
-                  and (trip_route_wagon.dend is null or trip_route_wagon.dend > trip_route.planned_dt)
-                  and trip_route.trip_status_type in (:planned, :inProgress)
-                order by trip_route_wagon.dbeg""";
-    }
-
-    /**
      * Расположение вагона на время по журналу расположения: location_type, station - станция, если вагон стоял на
      * станции; в депо, парке отстоя и рейсе - null. Записи на это время нет - строки нет. Параметры wagon, time.
      */
     static String wagonStationAt() {
         return """
                 select wagon_location.location_type, wagon_location.station
-                from wagon_location
-                where wagon_location.wagon = :wagon and wagon_location.dbeg <= :time
-                  and (wagon_location.dend is null or wagon_location.dend > :time)
-                """;
-    }
-
-    /**
-     * Расположение вагона на время по журналу расположения: вид, станция (только если вагон на станции) и участок
-     * станции, депо или парка отстоя. Поля location_type, station, section. Параметры wagon, time.
-     */
-    static String wagonPlaceAt() {
-        return """
-                select wagon_location.location_type, wagon_location.station,
-                       coalesce((select station.section from station where station.id = wagon_location.station),
-                                (select depot.section from depot where depot.id = wagon_location.depot),
-                                (select yard.section from yard where yard.id = wagon_location.yard)) as section
                 from wagon_location
                 where wagon_location.wagon = :wagon and wagon_location.dbeg <= :time
                   and (wagon_location.dend is null or wagon_location.dend > :time)
@@ -108,21 +71,6 @@ final class CompositionSql {
                 from trip_route_wagon
                 where trip_route_wagon.trip_route = :tripRoute and trip_route_wagon.kind = :kind
                   and trip_route_wagon.dend is null
-                order by trip_route_wagon.seq
-                """;
-    }
-
-    /**
-     * Записи участия прибывшего маршрута рейса слоя kind, закрытые прибытием, по позиции. Параметры tripRoute, kind,
-     * arrived.
-     */
-    static String arrivedStates() {
-        return """
-                select trip_route_wagon.id, trip_route_wagon.wagon, trip_route_wagon.seq, trip_route_wagon.num,
-                       trip_route_wagon.dbeg
-                from trip_route_wagon
-                where trip_route_wagon.trip_route = :tripRoute and trip_route_wagon.kind = :kind
-                  and trip_route_wagon.dend = :arrived
                 order by trip_route_wagon.seq
                 """;
     }
@@ -171,42 +119,6 @@ final class CompositionSql {
                 """;
     }
 
-    /** Удалить записи участия маршрута рейса слоя kind с началом не раньше time. Параметры tripRoute, kind, time. */
-    static String deleteStatesFrom() {
-        return """
-                delete from trip_route_wagon
-                where trip_route_wagon.trip_route = :tripRoute and trip_route_wagon.kind = :kind
-                  and trip_route_wagon.dbeg >= :time
-                """;
-    }
-
-    /** Снова открыть записи участия маршрута рейса слоя kind с концом не раньше time. Параметры tripRoute, kind, time. */
-    static String reopenStatesFrom() {
-        return """
-                update trip_route_wagon set dend = null
-                where trip_route_wagon.trip_route = :tripRoute and trip_route_wagon.kind = :kind
-                  and trip_route_wagon.dend >= :time
-                """;
-    }
-
-    /** Удалить открытые записи участия маршрута рейса слоя kind с началом не раньше time. Параметры tripRoute, kind, time. */
-    static String deleteOpenFrom() {
-        return """
-                delete from trip_route_wagon
-                where trip_route_wagon.trip_route = :tripRoute and trip_route_wagon.kind = :kind
-                  and trip_route_wagon.dend is null and trip_route_wagon.dbeg >= :time
-                """;
-    }
-
-    /** Закрыть открытые записи участия маршрута рейса слоя kind временем time. Параметры tripRoute, kind, time. */
-    static String closeOpen() {
-        return """
-                update trip_route_wagon set dend = :time
-                where trip_route_wagon.trip_route = :tripRoute and trip_route_wagon.kind = :kind
-                  and trip_route_wagon.dend is null
-                """;
-    }
-
     /** Фактическое и плановое прибытие маршрута рейса: arrived_dt, arrival. Параметр tripRoute. */
     static String arrival() {
         return """
@@ -223,21 +135,6 @@ final class CompositionSql {
                 select max(trip_route_wagon_change.dt) as dt
                 from trip_route_wagon_change
                 where trip_route_wagon_change.trip_route = :tripRoute and trip_route_wagon_change.kind = :fact
-                """;
-    }
-
-    /**
-     * Время последнего факта прицепки или отцепки вагона во всех маршрутах рейса и вне рейса. Параметры wagon, fact,
-     * attach, detach.
-     */
-    static String lastWagonFact() {
-        return """
-                select max(trip_route_wagon_change.dt) as dt
-                from trip_route_wagon_change
-                join trip_route_wagon_change_item
-                    on trip_route_wagon_change_item.trip_route_wagon_change = trip_route_wagon_change.id
-                where trip_route_wagon_change_item.wagon = :wagon and trip_route_wagon_change.kind = :fact
-                  and trip_route_wagon_change_item.change_type in (:attach, :detach)
                 """;
     }
 
@@ -295,20 +192,6 @@ final class CompositionSql {
     }
 
     /**
-     * Открытая запись Факта участия вагона в другом маршруте рейса: поле trip_route. Параметры wagon, tripRoute,
-     * fact.
-     */
-    static String inOtherRoute() {
-        return """
-                select trip_route_wagon.trip_route
-                from trip_route_wagon
-                where trip_route_wagon.wagon = :wagon and trip_route_wagon.kind = :fact
-                  and trip_route_wagon.dend is null and trip_route_wagon.trip_route <> :tripRoute
-                limit 1
-                """;
-    }
-
-    /**
      * Занятость вагонов с времени from по ожидаемому составу маршрутов рейса (слой «план»: в нём и вагоны, которые в
      * маршруте рейса по факту), которая не закончилась к from, одной строкой на вагон и маршрут рейса - с какого и до
      * какого времени. Параметры wagons, from, plan.
@@ -358,20 +241,6 @@ final class CompositionSql {
                 """.formatted(ARRIVAL);
     }
 
-    /**
-     * Ожидающие планы маршрута рейса на остановке routeStation: число строк. Параметры tripRoute, routeStation, plan,
-     * waiting.
-     */
-    static String waitingAt() {
-        return """
-                select trip_route_wagon_change.id
-                from trip_route_wagon_change
-                where trip_route_wagon_change.trip_route = :tripRoute
-                  and trip_route_wagon_change.route_station = :routeStation
-                  and trip_route_wagon_change.kind = :plan and trip_route_wagon_change.plan_status = :waiting
-                """;
-    }
-
 
     /**
      * Сотрудник в должности duty в бригаде рейса: действующая строка бригады или закрытая прибытием последнего маршрута
@@ -416,17 +285,6 @@ final class CompositionSql {
                   and trip_route_wagon.dbeg <= :time
                   and (trip_route_wagon.dend is null or trip_route_wagon.dend > :time)
                 limit 1
-                """;
-    }
-
-    /** Ожидающие записи Плана маршрутов рейса trip, по времени. Параметры trip, plan, waiting. */
-    static String tripWaiting() {
-        return """
-                select trip_route_wagon_change.id
-                from trip_route_wagon_change
-                join trip_route on trip_route.id = trip_route_wagon_change.trip_route
-                where trip_route.trip = :trip and trip_route_wagon_change.kind = :plan
-                  and trip_route_wagon_change.plan_status = :waiting
                 """;
     }
 }

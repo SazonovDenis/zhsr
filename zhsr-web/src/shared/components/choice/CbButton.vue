@@ -104,7 +104,7 @@ const { visibleValues, hiddenValues, isSelected, onButtonClick, onMenuPick, tabS
   align-items: center;
   gap: 0.4rem;
   height: 1.9rem;
-  border: 0.0625rem solid $zs-border-input;
+  border: $zs-gray-border;
   border-radius: 0.9rem;
   background: #fff;
   color: $zs-text;

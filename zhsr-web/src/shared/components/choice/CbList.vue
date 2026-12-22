@@ -196,7 +196,7 @@ import { displayOf, effectiveOf, isDisabled, labelOf, modelIds, modelOf, nextEna
  * Открытие и закрытие: фокус в поле (например, по Tab) список не открывает. Его открывают клик по полю, начало ввода
  * и стрелка вниз. Фокус ушёл из поля и списка — список закрывается.
  *
- * disabled: поле недоступно — показано бледным, список не открывается.
+ * disabled: поле недоступно — рамка бледная, стрелки нет, список не открывается.
  *
  * noClear (single): крестика сброса в поле нет — значение только выбирают другое, не стирают.
  *
@@ -209,7 +209,7 @@ import { displayOf, effectiveOf, isDisabled, labelOf, modelIds, modelOf, nextEna
  * noSearch: искать нельзя, поля ввода нет ни в поле, ни в списке. Выбранное показывается обычным текстом без рамки.
  *
  * На маленьком экране в single при выбранном значении стрелка не показывается: место занимает крестик сброса, а
- * список открывается кликом по полю. С noClear стрелка видна всегда.
+ * список открывается кликом по полю. С noClear стрелка видна всегда, кроме недоступного поля.
  *
  * allowCustom: разрешает значения, которых нет в values. Текст из строки поиска превращается в значения
  * (customParse) и добавляется по Enter или клику на «Добавить». Такие значения хранятся как
@@ -348,10 +348,12 @@ const showSearch = computed(() => {
 })
 
 /**
- * Стрелка списка. Прячется только на маленьком экране при одиночном выборе с выбранным значением: рядом крестик
- * сброса, и две кнопки подряд не помещаются. Список открывается кликом по полю.
+ * Стрелка списка. У недоступного поля её нет: список не открывается. Ещё прячется на маленьком экране при одиночном
+ * выборе с выбранным значением: рядом крестик сброса, и две кнопки подряд не помещаются. Список открывается кликом по
+ * полю.
  */
 const showArrow = computed(() => {
+  if (props.disabled) return false
   if (!props.single || props.noClear || screenScale() > 0) return true
   return selected.value.length === 0
 })
@@ -813,7 +815,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 0.4rem;
   min-height: var(--zs-control-height);
-  border: 0.0625rem solid $zs-border-input;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: #fff;
   font-size: var(--zs-control-font-size);
@@ -963,11 +965,6 @@ onBeforeUnmount(() => {
   }
 }
 
-// недоступный список: шеврон бледный, как рамка
-.cb-list--disabled .cb-list__arrow {
-  color: $zs-border-disabled;
-}
-
 .cb-list__dropdown {
   z-index: 9000;
   // в диалоге список стоит внутри его корня, а корень не принимает мышь (no-pointer-events)
@@ -978,7 +975,7 @@ onBeforeUnmount(() => {
   // вид строки (слот option), а не список
   width: max-content;
   overflow: hidden;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: #fff;
   box-shadow: 0 0.8rem 1.9rem rgba(0, 0, 0, 0.14);

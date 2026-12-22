@@ -62,7 +62,7 @@ const rightActions = computed(() => visible.value.filter((a) => !a.left))
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  border-top: 0.0625rem solid $zs-border;
+  border-top: $zs-gray-border;
 }
 
 .dialog-actions__btn {

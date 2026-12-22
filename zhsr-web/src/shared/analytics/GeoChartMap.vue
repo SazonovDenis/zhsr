@@ -1073,7 +1073,7 @@ watch(
   // слои Leaflet не поднимаются над окнами и шапкой страницы
   isolation: isolate;
   overflow: hidden;
-  border: 0.1rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: $zs-bg-header;
 }
@@ -1172,7 +1172,7 @@ watch(
 .geo-map :deep(.geo-map__hint) {
   width: max-content;
   padding: 0.4rem 0.5rem;
-  border: 0.1rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: #fff;
   box-shadow: 0 0.1rem 0.5rem rgb(0 0 0 / 15%);

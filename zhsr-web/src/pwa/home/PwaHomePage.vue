@@ -1145,7 +1145,7 @@ void load()
   display: flex;
   flex-direction: column;
   gap: 0.8rem;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.4rem;
   background: #fff;
 }
@@ -1196,7 +1196,7 @@ void load()
 .today__coupling {
   display: flex;
   gap: 0.5rem;
-  border-top: 0.0625rem solid $zs-border;
+  border-top: $zs-gray-border;
 }
 
 // ссылка, оформленная кнопкой: высотой и шрифтом — как кнопки телефона (zs-pwa-btn)
@@ -1241,7 +1241,7 @@ void load()
   display: flex;
   flex-direction: column;
   gap: 0.8rem;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.4rem;
   background: #fff;
 }
@@ -1287,7 +1287,7 @@ void load()
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
-  border-top: 0.0625rem solid $zs-border;
+  border-top: $zs-gray-border;
 }
 
 // слева операция двумя строками, справа кнопки; выровнены по верху

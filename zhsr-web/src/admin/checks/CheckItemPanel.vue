@@ -330,7 +330,7 @@ async function editNorm(norm: CheckNorm | null) {
   flex-direction: column;
   gap: 0.2rem;
   width: 100%;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: #fff;
   color: $zs-text;

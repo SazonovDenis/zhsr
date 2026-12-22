@@ -2,6 +2,7 @@ import { isoDateTime } from '@/shared/format'
 import type { UserRef } from './requests'
 import type { PlanProblem, WagonCheck } from './composition'
 import type { TripRouteRef, WagonRow } from './wagons'
+import type { Msg } from './http'
 import { http } from './http'
 import type { TableSort } from '@/shared/components/table/types'
 
@@ -112,8 +113,6 @@ export interface TransferWagon extends WagonRow {
   plannedFromStation: number | null
   plannedFromDepot: number | null
   plannedFromYard: number | null
-  /** когда вагон окажется в «откуда» по другим планам; null — стоит там или не окажется */
-  expectedDt: string | null
 }
 
 export interface TransferDraft {
@@ -158,6 +157,11 @@ export async function fetchTransfers(filter: TransferFilter, sort: TableSort | n
 /** Вагоны для передачи: стоящие в расположении «откуда»; plan — ещё и те, что могут оказаться в нём. */
 export async function fetchTransferWagons(from: TransferPlace, plan: boolean): Promise<TransferWagon[]> {
   return (await http.get<TransferWagon[]>('/transfers/wagons', { params: { ...from, plan } })).data
+}
+
+/** Вагоны, номер которых содержит number, в любом расположении; видимость по роли — как у списка вагонов. */
+export async function fetchTransferWagonsByNumber(number: string): Promise<TransferWagon[]> {
+  return (await http.get<TransferWagon[]>('/transfers/wagons/by-number', { params: { number } })).data
 }
 
 /** Расположение участка и сколько вагонов в нём стоит; заполнено одно из station, depot, yard. */
@@ -248,15 +252,17 @@ export async function editTransfer(id: number, draft: TransferDraft): Promise<Tr
   return (await http.put<Transfer>(`/transfers/${id}`, draftBody(draft))).data
 }
 
-/** Проверка передачи по вагонам перед сохранением: отказ пробной передачи вагона — его блокер (сервер). */
-export async function fetchTransferChecks(draft: TransferDraft): Promise<WagonCheck[]> {
-  if (draft.wagons.length === 0) return []
-  return (await http.post<WagonCheck[]>('/transfers/check', draftBody(draft))).data
+/** Проверка передачи перед сохранением: по вагонам, конфликты планов после неё и блокер всей передачи. */
+export interface TransferPreview {
+  wagons: WagonCheck[]
+  problems: PlanProblem[]
+  /** сдавший, принявший или ответственные не указаны или не подходят; null — подходят */
+  blocker: Msg | null
 }
 
-/** Что будет мешать планам вагонов, если сохранить передачу. */
-export async function fetchTransferProblems(draft: TransferDraft): Promise<PlanProblem[]> {
-  return (await http.post<PlanProblem[]>('/transfers/problems', draftBody(draft))).data
+/** Проверить передачу: блокеры, предупреждения и конфликты планов считает сервер. */
+export async function fetchTransferPreview(draft: TransferDraft): Promise<TransferPreview> {
+  return (await http.post<TransferPreview>('/transfers/problems', draftBody(draft))).data
 }
 
 /** Действие над записями, о последствиях которого предупреждают. */
@@ -319,24 +325,4 @@ export async function restoreTransferPlans(id: number, transferWagons: number[])
 /** Исправить основания, примечания акта. */
 export async function commentTransfer(id: number, comment: string): Promise<Transfer> {
   return (await http.post<Transfer>(`/transfers/${id}/comment`, { comment })).data
-}
-
-/** Шаг цепочки событий вагона до расположения «откуда»: текущее расположение или запланированное событие. */
-export interface TransferChainStep {
-  /** константы WagonLocationCause */
-  cause: number
-  /** время события; null — текущее расположение */
-  dt: string | null
-  /** маршрут рейса прицепки, отцепки или прибытия; у текущего расположения «в рейсе» — этот маршрут рейса */
-  tripRoute: TripRouteRef | null
-  /** станция прицепки; у других шагов null */
-  station: number | null
-  /** где вагон после шага: вид расположения (LocationType) и id по виду; null — неизвестно */
-  locationType: number | null
-  place: number | null
-}
-
-/** Цепочка событий, которая приведёт вагон в расположение «откуда». */
-export async function fetchTransferChain(wagon: number, from: TransferPlace): Promise<TransferChainStep[]> {
-  return (await http.get<TransferChainStep[]>('/transfers/wagon-chain', { params: { wagon, ...from } })).data
 }

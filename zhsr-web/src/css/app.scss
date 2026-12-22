@@ -107,7 +107,7 @@ button {
 
 // q-btn outline рисует рамку цветом текста; zs-soft-border — рамка светло-серая, как у полей
 .q-btn.zs-soft-border::before {
-  border-color: $zs-border-input;
+  border-color: $zs-border;
 }
 
 // q-btn outline прозрачен; белая кнопка с рамкой — на белом фоне и на сером
@@ -248,4 +248,9 @@ button {
 .q-dialog__inner--minimized .zs-dialog-drag,
 .q-dialog__inner--minimized .q-dialog__title {
   cursor: move;
+}
+
+// заголовок диалогов Dialog.create — по высоте как DialogHeader, текст вровень с содержимым
+.q-dialog__title.q-card__section {
+  padding: 0.5rem 1rem;
 }

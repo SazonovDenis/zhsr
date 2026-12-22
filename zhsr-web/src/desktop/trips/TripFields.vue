@@ -95,7 +95,7 @@ const routes = computed(() =>
 }
 
 .trip-fields__route {
-  border: 0.1rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.4rem;
   cursor: pointer;
 

@@ -532,7 +532,7 @@ void load()
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: #fff;
 }

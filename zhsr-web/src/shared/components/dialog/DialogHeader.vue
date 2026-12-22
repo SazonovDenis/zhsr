@@ -1,10 +1,10 @@
 <template>
-  <div class="dialog-header zs-dialog-drag q-py-md q-px-lg">
+  <div class="dialog-header zs-dialog-drag q-pa-sm">
     <template v-for="(action, index) in leftActions" :key="index">
       <q-btn flat dense no-caps :icon="action.icon" :label="action.title && t(action.title)" @click="run(action)" />
     </template>
 
-    <div class="dialog-header__title">{{ title }}</div>
+    <div class="dialog-header__title q-pl-sm">{{ title }}</div>
 
     <template v-for="(action, index) in rightActions" :key="index">
       <q-btn
@@ -52,7 +52,7 @@ function run(action: DialogAction) {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  border-bottom: 0.0625rem solid $zs-border;
+  border-bottom: $zs-gray-border;
 }
 
 .dialog-header__title {

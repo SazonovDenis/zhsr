@@ -25,7 +25,7 @@ withDefaults(defineProps<{ tone?: 'neutral' | 'selected' }>(), { tone: 'neutral'
 
   // серая — без заливки, тонким светлым контуром
   &--neutral {
-    border: 0.0625rem solid $zs-border;
+    border: $zs-gray-border;
     color: $zs-text-muted;
   }
 

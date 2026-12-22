@@ -444,7 +444,7 @@ void busy
 
 .wizard__input {
   width: 100%;
-  border: 0.0625rem solid $zs-border-input;
+  border: $zs-gray-border;
   border-radius: 0.3rem;
   background: #fff;
   color: $zs-text;

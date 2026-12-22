@@ -182,7 +182,7 @@ function reasonOf(c: CrewDutyCandidate): string {
 
 .duty-list__item {
   display: flex;
-  border: 0.0625rem solid $zs-border;
+  border: $zs-gray-border;
   border-radius: 0.4rem;
   background: #fff;
   color: $zs-text;

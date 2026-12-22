@@ -1,8 +1,12 @@
 <template>
-  <div v-if="row.pendingAct && !choice.plan" class="cell-transfer-property">
-    <div>{{ t(row.pendingWithProperty ? 'с имуществом' : 'без имущества') }}</div>
-    <div class="cell-transfer-property__note">{{ t('ожидает приёма, акт № {n}', { n: row.pendingAct }) }}</div>
-  </div>
+  <!-- передать нельзя (блокеры, при факте — ждёт приёма по другому акту) — замок вместо выбора, причина — подсказкой; у отмеченного выбор остаётся: его можно снять -->
+  <q-icon
+    v-if="value === null && lockTitle"
+    name="lock"
+    size="1.2rem"
+    class="cell-transfer-property__lock"
+    :title="lockTitle"
+  />
   <CbSegment v-else single :model-value="value" :values="choices" @update:model-value="pick" />
 </template>
 
@@ -13,15 +17,15 @@ import type { TransferWagon } from '@/api/transfers'
 import { t } from '@/boot/i18n'
 import CbSegment from '@/shared/components/choice/CbSegment.vue'
 import type { ChoiceModel } from '@/shared/components/choice/choice'
+import { phraseText, upperFirst } from '@/shared/trains/phrase'
 import { TRANSFER_CHOICE } from '../transferChoice'
 
 /**
- * Колонка «Передача» / «Приём» таблицы вагонов при оформлении передачи: переключатель «с имуществом / без имущества».
- * Выбор значения отмечает вагон, повторный клик по выбранному — снимает отметку. Вагон, который ждёт приёма по другому
- * акту, фактом не передаётся: вместо переключателя — как он передаётся в том акте и номер акта.
+ * Переключатель «с имуществом / без имущества» под данными вагона при оформлении передачи. Выбор значения отмечает
+ * вагон, повторный клик по выбранному — снимает отметку. Неотмеченный вагон, который передать
+ * невозможно (блокеры сервера; при факте — ждёт приёма по другому акту), — замок с причиной в подсказке.
  */
-// value и column — от таблицы; в расписании ячейка ставится в колонку «Вагон» без них
-const props = defineProps<{ row: TransferWagon; value?: unknown; column?: unknown }>()
+const props = defineProps<{ row: TransferWagon }>()
 
 const choice = inject(TRANSFER_CHOICE)!
 
@@ -35,18 +39,22 @@ const value = computed(() => {
   return v === undefined ? null : v ? 'with' : 'without'
 })
 
+const lockTitle = computed(() => {
+  const blockers = choice.notesOf(props.row.id)?.blockers ?? []
+  if (blockers.length) return blockers.map((b) => upperFirst(phraseText(b))).join('\n')
+  // проверки сервера ещё нет («куда» не выбрано), а о приёме уже известно
+  return props.row.pendingAct && !choice.plan
+    ? upperFirst(t('ожидает приёма, акт № {n}', { n: props.row.pendingAct }))
+    : ''
+})
+
 function pick(v: ChoiceModel) {
   choice.set(props.row.number, v === 'with' ? true : v === 'without' ? false : null)
 }
 </script>
 
 <style scoped lang="scss">
-.cell-transfer-property {
-  white-space: nowrap;
-}
-
-.cell-transfer-property__note {
-  color: $zs-error-fg;
-  font-size: 0.8rem;
+.cell-transfer-property__lock {
+  color: $zs-text-muted;
 }
 </style>

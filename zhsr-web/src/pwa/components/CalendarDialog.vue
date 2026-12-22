@@ -95,7 +95,7 @@ onBeforeUnmount(() => dialogHistory.forget(historyEntry))
   gap: 0.6rem;
   // отступ вокруг кнопок одинаковый со всех сторон; снизу — ещё и вырез экрана (safe-area)
   padding: 0.5rem 0.5rem calc(0.5rem + env(safe-area-inset-bottom));
-  border-top: 0.0625rem solid $zs-border;
+  border-top: $zs-gray-border;
 }
 
 // кнопки — q-btn размера; здесь только раскладка в ряду
