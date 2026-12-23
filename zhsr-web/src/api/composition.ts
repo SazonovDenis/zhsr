@@ -172,6 +172,10 @@ export interface CompositionMark {
   routeStations: number[]
   /** время стоянки на остановках по расписанию маршрута рейса, ISO, по порядку stops */
   stopTimes: string[]
+  /** кто отменил маршрут рейса; null — не отменён или в истории действий нет */
+  cancelledByUsr: UserRef | null
+  /** когда отменили, ISO */
+  cancelledDt: string | null
 }
 
 /** Состав рейса: маршруты рейса, журнал всех маршрутов рейса одной шкалой и участие вагонов. */
@@ -183,6 +187,8 @@ export interface TripComposition {
   tripRoutes: CompositionMark[]
   /** журнал: факты и ожидающие планы всех маршрутов рейса, по времени */
   changes: CompositionChange[]
+  /** планы, отменённые вместе с отменёнными маршрутами рейса, по времени: только для показа */
+  cancelled: CompositionChange[]
   /** участие вагонов в маршрутах рейса: оба слоя, вся история */
   states: CompositionState[]
   /** вагоны из журнала и участия с текущими расположением и состоянием */

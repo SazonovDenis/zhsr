@@ -120,12 +120,6 @@
                                  referencedTableName="transfer_status_type" referencedColumnNames="id"/>
     </changeSet>
 
-    <changeSet id="06-transfer-indexes-fk_transfer_wagon_created_by_usr" author="zhsr">
-        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="created_by_usr"
-                                 constraintName="fk_transfer_wagon_created_by_usr" referencedTableName="usr"
-                                 referencedColumnNames="id"/>
-    </changeSet>
-
     <changeSet id="06-transfer-indexes-fk_transfer_wagon_transferred_by_usr" author="zhsr">
         <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="transferred_by_usr"
                                  constraintName="fk_transfer_wagon_transferred_by_usr" referencedTableName="usr"
@@ -142,12 +136,6 @@
         <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="transfer_receive_act"
                                  constraintName="fk_transfer_wagon_transfer_receive_act"
                                  referencedTableName="transfer_receive_act" referencedColumnNames="id"/>
-    </changeSet>
-
-    <changeSet id="06-transfer-indexes-fk_transfer_wagon_cancelled_by_usr" author="zhsr">
-        <addForeignKeyConstraint baseTableName="transfer_wagon" baseColumnNames="cancelled_by_usr"
-                                 constraintName="fk_transfer_wagon_cancelled_by_usr" referencedTableName="usr"
-                                 referencedColumnNames="id"/>
     </changeSet>
 
     <changeSet id="06-transfer-indexes-fk_transfer_wagon_transfer_cancel_act" author="zhsr">
@@ -183,7 +171,7 @@
 
     <changeSet id="06-transfer-indexes-ck_transfer_wagon_plan" author="zhsr">
         <sql>
-            alter table transfer_wagon add constraint ck_transfer_wagon_plan check (kind = 2 or num_nonnulls(transfer_status_type, received_dt, transfer_receive_act, cancelled_by_usr, cancelled_dt, transfer_cancel_act, wagon_location, wagon_responsible, closed_wagon_responsible) = 0)
+            alter table transfer_wagon add constraint ck_transfer_wagon_plan check (kind = 2 or num_nonnulls(transfer_status_type, received_dt, transfer_receive_act, transfer_cancel_act, wagon_location, wagon_responsible, closed_wagon_responsible) = 0)
         </sql>
     </changeSet>
 
@@ -214,10 +202,10 @@
         </sql>
     </changeSet>
 
-    <!-- отменён - только с актом отмены, кто и когда отменил -->
+    <!-- отменён - только с актом отмены; у плана состояния нет, проверка его не касается -->
     <changeSet id="06-transfer-indexes-ck_transfer_wagon_cancelled" author="zhsr">
         <sql>
-            alter table transfer_wagon add constraint ck_transfer_wagon_cancelled check ((transfer_status_type = 4 and num_nulls(cancelled_by_usr, cancelled_dt, transfer_cancel_act) = 0) or (transfer_status_type &lt;&gt; 4 and num_nonnulls(cancelled_by_usr, cancelled_dt, transfer_cancel_act) = 0))
+            alter table transfer_wagon add constraint ck_transfer_wagon_cancelled check ((transfer_status_type = 4) = (transfer_cancel_act is not null))
         </sql>
     </changeSet>
 

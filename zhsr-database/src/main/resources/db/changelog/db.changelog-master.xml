@@ -22,6 +22,7 @@
         PostgreSQL обрезает имена длиннее 63 символов. Поля пишутся всегда полностью; если имя не помещается,
         имя таблицы заменяется аббревиатурой из списка ниже - одной и той же во всех таких именах:
             clinv - check_list_item_norm_value
+            ltrwc - log_trip_route_wagon_change
 
         repair-act.xml (repair_act, repair_close_act) в общую миграцию не входит.
     -->
@@ -33,6 +34,7 @@
     <include file="db/changelog/05-trip-tables.xml"/>
     <include file="db/changelog/06-transfer-tables.xml"/>
     <include file="db/changelog/07-telegram-tables.xml"/>
+    <include file="db/changelog/08-log-tables.xml"/>
 
     <include file="db/changelog/01-nsi-indexes.xml"/>
     <include file="db/changelog/02-location-indexes.xml"/>
@@ -41,6 +43,7 @@
     <include file="db/changelog/05-trip-indexes.xml"/>
     <include file="db/changelog/06-transfer-indexes.xml"/>
     <include file="db/changelog/07-telegram-indexes.xml"/>
+    <include file="db/changelog/08-log-indexes.xml"/>
 
     <include file="db/changelog/01-nsi-data.xml"/>
 

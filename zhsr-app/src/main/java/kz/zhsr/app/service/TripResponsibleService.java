@@ -3,6 +3,7 @@ package kz.zhsr.app.service;
 import kz.kis.kiscore.model.DbRec;
 import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.Db;
+import kz.zhsr.app.constants.LogChangeType;
 import kz.zhsr.app.constants.TripRouteWagonChangeType;
 import kz.zhsr.app.constants.TripRouteWagonPlanStatus;
 import kz.zhsr.app.constants.TripResponsibleLayer;
@@ -10,9 +11,12 @@ import kz.zhsr.app.constants.WagonResponsibleKind;
 import kz.zhsr.app.constants.WagonResponsiblePlanStatus;
 import kz.zhsr.app.constants.WagonResponsibleTripPoint;
 import kz.zhsr.app.dto.ref.UserRef;
+import kz.zhsr.app.dto.composition.CompositionChange;
 import kz.zhsr.app.dto.ref.WagonRef;
 import kz.zhsr.app.dto.trip.TripCrew;
 import kz.zhsr.app.dto.trip.TripResponsibles;
+import kz.zhsr.app.dto.trip.TripRestorePreview;
+import kz.zhsr.app.dto.trip.TripRouteCancelPlans;
 import kz.zhsr.app.dto.wagon.ResponsibleCandidate;
 import kz.zhsr.core.constants.CrewDuty;
 import kz.zhsr.core.constants.LocationType;
@@ -57,9 +61,11 @@ public class TripResponsibleService {
     private final WagonJournal wagonJournal;
     private final RefResolver refResolver;
     private final SectionService sectionService;
+    private final ActionLog actionLog;
 
     public TripResponsibleService(Db db, WagonJournal wagonJournal, RefResolver refResolver,
-                                  SectionService sectionService) {
+                                  SectionService sectionService, ActionLog actionLog) {
+        this.actionLog = actionLog;
         this.db = db;
         this.wagonJournal = wagonJournal;
         this.refResolver = refResolver;
@@ -111,8 +117,11 @@ public class TripResponsibleService {
         long trip = crew.getTripRoute().getId();
         if (plan) {
             OffsetDateTime start = planStart(crew, layer);
+            Map<Long, List<Long>> cancelled = status == TripStatus.CANCELLED
+                    ? cancelledUsrs(trip, planPoint(layer)) : Map.of();
             for (TripCrew.Wagon w : wagons) {
-                List<Long> usrs = wagonJournal.waitingPlanUsrs(w.getWagon(), trip, planPoint(layer));
+                List<Long> usrs = status == TripStatus.CANCELLED ? cancelled.get(w.getWagon())
+                        : wagonJournal.waitingPlanUsrs(w.getWagon(), trip, planPoint(layer));
                 shown.put(w.getWagon(), usrs == null ? List.of() : usrs);
                 if (usrs != null) {
                     starts.put(w.getWagon(), start);
@@ -337,11 +346,130 @@ public class TripResponsibleService {
                 "kind", WagonResponsibleKind.PLAN, "plan_status", WagonResponsiblePlanStatus.WAITING));
     }
 
+    /** Ожидающие планы ответственных маршрута рейса - их отменит {@link #cancelPlans}; по номеру вагона и стадии. */
+    List<TripRouteCancelPlans.Responsible> waitingPlans(long tripRoute) throws Exception {
+        List<DbRec> plans = db.loadList("wagon_responsible", Map.of("trip_route", tripRoute,
+                "kind", WagonResponsibleKind.PLAN, "plan_status", WagonResponsiblePlanStatus.WAITING));
+        return planRows(plans);
+    }
+
+    /** Планы ответственных для показа, по номеру вагона, затем по стадии. */
+    private List<TripRouteCancelPlans.Responsible> planRows(List<DbRec> plans) throws Exception {
+        if (plans.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<UserRef>> usrs = new HashMap<>();
+        for (DbRec r : db.loadSql(WagonSql.responsibleUsrs(),
+                Map.of("records", plans.stream().map(p -> p.getLong("id")).toList()))) {
+            usrs.computeIfAbsent(r.getLong("wagon_responsible"), k -> new ArrayList<>())
+                    .add(new UserRef(r.getLong("usr")));
+        }
+        List<TripRouteCancelPlans.Responsible> res = new ArrayList<>();
+        for (DbRec p : plans) {
+            TripRouteCancelPlans.Responsible item = new TripRouteCancelPlans.Responsible();
+            item.setId(p.getLong("id"));
+            item.setWagon(new WagonRef(p.getLong("wagon")));
+            item.setTripPoint(p.getInt("trip_point"));
+            item.setUsrs(usrs.getOrDefault(item.getId(), List.of()));
+            res.add(item);
+        }
+        refResolver.resolve(res);
+        res.sort(Comparator.comparing((TripRouteCancelPlans.Responsible r) -> r.getWagon().getNumber())
+                .thenComparing(TripRouteCancelPlans.Responsible::getTripPoint));
+        return res;
+    }
+
+    /** Ответственные стадии point отменённого маршрута рейса до отмены: вагон - сотрудники; истории нет - пусто. */
+    private Map<Long, List<Long>> cancelledUsrs(long tripRoute, int point) throws Exception {
+        Map<Long, List<Long>> res = new HashMap<>();
+        ActionLog.Author cancelled = actionLog.tripRouteCancellation(tripRoute);
+        if (cancelled != null) {
+            for (TripRouteCancelPlans.Responsible plan : planRows(cancelledPlans(tripRoute, cancelled.action()))) {
+                if (plan.getTripPoint() == point) {
+                    res.put(plan.getWagon().getId(), plan.getUsrs().stream().map(UserRef::getId).toList());
+                }
+            }
+        }
+        return res;
+    }
+
+    /** Планы ответственных маршрута рейса, отменённые тем же действием action, что и сам маршрут рейса. */
+    private List<DbRec> cancelledPlans(long tripRoute, long action) throws Exception {
+        List<Long> ids = actionLog.records(ActionLog.RESPONSIBLE, action, LogChangeType.CANCELLED);
+        return ids.isEmpty() ? List.of() : db.loadList("wagon_responsible", Map.of("id", ids, "trip_route", tripRoute,
+                "plan_status", WagonResponsiblePlanStatus.CANCELLED));
+    }
+
+    /**
+     * Вернуть планы ответственных, отменённые вместе с маршрутом рейса действием action. Не возвращаются план вагона,
+     * у которого не вернулся план состава, и план, ни одного ответственного которого уже нельзя назначить; из остальных
+     * убираются те, кого назначить нельзя. Вызывается внутри транзакции после возврата планов состава.
+     *
+     * @param crew     маршрут рейса после возврата
+     * @param changes  планы состава: что вернулось ({@link CompositionService#restoreRoutePlans})
+     * @param required планы, которые пользователь ждёт возвращёнными: такой не вернуть - ошибка
+     */
+    List<TripRestorePreview.Responsible> restorePlans(TripCrew crew, long action,
+                                                      List<TripRestorePreview.Change> changes, Set<Long> required)
+            throws Exception {
+        Set<Long> failed = new HashSet<>();
+        // станции прицепок и отцепок в пути: ответственных у них выбирают и из сотрудников узла станции
+        Map<String, Long> stations = new HashMap<>();
+        Long departure = crew.getTripRoute().getDepartureStation();
+        for (TripRestorePreview.Change c : changes) {
+            CompositionChange change = c.getChange();
+            if (change.getWagon() == null) {
+                continue;
+            }
+            if (c.getBlocker() != null) {
+                failed.add(change.getWagon().getId());
+            }
+            boolean attach = change.getChangeType() == TripRouteWagonChangeType.ATTACH;
+            if (!attach || !Objects.equals(change.getStopStation(), departure)) {
+                stations.put(change.getWagon().getId() + ":" + (attach ? WagonResponsibleTripPoint.DEPARTURE
+                        : WagonResponsibleTripPoint.ARRIVAL), change.getStopStation());
+            }
+        }
+        List<TripRestorePreview.Responsible> res = new ArrayList<>();
+        for (TripRouteCancelPlans.Responsible plan
+                : planRows(cancelledPlans(crew.getTripRoute().getId(), action))) {
+            Long station = stations.getOrDefault(plan.getWagon().getId() + ":" + plan.getTripPoint(),
+                    plan.getTripPoint() == WagonResponsibleTripPoint.ARRIVAL ? crew.getTripRoute().getArrivalStation()
+                            : null);
+            Set<Long> allowed = new HashSet<>();
+            candidates(crew, station).forEach(c -> allowed.add(c.getId()));
+            List<UserRef> kept = plan.getUsrs().stream().filter(u -> allowed.contains(u.getId())).toList();
+            TripRestorePreview.Responsible row = new TripRestorePreview.Responsible();
+            row.setPlan(plan);
+            Msg blocker = failed.contains(plan.getWagon().getId())
+                    ? Msg.of("план прицепки или отцепки вагона не возвращается")
+                    : kept.isEmpty() && !plan.getUsrs().isEmpty()
+                    ? Msg.of("этих сотрудников уже нельзя назначить ответственными") : null;
+            if (blocker != null) {
+                if (required.contains(plan.getId())) {
+                    throw ApiException.conflict("Вагон {number}: {reason}", "number", plan.getWagon().getNumber(),
+                            "reason", blocker);
+                }
+                row.setBlocker(blocker.json());
+            } else {
+                row.setDropped(plan.getUsrs().stream().filter(u -> !allowed.contains(u.getId())).toList());
+                plan.setUsrs(kept);
+                wagonJournal.restorePlan(plan.getId(), kept.stream().map(UserRef::getId).toList());
+            }
+            res.add(row);
+        }
+        return res;
+    }
+
     /** Отменить ожидающие планы рейса - на рейс и после рейса - у всех вагонов. Вызывается внутри транзакции. */
     void cancelPlans(long tripRoute) throws Exception {
-        db.updateRec("wagon_responsible", Map.of("plan_status", WagonResponsiblePlanStatus.CANCELLED),
-                Map.of("trip_route", tripRoute, "kind", WagonResponsibleKind.PLAN,
-                        "plan_status", WagonResponsiblePlanStatus.WAITING));
+        Map<String, Object> waiting = Map.of("trip_route", tripRoute, "kind", WagonResponsibleKind.PLAN,
+                "plan_status", WagonResponsiblePlanStatus.WAITING);
+        List<DbRec> plans = db.loadList("wagon_responsible", waiting);
+        db.updateRec("wagon_responsible", Map.of("plan_status", WagonResponsiblePlanStatus.CANCELLED), waiting);
+        for (DbRec p : plans) {
+            actionLog.add(ActionLog.RESPONSIBLE, p.getLong("id"), LogChangeType.CANCELLED);
+        }
     }
 
     /**
@@ -391,10 +519,11 @@ public class TripResponsibleService {
         wagonJournal.cancelPlan(wagon, tripRoute, WagonResponsibleTripPoint.ARRIVAL);
     }
 
-    /** Показан ли план: план после рейса всегда, на рейс - до отправления; слой «факт» - никогда. */
+    /** Показан ли план: план после рейса всегда, на рейс - до отправления и у отменённого; слой «факт» - никогда. */
     private static boolean isPlan(int layer, long status) {
         return layer == TripResponsibleLayer.AFTER
-                || (layer == TripResponsibleLayer.TRIP && status == TripStatus.PLANNED);
+                || (layer == TripResponsibleLayer.TRIP
+                && (status == TripStatus.PLANNED || status == TripStatus.CANCELLED));
     }
 
     /** Стадия рейса плана слоя: на рейс - отправление, после рейса - прибытие. */

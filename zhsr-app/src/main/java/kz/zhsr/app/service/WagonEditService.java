@@ -3,6 +3,7 @@ package kz.zhsr.app.service;
 import kz.kis.kiscore.model.DbRec;
 import kz.kis.kiscore.utils.UtCnv;
 import kz.kis.kisdbtools.repository.Db;
+import kz.zhsr.app.constants.LogActionType;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
 import kz.zhsr.app.dto.wagon.WagonRow;
@@ -59,9 +60,12 @@ public class WagonEditService {
     private final WagonJournal wagonJournal;
     private final ResponsibleService responsibleService;
     private final ListService listService;
+    private final ActionLog actionLog;
 
     public WagonEditService(Db db, CurrentUserService currentUserService, WagonJournal wagonJournal,
-                            ResponsibleService responsibleService, ListService listService) {
+                            ResponsibleService responsibleService, ListService listService,
+                            ActionLog actionLog) {
+        this.actionLog = actionLog;
         this.db = db;
         this.currentUserService = currentUserService;
         this.wagonJournal = wagonJournal;
@@ -76,6 +80,7 @@ public class WagonEditService {
      */
     @Transactional
     public WagonRow changeStatus(long id, StatusBody body) throws Exception {
+        actionLog.start(LogActionType.WAGON_EDIT);
         CurrentUser me = requireAdmin();
         DbRec wagon = requireWagon(id);
         String comment = requireComment(body.comment());
@@ -100,6 +105,7 @@ public class WagonEditService {
      */
     @Transactional
     public WagonRow changeLocation(long id, LocationBody body) throws Exception {
+        actionLog.start(LogActionType.WAGON_EDIT);
         CurrentUser me = requireAdmin();
         DbRec wagon = requireWagon(id);
         String comment = requireComment(body.comment());
@@ -141,6 +147,7 @@ public class WagonEditService {
      */
     @Transactional
     public WagonRow changeResponsible(long id, ResponsibleBody body) throws Exception {
+        actionLog.start(LogActionType.WAGON_EDIT);
         CurrentUser me = currentUserService.get();
         DbRec wagon = requireWagon(id);
         requireNotInTrip(id);

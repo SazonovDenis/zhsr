@@ -65,8 +65,7 @@
          только у рейса: план ответственных на рейс - стадия "отправление", после рейса - "прибытие"; план ищется по
          рейсу и стадии, его dbeg - справочно, время стадии по плану рейса, dend пуст. Факт: trip и trip_point - отметка
          рейса, которая его записала; только trip - смена ответственных в рейсе без отметки; пусто - не рейс.
-         created_by_usr, created_dt - кто и когда внёс: запланировал или отметил факт; comment - основания,
-         примечания -->
+         comment - основания, примечания. Кто и когда внёс, изменил и отменил - log_wagon_responsible -->
     <changeSet id="02-location-tables-wagon_responsible" author="zhsr">
         <createTable tableName="wagon_responsible">
             <column name="id" type="bigint" autoIncrement="true">
@@ -85,8 +84,6 @@
                 <constraints nullable="false"/>
             </column>
             <column name="dend" type="timestamptz"/>
-            <column name="created_by_usr" type="bigint"/>
-            <column name="created_dt" type="timestamptz"/>
             <column name="comment" type="text"/>
         </createTable>
     </changeSet>

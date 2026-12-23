@@ -143,11 +143,9 @@
                 <constraints nullable="false"/>
             </column>
             <column name="departed_dt" type="timestamptz"/>
-            <column name="departed_by_usr" type="bigint"/>
             <!-- когда отметку отправления внесли: от него считается срок исправления и отмены -->
             <column name="departure_marked_dt" type="timestamptz"/>
             <column name="arrived_dt" type="timestamptz"/>
-            <column name="arrived_by_usr" type="bigint"/>
             <!-- когда отметку прибытия внесли: от него считается срок исправления и отмены -->
             <column name="arrival_marked_dt" type="timestamptz"/>
         </createTable>
@@ -159,7 +157,8 @@
          kind - слой, константы TripRouteWagonKind (1 - план, 2 - факт); plan_status - только у плана, константы
          TripRouteWagonPlanStatus (1 - ожидает, 2 - отработан, 3 - отменён); trip_route_wagon_change_plan - только у факта:
          отработанный им план, пусто - факт без плана. dt - время: у плана плановое, у факта фактическое.
-         usr - кто внёс: запланировал или отметил факт; comment - основания, примечания: приказ, причина -->
+         comment - основания, примечания: приказ, причина. Кто и когда внёс, изменил и отменил -
+         log_trip_route_wagon_change -->
     <changeSet id="05-trip-tables-trip_route_wagon_change" author="zhsr">
         <createTable tableName="trip_route_wagon_change">
             <column name="id" type="bigint" autoIncrement="true">
@@ -177,9 +176,6 @@
                 <constraints nullable="false"/>
             </column>
             <column name="trip_route_wagon_change_plan" type="bigint"/>
-            <column name="usr" type="bigint">
-                <constraints nullable="false"/>
-            </column>
             <column name="comment" type="text"/>
         </createTable>
     </changeSet>

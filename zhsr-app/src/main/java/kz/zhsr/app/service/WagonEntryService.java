@@ -5,6 +5,7 @@ import kz.kis.kiscore.utils.UtCnv;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
+import kz.zhsr.app.constants.LogActionType;
 import kz.zhsr.app.constants.WagonClass;
 import kz.zhsr.app.dto.wagon.WagonRow;
 import kz.zhsr.core.constants.TransferStatus;
@@ -56,10 +57,13 @@ public class WagonEntryService {
     private final WagonJournal wagonJournal;
     private final WagonRun wagonRun;
     private final WagonRelationJournal wagonRelationJournal;
+    private final ActionLog actionLog;
 
     public WagonEntryService(Db db, CurrentUserService currentUserService, ListService listService,
                              WagonJournal wagonJournal, WagonRun wagonRun,
-                             WagonRelationJournal wagonRelationJournal) {
+                             WagonRelationJournal wagonRelationJournal,
+                             ActionLog actionLog) {
+        this.actionLog = actionLog;
         this.wagonRelationJournal = wagonRelationJournal;
         this.db = db;
         this.currentUserService = currentUserService;
@@ -106,6 +110,7 @@ public class WagonEntryService {
      */
     @Transactional
     public WagonRow create(WagonBody body) throws Exception {
+        actionLog.start(LogActionType.WAGON_EDIT);
         CurrentUser me = currentUserService.get();
         if (!me.hasRole(RoleType.ADMIN)) {
             throw ApiException.forbidden("Вагон вводит администратор");
@@ -164,6 +169,7 @@ public class WagonEntryService {
      */
     @Transactional
     public WagonRow update(long id, WagonBody body) throws Exception {
+        actionLog.start(LogActionType.WAGON_EDIT);
         CurrentUser me = currentUserService.get();
         if (!me.hasRole(RoleType.ADMIN)) {
             throw ApiException.forbidden("Данные вагона исправляет администратор");

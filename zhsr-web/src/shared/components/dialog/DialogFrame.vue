@@ -15,7 +15,9 @@
       :style="isMaximized ? undefined : { width, minHeight: dialogHeight(minHeight) }"
       @keydown.stop="onKeydown"
     >
-      <DialogHeader :title="title" @close="close" />
+      <DialogHeader @close="close">
+        <slot name="title">{{ title }}</slot>
+      </DialogHeader>
 
       <div class="dialog-frame__body q-py-md q-px-lg">
         <slot />
@@ -67,6 +69,7 @@ import DialogHeader from './DialogHeader.vue'
  *
  *   <DialogFrame v-model:show="open" :title="t('Ввод вагона')" :actions="actions" @action="onAction">...</DialogFrame>
  *
+ * - Заголовок — title; с разметкой (значок в тексте) — слот title вместо него.
  * - Показ управляется v-model:show: диалог сам себя не закрывает, а отправляет update:show — закрывает владелец.
  * - Escape закрывает, Enter выполняет основное действие (default) — и когда фокус потерян (ушёл на body): клавиши
  *   тогда получает верхний открытый диалог (onWindowKeydown, isTopDialog). Tab ходит по кругу по элементам с классом

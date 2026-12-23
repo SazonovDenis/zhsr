@@ -98,6 +98,9 @@ public class TripCrew {
         private List<Long> routeStations = List.of();
         /** время стоянки на остановках по расписанию маршрута рейса, по порядку stops */
         private List<OffsetDateTime> stopTimes = List.of();
+        /** кто отменил маршрут рейса; null - не отменён или в истории действий нет */
+        private UserRef cancelledByUsr;
+        private OffsetDateTime cancelledDt;
     }
 
     /**

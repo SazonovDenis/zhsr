@@ -314,8 +314,7 @@ final class TransferSql {
                        coalesce(depot.section, yard.section, station.section) as section,
                        transfer_wagon.transferred_by_usr, transfer_wagon.received_by_usr, transfer_wagon.received_dt,
                        transfer_wagon.transfer_receive_act, transfer_receive_act.reject_reason,
-                       transfer_cancel_act.cancel_reason,
-                       transfer_wagon.cancelled_by_usr, transfer_wagon.cancelled_dt, transfer_wagon.wagon_responsible,
+                       transfer_cancel_act.cancel_reason, transfer_wagon.wagon_responsible,
                        (select plan.dt from transfer_wagon plan
                         where plan.id = transfer_wagon.transfer_wagon_plan) as plan_dt,
                        exists (select 1 from transfer_wagon fact

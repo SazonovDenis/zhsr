@@ -36,7 +36,8 @@
          from_station, from_depot, from_yard; куда - ровно одно из to_station, to_depot, to_yard. Состояние передачи,
          приём, отказ, отмена и ссылки на записи журналов вагона - только у факта: wagon_location - запись, открытая
          приёмом; wagon_responsible - запись факта ответственных, открытая при передаче; closed_wagon_responsible -
-         закрытая передачей: отмена и отказ открывают её снова -->
+         закрытая передачей: отмена и отказ открывают её снова. Кто и когда оформил - transfer_act, отменил -
+         transfer_cancel_act -->
     <changeSet id="06-transfer-tables-transfer_wagon" author="zhsr">
         <createTable tableName="transfer_wagon">
             <column name="id" type="bigint" autoIncrement="true">
@@ -67,15 +68,10 @@
             <column name="to_depot" type="bigint"/>
             <column name="to_yard" type="bigint"/>
             <column name="transfer_status_type" type="bigint"/>
-            <column name="created_by_usr" type="bigint">
-                <constraints nullable="false"/>
-            </column>
             <column name="transferred_by_usr" type="bigint"/>
             <column name="received_by_usr" type="bigint"/>
             <column name="received_dt" type="timestamptz"/>
             <column name="transfer_receive_act" type="bigint"/>
-            <column name="cancelled_by_usr" type="bigint"/>
-            <column name="cancelled_dt" type="timestamptz"/>
             <column name="transfer_cancel_act" type="bigint"/>
         </createTable>
     </changeSet>

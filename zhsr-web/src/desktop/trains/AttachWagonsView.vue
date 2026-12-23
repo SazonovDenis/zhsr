@@ -333,7 +333,6 @@ async function editTransfer(w: WagonRow) {
       tripRoute: tripRouteText.value,
       station: targetStation.value,
       dt: context.value.moment,
-      num: pickedNums.value.get(w.id) ?? null,
     },
     others: (dt) => operationsOf(w, { ...EMPTY_ACT, dt }).candidates.filter((c) => c.cause !== TimelineCause.TRANSFER),
     check: async (value) => {

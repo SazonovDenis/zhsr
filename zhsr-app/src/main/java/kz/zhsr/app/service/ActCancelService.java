@@ -4,6 +4,7 @@ import kz.kis.kiscore.model.DbRec;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
+import kz.zhsr.app.constants.LogActionType;
 import kz.zhsr.app.constants.TransferKind;
 import kz.zhsr.app.dto.wagon.TransferPlace;
 import kz.zhsr.app.dto.wagon.TransferRow;
@@ -38,9 +39,12 @@ public class ActCancelService {
     private final CurrentUserService currentUserService;
     private final WagonJournal wagonJournal;
     private final TransferService transferService;
+    private final ActionLog actionLog;
 
     public ActCancelService(Db db, CurrentUserService currentUserService, WagonJournal wagonJournal,
-                            TransferService transferService) {
+                            TransferService transferService,
+                            ActionLog actionLog) {
+        this.actionLog = actionLog;
         this.transferService = transferService;
         this.db = db;
         this.currentUserService = currentUserService;
@@ -55,6 +59,7 @@ public class ActCancelService {
      */
     @Transactional
     public TransferRow cancelTransfer(long id, CancelBody body) throws Exception {
+        actionLog.start(LogActionType.TRANSFER_CANCEL);
         CurrentUser me = currentUserService.get();
         List<DbRec> rows = transferService.requireRows(id, body.transferWagons());
         for (DbRec row : rows) {
@@ -80,8 +85,6 @@ public class ActCancelService {
             values.put("wagon_responsible", null);
             values.put("closed_wagon_responsible", null);
             values.put("transfer_status_type", TransferStatus.CANCELLED);
-            values.put("cancelled_by_usr", me.id());
-            values.put("cancelled_dt", OffsetDateTime.now());
             values.put("transfer_cancel_act", cancelAct);
             db.updateRec("transfer_wagon", values);
             wagonJournal.unassign(row.getLong("wagon"), responsibles);

@@ -3,6 +3,7 @@ package kz.zhsr.app.service;
 import kz.kis.kiscore.model.DbRec;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUserService;
+import kz.zhsr.app.constants.LogChangeType;
 import kz.zhsr.app.constants.WagonResponsibleKind;
 import kz.zhsr.app.constants.WagonResponsiblePlanStatus;
 import org.springframework.stereotype.Service;
@@ -43,8 +44,10 @@ public class WagonJournal {
 
     private final Db db;
     private final CurrentUserService currentUserService;
+    private final ActionLog actionLog;
 
-    public WagonJournal(Db db, CurrentUserService currentUserService) {
+    public WagonJournal(Db db, CurrentUserService currentUserService, ActionLog actionLog) {
+        this.actionLog = actionLog;
         this.db = db;
         this.currentUserService = currentUserService;
     }
@@ -167,6 +170,7 @@ public class WagonJournal {
             if (end == null) {
                 db.updateRec("wagon_responsible", Map.of("id", last.getLong("id"), "dend", time));
                 closed = last.getLong("id");
+                actionLog.add(ActionLog.RESPONSIBLE, closed, LogChangeType.CHANGED);
                 evictRecord(closed);
             }
         }
@@ -199,6 +203,7 @@ public class WagonJournal {
             }
             db.deleteRec("wagon_responsible_usr", Map.of("wagon_responsible", opened));
             insertUsrs(opened, set);
+            actionLog.add(ActionLog.RESPONSIBLE, opened, LogChangeType.CHANGED);
             return responsibles;
         }
         if (set.isEmpty()) {
@@ -240,6 +245,7 @@ public class WagonJournal {
             values.put("id", closed);
             values.put("dend", null);
             db.updateRec("wagon_responsible", values);
+            actionLog.add(ActionLog.RESPONSIBLE, closed, LogChangeType.CHANGED);
             evictRecord(closed);
         } else if (responsibles.opened() == null) {
             return;
@@ -281,6 +287,7 @@ public class WagonJournal {
             evictRecord(plan.getLong("id"));
             db.deleteRec("wagon_responsible_usr", Map.of("wagon_responsible", plan.getLong("id")));
             insertUsrs(plan.getLong("id"), usrSet(usrs));
+            actionLog.add(ActionLog.RESPONSIBLE, plan.getLong("id"), LogChangeType.CHANGED);
             return;
         }
         Map<String, Object> values = new HashMap<>();
@@ -290,9 +297,9 @@ public class WagonJournal {
         values.put("trip_route", tripRoute);
         values.put("trip_point", point);
         values.put("dbeg", dbeg);
-        values.put("created_by_usr", currentUserService.get().id());
-        values.put("created_dt", OffsetDateTime.now());
-        insertUsrs(db.insertRec("wagon_responsible", values), usrSet(usrs));
+        long id = db.insertRec("wagon_responsible", values);
+        actionLog.add(ActionLog.RESPONSIBLE, id, LogChangeType.CREATED);
+        insertUsrs(id, usrSet(usrs));
     }
 
     /** Отменить ожидающий план вагона на стадию point маршрута рейса tripRoute; нет - ничего. Вызывается внутри транзакции. */
@@ -310,12 +317,28 @@ public class WagonJournal {
         return plan == null ? null : usrsOf(plan.getLong("id"));
     }
 
+    /** Вернуть отменённый план ответственных id: снова ожидает, состав - usrs. Вызывается внутри транзакции. */
+    void restorePlan(long id, List<Long> usrs) throws Exception {
+        db.updateRec("wagon_responsible", Map.of("id", id, "plan_status", WagonResponsiblePlanStatus.WAITING));
+        if (!sameUsrs(usrs, usrsOf(id))) {
+            db.deleteRec("wagon_responsible_usr", Map.of("wagon_responsible", id));
+            insertUsrs(id, usrSet(usrs));
+        }
+        actionLog.add(ActionLog.RESPONSIBLE, id, LogChangeType.RESTORED);
+        evictRecord(id);
+    }
+
     /** Перевести план вагона на стадию point маршрута рейса tripRoute из status в newStatus; нет такого - ничего. */
     public void switchPlan(long wagon, long tripRoute, int point, int status, int newStatus) throws Exception {
         DbRec plan = db.loadRec("wagon_responsible", Map.of("wagon", wagon, "kind", WagonResponsibleKind.PLAN,
                 "plan_status", status, "trip_route", tripRoute, "trip_point", point));
         if (plan != null) {
             db.updateRec("wagon_responsible", Map.of("id", plan.getLong("id"), "plan_status", newStatus));
+            actionLog.add(ActionLog.RESPONSIBLE, plan.getLong("id"), switch (newStatus) {
+                case WagonResponsiblePlanStatus.CANCELLED -> LogChangeType.CANCELLED;
+                case WagonResponsiblePlanStatus.DONE -> LogChangeType.DONE;
+                default -> LogChangeType.RESTORED;
+            });
             evictRecord(plan.getLong("id"));
         }
     }
@@ -351,9 +374,11 @@ public class WagonJournal {
         }
         if (closed != null) {
             db.updateRec("wagon_responsible", Map.of("id", closed.getLong("id"), "dend", to));
+            actionLog.add(ActionLog.RESPONSIBLE, closed.getLong("id"), LogChangeType.CHANGED);
         }
         if (opened != null) {
             db.updateRec("wagon_responsible", Map.of("id", opened.getLong("id"), "dbeg", to));
+            actionLog.add(ActionLog.RESPONSIBLE, opened.getLong("id"), LogChangeType.CHANGED);
         }
     }
 
@@ -394,9 +419,8 @@ public class WagonJournal {
         values.put("trip_route", tripRoute);
         values.put("trip_point", point);
         values.put("dbeg", time);
-        values.put("created_by_usr", currentUserService.get().id());
-        values.put("created_dt", OffsetDateTime.now());
         long id = db.insertRec("wagon_responsible", values);
+        actionLog.add(ActionLog.RESPONSIBLE, id, LogChangeType.CREATED);
         insertUsrs(id, set);
         return id;
     }

@@ -1,10 +1,11 @@
 import type { TableSort } from '@/shared/components/table/types'
 import { TripResponsibleLayer } from '@/shared/constants/TripResponsibleLayer'
 import { dayStart, isoDateTime } from '@/shared/format'
+import type { Msg } from './http'
 import { http } from './http'
-import type { UserRef } from './requests'
-import type { CompositionChange, CompositionWagon, WagonBusy, WagonProblem } from './composition'
-import type { TripRef } from './wagons'
+import type { UserRef, WagonRef } from './requests'
+import type { CompositionChange, CompositionWagon, PlanProblem, WagonBusy, WagonProblem } from './composition'
+import type { TripRef, TripRouteRef } from './wagons'
 import type { ResponsibleCandidate } from '@/shared/wagons/responsible'
 
 /**
@@ -224,6 +225,35 @@ export async function previewTripUpdate(tripId: number, draft: TripDraft): Promi
   return (await http.post<CompositionChange[]>(`/trips/${tripId}/update-preview`, draftBody(draft))).data
 }
 
+/** План ответственных за вагон, который отменит отмена маршрута рейса. */
+export interface CancelledResponsible {
+  id: number
+  wagon: WagonRef
+  /** стадия маршрута рейса — константы WagonResponsibleTripPoint */
+  tripPoint: number
+  /** ответственные по ФИО; пусто — ответственных нет */
+  usrs: UserRef[]
+}
+
+/** Что отменит отмена маршрута рейса: ожидающие планы операций с составом и ответственных. */
+export interface TripRouteCancelPlans {
+  tripRoute: TripRouteRef
+  /** по времени */
+  changes: CompositionChange[]
+  /** по номеру вагона */
+  responsibles: CancelledResponsible[]
+}
+
+/** Что отменит отмена рейса: по маршрутам рейса в статусе «План», по порядку. */
+export async function previewTripCancel(tripId: number): Promise<TripRouteCancelPlans[]> {
+  return (await http.get<TripRouteCancelPlans[]>(`/trips/${tripId}/cancel-preview`)).data
+}
+
+/** Что отменит отмена маршрута рейса. */
+export async function previewTripRouteCancel(tripRoute: number): Promise<TripRouteCancelPlans> {
+  return (await http.get<TripRouteCancelPlans>(`/trip-routes/${tripRoute}/cancel-preview`)).data
+}
+
 /** Отменить рейс в статусе «План»: все его маршруты рейса. */
 export async function cancelTrip(tripId: number): Promise<TripRow> {
   return (await http.post<TripRow>(`/trips/${tripId}/cancel`)).data
@@ -232,6 +262,67 @@ export async function cancelTrip(tripId: number): Promise<TripRow> {
 /** Отменить маршрут рейса в статусе «План»: его планы состава отменяются. */
 export async function cancelTripRoute(tripRoute: number): Promise<TripRow> {
   return (await http.post<TripRow>(`/trip-routes/${tripRoute}/cancel`)).data
+}
+
+/** План операции с составом при возврате отменённого. */
+export interface RestoredChange {
+  change: CompositionChange
+  /** почему план не вернётся; null — вернётся */
+  blocker: Msg | null
+  /** предупреждения о плане, который вернётся */
+  warnings: Msg[]
+}
+
+/** План ответственных за вагон при возврате отменённого. */
+export interface RestoredResponsible {
+  /** план; ответственные — те, кого можно назначить и сейчас */
+  plan: CancelledResponsible
+  /** ответственные, которых назначить уже нельзя */
+  dropped: UserRef[]
+  /** почему план не вернётся; null — вернётся */
+  blocker: Msg | null
+}
+
+/** Планы маршрута рейса, отменённые вместе с ним. */
+export interface RestoredTripRoute {
+  tripRoute: TripRouteRef
+  /** по времени */
+  changes: RestoredChange[]
+  /** по номеру вагона */
+  responsibles: RestoredResponsible[]
+}
+
+/** Что вернёт возврат отменённого рейса или маршрута рейса. */
+export interface TripRestorePreview {
+  tripRoutes: RestoredTripRoute[]
+  /** проблемы планов вагонов после возврата */
+  problems: PlanProblem[]
+}
+
+/** Планы, которые окно показало возвращаемыми: вернуть такой план нельзя — сервер отклоняет возврат. */
+export interface RestoreBody {
+  changes: number[]
+  responsibles: number[]
+}
+
+/** Что вернёт возврат отменённого рейса. */
+export async function previewTripRestore(tripId: number): Promise<TripRestorePreview> {
+  return (await http.get<TripRestorePreview>(`/trips/${tripId}/restore-preview`)).data
+}
+
+/** Что вернёт возврат отменённого маршрута рейса. */
+export async function previewTripRouteRestore(tripRoute: number): Promise<TripRestorePreview> {
+  return (await http.get<TripRestorePreview>(`/trip-routes/${tripRoute}/restore-preview`)).data
+}
+
+/** Вернуть отменённый рейс: маршруты рейса, отменённые последней отменой, и их планы. */
+export async function restoreTrip(tripId: number, body: RestoreBody): Promise<TripRow> {
+  return (await http.post<TripRow>(`/trips/${tripId}/restore`, body)).data
+}
+
+/** Вернуть отменённый маршрут рейса и планы, отменённые вместе с ним. */
+export async function restoreTripRoute(tripRoute: number, body: RestoreBody): Promise<TripRow> {
+  return (await http.post<TripRow>(`/trip-routes/${tripRoute}/restore`, body)).data
 }
 
 /** Сотрудник бригады рейса. */
@@ -332,6 +423,10 @@ export interface TripRouteInfo {
   routeStations: number[]
   /** время стоянки на остановках по расписанию маршрута рейса, ISO, по порядку stops */
   stopTimes: string[]
+  /** кто отменил маршрут рейса; null — не отменён или в истории действий нет */
+  cancelledByUsr: UserRef | null
+  /** когда отменили, ISO */
+  cancelledDt: string | null
 }
 
 /** Маршрут рейса: вагоны его состава по порядку, бригада рейса и прицепки и отцепки маршрута рейса. */

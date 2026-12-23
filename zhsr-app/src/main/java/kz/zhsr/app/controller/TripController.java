@@ -8,6 +8,8 @@ import kz.zhsr.app.dto.trip.TripCard;
 import kz.zhsr.app.dto.trip.TripCrew;
 import kz.zhsr.app.dto.trip.TripCrewDuties;
 import kz.zhsr.app.dto.trip.TripResponsibles;
+import kz.zhsr.app.dto.trip.TripRestorePreview;
+import kz.zhsr.app.dto.trip.TripRouteCancelPlans;
 import kz.zhsr.app.dto.trip.TripRow;
 import kz.zhsr.app.service.CouplingService;
 import kz.zhsr.app.service.TripService;
@@ -57,9 +59,26 @@ public class TripController {
         return tripService.updatePreview(id, body);
     }
 
+    /** Что отменит отмена рейса: планы по маршрутам рейса. */
+    @GetMapping("/trips/{id}/cancel-preview")
+    public List<TripRouteCancelPlans> cancelPreview(@PathVariable long id) throws Exception {
+        return tripService.cancelPreview(id);
+    }
+
     @PostMapping("/trips/{id}/cancel")
     public TripRow cancel(@PathVariable long id) throws Exception {
         return tripService.cancel(id);
+    }
+
+    /** Что вернёт возврат отменённого рейса. */
+    @GetMapping("/trips/{id}/restore-preview")
+    public TripRestorePreview restorePreview(@PathVariable long id) throws Exception {
+        return tripService.restorePreview(id);
+    }
+
+    @PostMapping("/trips/{id}/restore")
+    public TripRow restore(@PathVariable long id, @RequestBody TripService.RestoreBody body) throws Exception {
+        return tripService.restore(id, body);
     }
 
     /** Удалить, если у маршрутов рейса нет данных: иначе 409 с причиной. */
@@ -106,9 +125,26 @@ public class TripController {
 
     // --- маршрут рейса
 
+    /** Что отменит отмена маршрута рейса. */
+    @GetMapping("/trip-routes/{id}/cancel-preview")
+    public TripRouteCancelPlans cancelRoutePreview(@PathVariable long id) throws Exception {
+        return tripService.cancelRoutePreview(id);
+    }
+
     @PostMapping("/trip-routes/{id}/cancel")
     public TripRow cancelRoute(@PathVariable long id) throws Exception {
         return tripService.cancelRoute(id);
+    }
+
+    /** Что вернёт возврат отменённого маршрута рейса. */
+    @GetMapping("/trip-routes/{id}/restore-preview")
+    public TripRestorePreview restoreRoutePreview(@PathVariable long id) throws Exception {
+        return tripService.restoreRoutePreview(id);
+    }
+
+    @PostMapping("/trip-routes/{id}/restore")
+    public TripRow restoreRoute(@PathVariable long id, @RequestBody TripService.RestoreBody body) throws Exception {
+        return tripService.restoreRoute(id, body);
     }
 
     @GetMapping("/trip-routes/{id}/crew")

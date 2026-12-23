@@ -3,7 +3,7 @@
 
   <div v-if="ready" class="transfer">
     <div ref="main" class="transfer__body row no-wrap">
-      <div class="transfer__act column no-wrap q-gutter-y-md q-px-sm">
+      <div class="transfer__act column no-wrap q-gutter-y-md q-px-sm" :class="{ 'transfer__act--step': step }">
         <FormField label="Участок">
           <CbList
             single
@@ -57,7 +57,7 @@
           </CbList>
         </FormField>
         <!-- оформление и время — в одну строку -->
-        <div>
+        <div class="transfer__when">
           <div class="row no-wrap items-start q-gutter-x-md">
             <FormField label="Оформление">
               <CbSegment
@@ -113,7 +113,7 @@
           />
           <TransferModeNote v-else-if="modeNote" :parts="modeParts" :warning="modeWarning" />
         </FormField>
-        <FormField v-if="kind !== 'view' && !step" label="Основания, примечания">
+        <FormField v-if="kind !== 'view'" label="Основания, примечания">
           <NoteInput v-model="comment" :rows="2" />
         </FormField>
         <FormField v-if="kind === 'view' && comment" label="Основания, примечания">
@@ -127,59 +127,53 @@
           <NoteInput v-model="receiveComment" :rows="2" />
         </FormField>
         <!-- ответственные за вагоны акта («кому») назначаются сразу, при оформлении или приёме -->
-        <FormField v-if="!step" label="Ответственные за вагоны">
+        <FormField label="Ответственные за вагоны">
           <ResponsiblePicker
             v-model="responsible"
             :section="node"
             :disabled="!node || (kind === 'view' && !accepting)"
           />
         </FormField>
-        <!-- кто кому сдаёт — прижато к низу колонки; у двухшагового акта — вместо поля принявшего -->
-        <div v-if="modeNote && receiverShown" class="transfer__mode q-pt-md">
-          <TransferModeNote :parts="modeParts" :warning="modeWarning" />
-        </div>
       </div>
 
       <!-- перед прицепкой вагон один: вместо таблицы — узкая колонка: прицепка, его данные, выбор «с имуществом / без
-           имущества», примечания, ответственные -->
-      <div v-if="step" class="transfer__act transfer__act--wagon column no-wrap q-gutter-y-md q-px-sm">
+           имущества» -->
+      <div
+        v-if="step"
+        class="transfer__act transfer__act--wagon column no-wrap q-gutter-y-md q-px-sm"
+        :class="{ 'transfer__act--wagon-initial': asideWidth === STEP_ASIDE_INITIAL }"
+      >
         <!-- прицепка, перед которой идёт передача -->
         <div class="column q-gutter-y-sm">
           <FieldLabel>{{ t('Запланированная прицепка') }}</FieldLabel>
-          <SidePanelFields>
-            <span>{{ t('Маршрут рейса') }}</span>
-            <span>{{ step.attach.tripRoute }}</span>
-            <span>{{ t('Станция') }}</span>
-            <span>{{ dictManager.getValue('Station', step.attach.station) }}</span>
-            <span>{{ t('Время прицепки') }}</span>
-            <span>{{ formatDateTime(step.attach.dt) }}</span>
-            <template v-if="step.attach.num !== null">
-              <span>{{ t('Номер в поезде') }}</span>
-              <span>{{ step.attach.num }}</span>
+          <!-- прицепка и вагон — в одной сетке: колонка подписей у них общей ширины -->
+          <div class="transfer__step-fields">
+            <SidePanelFields>
+              <span>{{ t('К какому маршруту') }}</span>
+              <span>{{ step.attach.tripRoute }}</span>
+              <span>{{ t('На какой станции') }}</span>
+              <span>{{ dictManager.getValue('Station', step.attach.station) }}</span>
+              <span>{{ t('Время прицепки') }}</span>
+              <span>{{ formatDateTime(step.attach.dt) }}</span>
+            </SidePanelFields>
+            <template v-if="stepWagon">
+              <q-separator />
+              <SidePanelFields>
+                <span>{{ t('Вагон') }}</span>
+                <span class="zs-mono text-weight-bold">{{ stepWagon.number }}</span>
+                <span>{{ t('Тип вагона') }}</span>
+                <span>{{ dictManager.getValue('WagonType', stepWagon.wagonType) }}</span>
+                <span>{{ t('Модель') }}</span>
+                <span>{{ dictManager.getValue('WagonModel', stepWagon.modelType) }}</span>
+                <template v-if="plannedLines(stepWagon)">
+                  <span>{{ t('Запланировано') }}</span>
+                  <span class="transfer__planned">{{ plannedLines(stepWagon) }}</span>
+                </template>
+              </SidePanelFields>
             </template>
-          </SidePanelFields>
+          </div>
         </div>
-        <template v-if="stepWagon">
-          <SidePanelFields>
-            <span>{{ t('Вагон') }}</span>
-            <span class="zs-mono text-weight-bold">{{ stepWagon.number }}</span>
-            <span>{{ t('Тип вагона') }}</span>
-            <span>{{ dictManager.getValue('WagonType', stepWagon.wagonType) }}</span>
-            <span>{{ t('Модель') }}</span>
-            <span>{{ dictManager.getValue('WagonModel', stepWagon.modelType) }}</span>
-            <template v-if="plannedLines(stepWagon)">
-              <span>{{ t('Запланировано') }}</span>
-              <span class="transfer__planned">{{ plannedLines(stepWagon) }}</span>
-            </template>
-          </SidePanelFields>
-          <div><CellTransferProperty :row="stepWagon" /></div>
-        </template>
-        <FormField label="Основания, примечания">
-          <NoteInput v-model="comment" :rows="2" />
-        </FormField>
-        <FormField label="Ответственные за вагоны">
-          <ResponsiblePicker v-model="responsible" :section="node" :disabled="!node" />
-        </FormField>
+        <div v-if="stepWagon"><CellTransferProperty :row="stepWagon" /></div>
       </div>
       <div v-else class="transfer__list">
         <!-- переключатель вне GroupTitle: подпись группы задаёт жирный шрифт -->
@@ -276,6 +270,8 @@
         <div v-if="kind !== 'view' || accepting">{{ responsibleNote }}</div>
         <div v-if="okHint">{{ okHint }}</div>
       </div>
+      <!-- кто кому сдаёт — справа, перед кнопками; у двухшагового акта — вместо поля принявшего -->
+      <TransferModeNote v-if="footerNote" v-bind="footerNote" />
       <!-- действия над отмеченными вагонами акта: кнопки видны всегда, причина недоступности — в подсказке -->
       <q-btn
         v-for="action in viewActions"
@@ -423,7 +419,7 @@ import { useTransferActions } from './useTransferActions'
  * кнопки.
  *
  * step — передача одного вагона фактом перед его прицепкой: вместо таблицы — данные вагона и прицепки, выбор имущества,
- * примечания и ответственные, справа — его расписание; участок, откуда, куда и оформление не меняются,
+ * справа — его расписание; участок, откуда, куда и оформление не меняются,
  * проверяет её окно прицепки вместе с остальными операциями вагона (step.check), кнопок нет, ничего не сохраняется —
  * диалог забирает введённое через apply().
  *
@@ -485,8 +481,10 @@ const receiveComment = ref('')
 const focused = ref<number | null>(step?.wagon ?? null)
 const main = useTemplateRef<HTMLElement>('main')
 const aside = useTemplateRef<HTMLElement>('aside')
-// перед прицепкой расписание вначале занимает всё место, которое оставляют колонки полей
-const { asideWidth, startResize } = useAsideResize(main, aside, step ? { initial: 100, max: 100 } : {})
+// перед прицепкой расписание вначале занимает всё место, которое оставляют колонки полей; после разделителя ширина
+// всегда меньше начальной (max), поэтому по ней видно, что разделитель ещё не двигали
+const STEP_ASIDE_INITIAL = 100
+const { asideWidth, startResize } = useAsideResize(main, aside, step ? { initial: STEP_ASIDE_INITIAL, max: 90 } : {})
 const viewMode = ref<'wagons' | 'schedule'>('wagons')
 const viewModes: ChoiceItem[] = [
   { id: 'wagons', text: 'Вагоны' },
@@ -1283,7 +1281,12 @@ async function save() {
   }
 }
 
-defineExpose({ title, okHint, apply })
+/** Пояснение «кто кому сдаёт» для нижней панели; нечего показать или оно стоит вместо поля принявшего — null. */
+const footerNote = computed(() =>
+  modeNote.value && receiverShown.value ? { parts: modeParts.value, warning: modeWarning.value } : null,
+)
+
+defineExpose({ title, okHint, footerNote, apply })
 </script>
 
 <style scoped lang="scss">
@@ -1324,20 +1327,47 @@ defineExpose({ title, okHint, apply })
 
 // пояснение внизу, как в диалогах
 .transfer__hint {
-  min-width: 0;
+  min-width: 16rem;
 }
 
-// данные вагона перед прицепкой: ширины хватает на «с имуществом / без имущества»; расписание сузили разделителем —
-// колонка занимает освободившееся место. Промежуток справа — сам разделитель
+// перед прицепкой колонка акта — ровно по строке «Оформление» и «Время акта»: остальные поля ширину не задают.
+// Место под полосу прокрутки занято всегда и служит частью промежутка справа
+.transfer__act--step {
+  width: min-content;
+  margin-right: 0.3rem;
+  scrollbar-gutter: stable;
+
+  > :not(.transfer__when) {
+    contain: inline-size;
+  }
+}
+
+// данные вагона перед прицепкой: наименьшей ширины хватает на «с имуществом / без имущества»; расписание сузили
+// разделителем — колонка занимает освободившееся место. Промежуток справа — сам разделитель
 .transfer__act--wagon {
-  flex: 1 0 18rem;
+  flex: 1 0 17rem;
   width: auto;
   margin-right: 0;
 }
 
-// пояснение прижато к низу колонки; поля не помещаются — идёт сразу за ними
-.transfer__mode {
-  margin-top: auto;
+// пока разделитель не двигали, колонка шире наименьшей
+.transfer__act--wagon-initial {
+  flex-basis: 21rem;
+}
+
+// прицепка и вагон: колонка подписей — общая, по самой длинной подписи обоих блоков
+.transfer__step-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.8rem 1rem;
+
+  > * {
+    grid-column: 1 / -1;
+  }
+
+  > .side-panel-fields {
+    grid-template-columns: subgrid;
+  }
 }
 
 .transfer__place {
@@ -1414,5 +1444,10 @@ defineExpose({ title, okHint, apply })
 .transfer__footer {
   border-top: $zs-gray-border;
   margin-top: 0.9rem;
+
+  // не хватает ширины — переносится текст пояснений, а не подписи кнопок
+  > .q-btn {
+    flex: none;
+  }
 }
 </style>

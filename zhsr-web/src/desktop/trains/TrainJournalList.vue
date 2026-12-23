@@ -27,6 +27,16 @@
             :selected="isMarkSelected(row.mark)"
             @select="emit('select-mark', row.mark)"
           />
+          <!-- план, отменённый вместе с маршрутом рейса: без действий, щелчок выбирает маршрут рейса -->
+          <JournalItem
+            v-else-if="row.change && row.cancelled"
+            :change="row.change"
+            :hide-time="i > 0 && rows[i - 1]!.dt === row.dt"
+            :selected="false"
+            cancelled
+            @select="row.change.tripRoute && emit('pick-route', row.change.tripRoute.id)"
+            @trip="emit('pick-route', $event)"
+          />
           <JournalItem
             v-else-if="row.change"
             :change="row.change"
@@ -65,7 +75,8 @@ import JournalMark from './TrainJournalMark.vue'
  * своём месте по времени. Время, равное времени записи выше, не повторяется. Выбор записи — момент, на который справа
  * показан состав: у факта — по факту, у плана — ожидаемый; «Текущее состояние» — текущий состав; отметка — состав
  * маршрута рейса на её момент. У записи — меню действий: «Отметить выполнение» и «Отменить план» у плана, «Удалить
- * факт» у факта; недоступные — с причиной. Номер маршрута записи — мягкая ссылка: выбрать этот маршрут рейса (событие
+ * факт» у факта; недоступные — с причиной. Планы, отменённые вместе с маршрутом рейса, — с пометкой «отменён», без
+ * действий. Номер маршрута записи — мягкая ссылка: выбрать этот маршрут рейса (событие
  * pick-route). Список прокручен к строке «Текущее состояние».
  *
  * @prop card        состав рейса
@@ -117,6 +128,8 @@ interface JournalRow {
   change: CompositionChange | null
   mark: Mark | null
   now: boolean
+  /** план отменён вместе с маршрутом рейса */
+  cancelled?: boolean
 }
 
 /**
@@ -129,6 +142,14 @@ const rows = computed<JournalRow[]>(() => {
   const list: JournalRow[] = [
     ...tripRouteMarks(props.card).map((m) => ({ key: `m${m.key}`, dt: m.dt, change: null, mark: m, now: false })),
     ...[...facts, ...plans].map((c) => ({ key: `c${changeKey(c)}`, dt: c.dt, change: c, mark: null, now: false })),
+    ...props.card.cancelled.map((c) => ({
+      key: `x${changeKey(c)}`,
+      dt: c.dt,
+      change: c,
+      mark: null,
+      now: false,
+      cancelled: true,
+    })),
     { key: 'now', dt: new Date(nowMinute.value).toISOString(), change: null, mark: null, now: true },
   ]
   return list.sort((a, b) => new Date(a.dt).getTime() - new Date(b.dt).getTime() || sameTimeOrder(a) - sameTimeOrder(b))

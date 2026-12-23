@@ -12,6 +12,7 @@
           :trip-routes="trip.tripRoutes"
           :selected="selected"
           :wagon-types="wagonTypes"
+          :notes="cancelNotes"
           :actions-of="(tr) => routeActionsOf(trip!, tr)"
           @select="pick(String($event))"
         />
@@ -201,6 +202,23 @@ const wagonTypes = computed(
         c.tripRoute.id,
         c.wagons.filter((w) => w.riding).map((w) => w.wagonType),
       ]),
+    ),
+)
+
+/** Кто и когда отменил маршруты рейса. */
+const cancelNotes = computed(
+  () =>
+    new Map(
+      (card.value?.tripRoutes ?? []).flatMap(({ tripRoute: r }): [number, string][] =>
+        r.cancelledByUsr && r.cancelledDt
+          ? [
+              [
+                r.id,
+                t('Отменил(а) {name}, {time}', { name: r.cancelledByUsr.name, time: formatDateTime(r.cancelledDt) }),
+              ],
+            ]
+          : [],
+      ),
     ),
 )
 

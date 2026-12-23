@@ -7,6 +7,7 @@ import kz.kis.kisdbtools.repository.Db;
 import kz.kis.kisdbtools.repository.DbRecMapper;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
+import kz.zhsr.app.constants.LogActionType;
 import kz.zhsr.app.constants.TripRouteWagonChangeType;
 import kz.zhsr.app.constants.TransferKind;
 import kz.zhsr.app.constants.TransferPlanStatus;
@@ -129,12 +130,15 @@ public class TransferService {
     private final TgNotify tgNotify;
     private final WagonPlans wagonPlans;
     private final CompositionService compositionService;
+    private final ActionLog actionLog;
 
     public TransferService(Db db, CurrentUserService currentUserService, Visibility visibility,
                            WagonJournal wagonJournal, ResponsibleService responsibleService,
                            ListService listService, RefResolver refResolver,
                            SectionService sectionService, CheckService checkService, TgNotify tgNotify,
-                           WagonPlans wagonPlans, CompositionService compositionService) {
+                           WagonPlans wagonPlans, CompositionService compositionService,
+                           ActionLog actionLog) {
+        this.actionLog = actionLog;
         this.wagonPlans = wagonPlans;
         this.compositionService = compositionService;
         this.tgNotify = tgNotify;
@@ -481,6 +485,7 @@ public class TransferService {
      */
     @Transactional
     public TransferRow create(TransferBody body) throws Exception {
+        actionLog.start(LogActionType.TRANSFER);
         CurrentUser me = currentUserService.get();
         requireItems(body.wagons());
         WagonPlans.Verdict verdict = verdict(body, false);
@@ -526,7 +531,6 @@ public class TransferService {
             row.put("transfer_wagon_plan", plans.get(wagon));
             row.put("dt", time);
             row.put("transfer_status_type", immediate ? TransferStatus.DONE : TransferStatus.PENDING);
-            row.put("created_by_usr", me.id());
             row.put("transferred_by_usr", giver);
             row.put("received_by_usr", receiver);
             row.put("received_dt", immediate ? time : null);
@@ -587,7 +591,6 @@ public class TransferService {
             row.put("kind", TransferKind.PLAN);
             row.put("plan_status", TransferPlanStatus.WAITING);
             row.put("dt", time);
-            row.put("created_by_usr", me.id());
             row.put("transferred_by_usr", body.transferredByUsr());
             row.put("received_by_usr", body.receivedByUsr());
             insertPlanUsrs(db.insertRec("transfer_wagon", row), body.responsibleUsrs());
@@ -603,6 +606,7 @@ public class TransferService {
      */
     @Transactional
     public TransferRow accept(long id, AcceptBody body) throws Exception {
+        actionLog.start(LogActionType.TRANSFER_RECEIVE);
         CurrentUser me = currentUserService.get();
         List<DbRec> rows = requirePendingForMe(id, body.transferWagons(), me);
         OffsetDateTime now = OffsetDateTime.now();
@@ -635,6 +639,7 @@ public class TransferService {
      */
     @Transactional
     public TransferRow reject(long id, RejectBody body) throws Exception {
+        actionLog.start(LogActionType.TRANSFER_RECEIVE);
         CurrentUser me = currentUserService.get();
         List<DbRec> rows = requirePendingForMe(id, body.transferWagons(), me);
         if (body.reason() == null || body.reason().isBlank()) {
@@ -668,6 +673,7 @@ public class TransferService {
      */
     @Transactional
     public TransferRow unaccept(long id, WagonsBody body) throws Exception {
+        actionLog.start(LogActionType.TRANSFER_RECEIVE);
         CurrentUser me = currentUserService.get();
         for (DbRec row : requireRows(id, body.transferWagons())) {
             if (row.get("transfer_status_type") == null || row.getLong("transfer_status_type") != TransferStatus.DONE

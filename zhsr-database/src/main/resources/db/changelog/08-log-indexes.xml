@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd"
+        objectQuotingStrategy="QUOTE_ONLY_RESERVED_WORDS">
+
+    <!-- История действий: внешние ключи, уникальность, индексы -->
+
+    <!-- log_action -->
+    <changeSet id="08-log-indexes-fk_log_action_usr" author="zhsr">
+        <addForeignKeyConstraint baseTableName="log_action" baseColumnNames="usr" constraintName="fk_log_action_usr"
+                                 referencedTableName="usr" referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="08-log-indexes-ix_log_action_usr" author="zhsr">
+        <createIndex tableName="log_action" indexName="ix_log_action_usr">
+            <column name="usr"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- log_trip_route -->
+    <changeSet id="08-log-indexes-fk_log_trip_route_log_action" author="zhsr">
+        <addForeignKeyConstraint baseTableName="log_trip_route" baseColumnNames="log_action"
+                                 constraintName="fk_log_trip_route_log_action" referencedTableName="log_action"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="08-log-indexes-fk_log_trip_route_trip_route" author="zhsr">
+        <addForeignKeyConstraint baseTableName="log_trip_route" baseColumnNames="trip_route"
+                                 constraintName="fk_log_trip_route_trip_route"
+                                 referencedTableName="trip_route" referencedColumnNames="id" onDelete="CASCADE"/>
+    </changeSet>
+
+    <!-- запись в действии одна; ограничение служит и поиску по действию -->
+    <changeSet id="08-log-indexes-uq_log_trip_route_log_action_trip_route" author="zhsr">
+        <addUniqueConstraint tableName="log_trip_route" columnNames="log_action, trip_route"
+                             constraintName="uq_log_trip_route_log_action_trip_route"/>
+    </changeSet>
+
+    <changeSet id="08-log-indexes-ix_log_trip_route_trip_route" author="zhsr">
+        <createIndex tableName="log_trip_route" indexName="ix_log_trip_route_trip_route">
+            <column name="trip_route"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- log_trip_route_wagon_change -->
+    <changeSet id="08-log-indexes-fk_log_trip_route_wagon_change_log_action" author="zhsr">
+        <addForeignKeyConstraint baseTableName="log_trip_route_wagon_change" baseColumnNames="log_action"
+                                 constraintName="fk_log_trip_route_wagon_change_log_action" referencedTableName="log_action"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="08-log-indexes-fk_log_trip_route_wagon_change_trip_route_wagon_change" author="zhsr">
+        <addForeignKeyConstraint baseTableName="log_trip_route_wagon_change" baseColumnNames="trip_route_wagon_change"
+                                 constraintName="fk_log_trip_route_wagon_change_trip_route_wagon_change"
+                                 referencedTableName="trip_route_wagon_change" referencedColumnNames="id" onDelete="CASCADE"/>
+    </changeSet>
+
+    <!-- запись в действии одна; ограничение служит и поиску по действию -->
+    <changeSet id="08-log-indexes-uq_ltrwc_log_action_trip_route_wagon_change" author="zhsr">
+        <addUniqueConstraint tableName="log_trip_route_wagon_change" columnNames="log_action, trip_route_wagon_change"
+                             constraintName="uq_ltrwc_log_action_trip_route_wagon_change"/>
+    </changeSet>
+
+    <changeSet id="08-log-indexes-ix_log_trip_route_wagon_change_trip_route_wagon_change" author="zhsr">
+        <createIndex tableName="log_trip_route_wagon_change" indexName="ix_log_trip_route_wagon_change_trip_route_wagon_change">
+            <column name="trip_route_wagon_change"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- log_wagon_responsible -->
+    <changeSet id="08-log-indexes-fk_log_wagon_responsible_log_action" author="zhsr">
+        <addForeignKeyConstraint baseTableName="log_wagon_responsible" baseColumnNames="log_action"
+                                 constraintName="fk_log_wagon_responsible_log_action" referencedTableName="log_action"
+                                 referencedColumnNames="id"/>
+    </changeSet>
+
+    <changeSet id="08-log-indexes-fk_log_wagon_responsible_wagon_responsible" author="zhsr">
+        <addForeignKeyConstraint baseTableName="log_wagon_responsible" baseColumnNames="wagon_responsible"
+                                 constraintName="fk_log_wagon_responsible_wagon_responsible"
+                                 referencedTableName="wagon_responsible" referencedColumnNames="id" onDelete="CASCADE"/>
+    </changeSet>
+
+    <!-- запись в действии одна; ограничение служит и поиску по действию -->
+    <changeSet id="08-log-indexes-uq_log_wagon_responsible_log_action_wagon_responsible" author="zhsr">
+        <addUniqueConstraint tableName="log_wagon_responsible" columnNames="log_action, wagon_responsible"
+                             constraintName="uq_log_wagon_responsible_log_action_wagon_responsible"/>
+    </changeSet>
+
+    <changeSet id="08-log-indexes-ix_log_wagon_responsible_wagon_responsible" author="zhsr">
+        <createIndex tableName="log_wagon_responsible" indexName="ix_log_wagon_responsible_wagon_responsible">
+            <column name="wagon_responsible"/>
+        </createIndex>
+    </changeSet>
+
+</databaseChangeLog>

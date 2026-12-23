@@ -36,8 +36,6 @@ export interface TransferStep {
     station: number | null
     /** время прицепки, ISO */
     dt: string
-    /** номер в поезде; null — вагон не отмечен, номера ещё нет */
-    num: number | null
   }
   /** остальные операции вагона на таймлайне при передаче во время dt: отцепка и прицепка */
   others: (dt: string) => TimelineCandidate[]

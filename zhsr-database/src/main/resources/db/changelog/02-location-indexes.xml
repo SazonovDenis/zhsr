@@ -131,12 +131,6 @@
                                  referencedColumnNames="id"/>
     </changeSet>
 
-    <changeSet id="02-location-indexes-fk_wagon_responsible_created_by_usr" author="zhsr">
-        <addForeignKeyConstraint baseTableName="wagon_responsible" baseColumnNames="created_by_usr"
-                                 constraintName="fk_wagon_responsible_created_by_usr" referencedTableName="usr"
-                                 referencedColumnNames="id"/>
-    </changeSet>
-
     <changeSet id="02-location-indexes-ck_wagon_responsible_period" author="zhsr">
         <sql>
             alter table wagon_responsible add constraint ck_wagon_responsible_period check (dend is null or dend &gt; dbeg)

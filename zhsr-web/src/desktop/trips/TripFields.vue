@@ -23,6 +23,8 @@
       <div class="zs-sub">{{ formatDateTime(r.item.departedDt ?? r.item.plannedDt) }}</div>
       <!-- вагоны состава по типам; пока не загружены — строки нет -->
       <WagonTypeCounts v-if="r.wagonTypes" :types="r.wagonTypes" full class="q-mt-xs" />
+      <!-- отменённый маршрут рейса: кто и когда отменил -->
+      <div v-if="r.note" class="zs-sub q-mt-xs">{{ r.note }}</div>
       <div v-if="r.actions.length > 0" class="trip-fields__actions q-mt-xs" @click.stop>
         <SoftLink
           v-for="a in r.actions"
@@ -54,16 +56,18 @@ import { isMarkExpired } from './tripActions'
  * Маршруты рейса в панели рейса (Ф-РЕЙ-00) по порядку: номер маршрута ссылкой на редактор маршрута, название текстом,
  * плановое (у отправленного — фактическое) отправление, статус, вагоны состава по типам и отметки маршрута рейса.
  * Отметки — по статусу маршрута рейса: в плане — отправление и отмена маршрута, в пути — прибытие, исправление и отмена
- * отправления, выполненный — исправление и отмена прибытия; исправление и отмена отметки видны 10 минут после неё.
+ * отправления, выполненный — исправление и отмена прибытия, отменённый — возврат, вагоны — какими были до отмены; исправление и отмена отметки видны 10 минут после неё.
  * Клик по маршруту рейса выбирает его (событие select). Справочники TripState и WagonType готовит страница.
  *
  * @prop wagonTypes тип каждого вагона состава маршрута рейса по его id; маршрута рейса нет — не загружены
+ * @prop notes кто и когда отменил маршрут рейса по его id
  * @prop actionsOf отметки маршрута рейса (useTripActions.routeActionsOf)
  */
 const props = defineProps<{
   tripRoutes: TripRouteItem[]
   selected: number | null
   wagonTypes: Map<number, number[]>
+  notes: Map<number, string>
   actionsOf: (tr: TripRouteItem) => RowAction[]
 }>()
 const emit = defineEmits<{ select: [tripRoute: number] }>()
@@ -73,6 +77,7 @@ const SHOWN: Record<number, string[]> = {
   [TripStatus.PLANNED]: ['Отметить отправление', 'Отменить маршрут'],
   [TripStatus.IN_PROGRESS]: ['Отметить прибытие', 'Исправить отправление', 'Отменить отправление'],
   [TripStatus.DONE]: ['Исправить прибытие', 'Отменить прибытие'],
+  [TripStatus.CANCELLED]: ['Вернуть маршрут'],
 }
 
 const routes = computed(() =>
@@ -81,7 +86,7 @@ const routes = computed(() =>
     .map((item) => {
       const shown = SHOWN[item.tripStatusType] ?? []
       const actions = props.actionsOf(item).filter((a) => shown.includes(a.label) && !isMarkExpired(a))
-      return { item, wagonTypes: props.wagonTypes.get(item.id) ?? null, actions }
+      return { item, wagonTypes: props.wagonTypes.get(item.id) ?? null, note: props.notes.get(item.id) ?? '', actions }
     }),
 )
 </script>

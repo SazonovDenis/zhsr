@@ -6,6 +6,7 @@ import kz.kis.kisdbtools.ref.RefResolver;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
+import kz.zhsr.app.constants.LogChangeType;
 import kz.zhsr.app.constants.TripRouteWagonChangeType;
 import kz.zhsr.app.constants.WagonResponsibleKind;
 import kz.zhsr.app.dto.ref.CheckTemplateRef;
@@ -70,9 +71,12 @@ public class WagonService {
     private final RefResolver refResolver;
 
     private final TransferService transferService;
+    private final ActionLog actionLog;
 
     public WagonService(Db db, CurrentUserService currentUserService, CompositionService compositionService,
-                        RefResolver refResolver, TransferService transferService) {
+                        RefResolver refResolver, TransferService transferService,
+                        ActionLog actionLog) {
+        this.actionLog = actionLog;
         this.transferService = transferService;
         this.db = db;
         this.currentUserService = currentUserService;
@@ -95,6 +99,8 @@ public class WagonService {
         List<DbRec> responsibles = db.loadSql(WagonSql.responsibles(),
                 Map.of("wagon", wagon, "fact", WagonResponsibleKind.FACT));
         Map<Long, List<UserRef>> usrs = responsibleUsrs(responsibles);
+        Map<Long, ActionLog.Author> authors = actionLog.authors(ActionLog.RESPONSIBLE,
+                responsibles.stream().map(r -> r.getLong("id")).toList(), LogChangeType.CREATED);
         Map<Long, Basis> locationBasis = new HashMap<>();
         Map<Long, Basis> statusBasis = new HashMap<>();
         Map<Long, Basis> responsibleBasis = new HashMap<>();
@@ -130,7 +136,7 @@ public class WagonService {
             if ((from != null && e.dbeg.isBefore(from)) || (to != null && !e.dbeg.isBefore(to))) {
                 continue;
             }
-            res.add(row(e, locations, statuses, responsibles, usrs));
+            res.add(row(e, locations, statuses, responsibles, usrs, authors));
         }
         res.sort((a, b) -> b.getDbeg().compareTo(a.getDbeg()));
         refResolver.resolve(res);
@@ -190,7 +196,8 @@ public class WagonService {
     }
 
     private static WagonJournalRow row(Event e, List<DbRec> locations, List<DbRec> statuses,
-                                       List<DbRec> responsibles, Map<Long, List<UserRef>> usrs) {
+                                       List<DbRec> responsibles, Map<Long, List<UserRef>> usrs,
+                                       Map<Long, ActionLog.Author> authors) {
         WagonJournalRow row = new WagonJournalRow();
         row.setDbeg(e.dbeg);
 
@@ -218,9 +225,10 @@ public class WagonService {
                     && (e.location == null || previous(locations, e.location) == null)
                     && (e.status == null || previous(statuses, e.status) == null);
             row.setBasisType(first ? WagonJournalRow.BASIS_ENTRY : WagonJournalRow.BASIS_MANUAL);
-            // смена ответственных без документа (Ф-РЕЙ-08): кто внёс - в записи
-            if (e.responsible != null && e.responsible.get("created_by_usr") != null) {
-                row.setByUsr(new UserRef(e.responsible.getLong("created_by_usr")));
+            // смена ответственных без документа (Ф-РЕЙ-08): кто внёс - в истории действий
+            ActionLog.Author author = e.responsible == null ? null : authors.get(e.responsible.getLong("id"));
+            if (author != null) {
+                row.setByUsr(new UserRef(author.usr()));
             }
             return row;
         }
@@ -240,6 +248,12 @@ public class WagonService {
             row.setCheckListTemplate(new CheckTemplateRef(e.document.getLong("check_list_template")));
         }
         return row;
+    }
+
+    /** Кто изменил запись id; в истории действий нет - null. */
+    private static Long usrOf(Map<Long, ActionLog.Author> authors, long id) {
+        ActionLog.Author author = authors.get(id);
+        return author == null ? null : author.usr();
     }
 
     /** Ответственные записи журнала; записи нет - пусто. Копии ссылок: строка журнала - своя. */
@@ -308,13 +322,16 @@ public class WagonService {
                            Map<Long, Basis> responsibleBasis, Map<Long, Basis> closedBasis) throws Exception {
         CurrentUser me = currentUserService.get();
         Map<String, Object> params = Map.of("wagon", wagon);
-        for (DbRec rec : db.loadSql(WagonSql.changes(), params)) {
+        List<DbRec> changes = db.loadSql(WagonSql.changes(), params);
+        Map<Long, ActionLog.Author> changeAuthors = actionLog.authors(ActionLog.WAGON_CHANGE,
+                changes.stream().map(r -> r.getLong("id")).toList(), LogChangeType.CREATED);
+        for (DbRec rec : changes) {
             int type = rec.getInt("change_type") == TripRouteWagonChangeType.DETACH
                     ? WagonJournalRow.BASIS_DETACH
                     : WagonJournalRow.BASIS_ATTACH;
             boolean canCancel = compositionService.canUndo(me, rec.getLong("id"));
             Basis basis = new Basis(type, rec.getLong("id"), null, rec.getLong("trip_route"),
-                    rec.getLong("usr"), rec.get("comment") == null ? null : rec.getString("comment"),
+                    usrOf(changeAuthors, rec.getLong("id")), rec.get("comment") == null ? null : rec.getString("comment"),
                     canCancel);
             put(locationBasis, rec.getLong("wagon_location"), basis);
             put(statusBasis, rec.getLong("wagon_status"), basis);
@@ -361,6 +378,10 @@ public class WagonService {
             return;
         }
         Map<Long, DbRec> trips = UtDb.collectGroupBy_record(db.loadList("trip_route", Map.of("id", tripIds)), "id");
+        Map<Long, ActionLog.Author> departedBy = actionLog.authors(ActionLog.TRIP_ROUTE, tripIds,
+                LogChangeType.DEPARTED);
+        Map<Long, ActionLog.Author> arrivedBy = actionLog.authors(ActionLog.TRIP_ROUTE, tripIds,
+                LogChangeType.ARRIVED);
         Map<OffsetDateTime, Basis> byTime = new HashMap<>();
         for (int i = 0; i < locations.size(); i++) {
             DbRec rec = locations.get(i);
@@ -372,7 +393,7 @@ public class WagonService {
             OffsetDateTime departed = trip.getDateTimeTZ("departed_dt");
             if (departed != null && departed.isEqual(rec.getDateTimeTZ("dbeg"))) {
                 Basis departure = new Basis(WagonJournalRow.BASIS_DEPARTURE, tripId, null, tripId,
-                        trip.getLong("departed_by_usr"), null, false);
+                        usrOf(departedBy, tripId), null, false);
                 locationBasis.putIfAbsent(rec.getLong("id"), departure);
                 byTime.put(departed.toInstant().atOffset(ZoneOffset.UTC), departure);
             }
@@ -380,7 +401,7 @@ public class WagonService {
             if (arrived != null && i + 1 < locations.size()
                     && arrived.isEqual(locations.get(i + 1).getDateTimeTZ("dbeg"))) {
                 Basis arrival = new Basis(WagonJournalRow.BASIS_ARRIVAL, tripId, null, tripId,
-                        trip.getLong("arrived_by_usr"), null, false);
+                        usrOf(arrivedBy, tripId), null, false);
                 locationBasis.putIfAbsent(locations.get(i + 1).getLong("id"), arrival);
                 byTime.put(arrived.toInstant().atOffset(ZoneOffset.UTC), arrival);
             }

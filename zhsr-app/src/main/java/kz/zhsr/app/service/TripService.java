@@ -7,6 +7,8 @@ import kz.kis.kisdbtools.repository.Db;
 import kz.kis.kisdbtools.repository.DbRecMapper;
 import kz.zhsr.app.auth.CurrentUser;
 import kz.zhsr.app.auth.CurrentUserService;
+import kz.zhsr.app.constants.LogActionType;
+import kz.zhsr.app.constants.LogChangeType;
 import kz.zhsr.app.constants.CategoryCode;
 import kz.zhsr.app.constants.CheckTemplateCode;
 import kz.zhsr.app.constants.TripReadyRole;
@@ -18,6 +20,7 @@ import kz.zhsr.app.dto.common.ListSort;
 import kz.zhsr.app.dto.composition.CompositionChange;
 import kz.zhsr.app.dto.composition.WagonProblem;
 import kz.zhsr.app.dto.ref.TripRef;
+import kz.zhsr.app.dto.ref.TripRouteRef;
 import kz.zhsr.app.dto.ref.UserRef;
 import kz.zhsr.app.dto.trip.ConductorCandidate;
 import kz.zhsr.app.dto.trip.CrewDutyCandidate;
@@ -28,6 +31,8 @@ import kz.zhsr.app.dto.trip.TripCrewDuties;
 import kz.zhsr.app.dto.trip.TripFilter;
 import kz.zhsr.app.dto.trip.TripReadiness;
 import kz.zhsr.app.dto.trip.TripResponsibles;
+import kz.zhsr.app.dto.trip.TripRestorePreview;
+import kz.zhsr.app.dto.trip.TripRouteCancelPlans;
 import kz.zhsr.app.dto.trip.TripRow;
 import kz.zhsr.core.constants.CrewDuty;
 import kz.zhsr.core.constants.LocationType;
@@ -37,6 +42,7 @@ import kz.zhsr.core.constants.TripStatus;
 import kz.zhsr.core.constants.WagonStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 import java.time.Duration;
 import java.time.LocalDate;
@@ -123,6 +129,19 @@ public class TripService {
     public record CrewDutiesBody(OffsetDateTime time, Long lnp, Long pem) {
     }
 
+    /** Отмены нет в истории действий: какие планы возвращать, неизвестно. */
+    private static final String NO_CANCELLATION = "В истории действий нет отмены: вернуть нельзя, создайте новый рейс";
+
+    /**
+     * Возврат отменённого рейса или маршрута рейса: планы, которые окно показало возвращаемыми. Если к моменту
+     * сохранения такой план вернуть уже нельзя, возврат отклоняется.
+     *
+     * @param changes      планы операций с составом (trip_route_wagon_change.id)
+     * @param responsibles планы ответственных (wagon_responsible.id)
+     */
+    public record RestoreBody(List<Long> changes, List<Long> responsibles) {
+    }
+
     /**
      * Отметка отправления или прибытия маршрута рейса.
      *
@@ -171,12 +190,15 @@ public class TripService {
     private final UsrLocationJournal usrLocationJournal;
     private final TripReadyService tripReadyService;
     private final OurOrganization ourOrganization;
+    private final ActionLog actionLog;
 
     public TripService(Db db, CurrentUserService currentUserService, Visibility visibility, ListService listService,
                        WagonJournal wagonJournal, TripResponsibleService tripResponsibleService, WagonRun wagonRun,
                        CompositionService compositionService, TripRouteJournal journal, RefResolver refResolver,
                        SectionService sectionService, UsrLocationJournal usrLocationJournal,
-                       TripReadyService tripReadyService, OurOrganization ourOrganization) {
+                       TripReadyService tripReadyService, OurOrganization ourOrganization,
+                       ActionLog actionLog) {
+        this.actionLog = actionLog;
         this.db = db;
         this.currentUserService = currentUserService;
         this.visibility = visibility;
@@ -201,6 +223,7 @@ public class TripService {
      */
     @Transactional
     public TripRow create(TripBody body) throws Exception {
+        actionLog.start(LogActionType.TRIP_CREATE);
         requirePlanner();
         List<RouteBody> routes = routesOf(body);
         if (routes.stream().anyMatch(r -> r.id() != null)) {
@@ -234,6 +257,7 @@ public class TripService {
      */
     @Transactional
     public TripRow update(long id, TripBody body) throws Exception {
+        actionLog.start(LogActionType.TRIP_UPDATE);
         requireTrip(id);
         requirePlanner();
         List<RouteBody> routes = routesOf(body);
@@ -261,7 +285,7 @@ public class TripService {
                     cancelRouteData(tripRoute);
                     cancelled.add(tripRoute);
                 } else {
-                    db.deleteRec("trip_route", tripRoute);
+                    deleteRoute(r);
                 }
             }
             // порядок: сначала все - вне диапазона, чтобы не столкнуться с уникальностью порядка в рейсе
@@ -289,6 +313,10 @@ public class TripService {
                     values.put("planned_dt", r.plannedDt());
                 }
                 db.updateRec("trip_route", values);
+                if (planned && (old.getLong("route").longValue() != r.route()
+                        || !old.getDateTimeTZ("planned_dt").isEqual(r.plannedDt()))) {
+                    actionLog.add(ActionLog.TRIP_ROUTE, r.id(), LogChangeType.CHANGED);
+                }
                 if (!planned) {
                     continue;
                 }
@@ -352,6 +380,7 @@ public class TripService {
      */
     @Transactional
     public void delete(long id) throws Exception {
+        actionLog.start(LogActionType.TRIP_DELETE);
         requireTrip(id);
         requirePlanner();
         List<DbRec> routes = tripRoutes(id);
@@ -363,7 +392,7 @@ public class TripService {
         }
         try {
             for (DbRec r : routes) {
-                db.deleteRec("trip_route", r.getLong("id"));
+                deleteRoute(r);
             }
             db.deleteRec("trip_crew", Map.of("trip", id));
             db.deleteRec("trip", id);
@@ -378,6 +407,7 @@ public class TripService {
      */
     @Transactional
     public TripRow cancel(long id) throws Exception {
+        actionLog.start(LogActionType.TRIP_CANCEL);
         requireTrip(id);
         requireWagonPlanner("Рейс отменяет планировщик вагонов");
         List<DbRec> routes = tripRoutes(id);
@@ -404,6 +434,7 @@ public class TripService {
      */
     @Transactional
     public TripRow cancelRoute(long tripRoute) throws Exception {
+        actionLog.start(LogActionType.TRIP_ROUTE_CANCEL);
         DbRec route = requireRoute(tripRoute);
         requireWagonPlanner("Маршрут рейса отменяет планировщик вагонов");
         if (route.getLong("trip_status_type") != TripStatus.PLANNED) {
@@ -416,11 +447,192 @@ public class TripService {
         return row(trip);
     }
 
+    /** Что отменит отмена рейса ({@link #cancel}): планы каждого его маршрута рейса в статусе «план», по порядку. */
+    public List<TripRouteCancelPlans> cancelPreview(long id) throws Exception {
+        requireTrip(id);
+        requireWagonPlanner("Рейс отменяет планировщик вагонов");
+        List<TripRouteCancelPlans> res = new ArrayList<>();
+        for (DbRec r : tripRoutes(id)) {
+            if (r.getLong("trip_status_type") == TripStatus.PLANNED) {
+                res.add(cancelPlansOf(r.getLong("id")));
+            }
+        }
+        refResolver.resolve(res);
+        return res;
+    }
+
+    /** Что отменит отмена маршрута рейса ({@link #cancelRoute}). */
+    public TripRouteCancelPlans cancelRoutePreview(long tripRoute) throws Exception {
+        requireRoute(tripRoute);
+        requireWagonPlanner("Маршрут рейса отменяет планировщик вагонов");
+        TripRouteCancelPlans res = cancelPlansOf(tripRoute);
+        refResolver.resolve(res);
+        return res;
+    }
+
+    private TripRouteCancelPlans cancelPlansOf(long tripRoute) throws Exception {
+        TripRouteCancelPlans res = new TripRouteCancelPlans();
+        res.setTripRoute(new TripRouteRef(tripRoute));
+        res.setChanges(compositionService.routePlans(tripRoute, TripRouteWagonPlanStatus.WAITING));
+        res.setResponsibles(tripResponsibleService.waitingPlans(tripRoute));
+        return res;
+    }
+
+    // --- возврат отменённого
+
+    /** Вернуть отменённый рейс: маршруты рейса, отменённые последней отменой, и их планы. Права - как у отмены. */
+    @Transactional
+    public TripRow restore(long id, RestoreBody body) throws Exception {
+        restoreTrip(id, body);
+        return row(id);
+    }
+
+    /** Вернуть отменённый маршрут рейса и планы, отменённые вместе с ним. Права - как у отмены. */
+    @Transactional
+    public TripRow restoreRoute(long tripRoute, RestoreBody body) throws Exception {
+        restoreTripRoute(tripRoute, body);
+        return row(requireRoute(tripRoute).getLong("trip"));
+    }
+
+    /**
+     * Что вернёт {@link #restore}: возврат выполняется и откатывается, поэтому проверки - те же, что при сохранении.
+     */
+    @Transactional
+    public TripRestorePreview restorePreview(long id) throws Exception {
+        TripRestorePreview res = restoreTrip(id, null);
+        TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+        return res;
+    }
+
+    /** Что вернёт {@link #restoreRoute}; считается как {@link #restorePreview}. */
+    @Transactional
+    public TripRestorePreview restoreRoutePreview(long tripRoute) throws Exception {
+        TripRestorePreview res = restoreTripRoute(tripRoute, null);
+        TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+        return res;
+    }
+
+    private TripRestorePreview restoreTrip(long id, RestoreBody body) throws Exception {
+        actionLog.start(LogActionType.TRIP_RESTORE);
+        requireTrip(id);
+        requireWagonPlanner("Рейс возвращает планировщик вагонов");
+        List<DbRec> routes = tripRoutes(id);
+        if (routes.stream().anyMatch(r -> r.getLong("trip_status_type") != TripStatus.CANCELLED)) {
+            throw ApiException.conflict("Возвращается только отменённый рейс");
+        }
+        Map<Long, ActionLog.Author> cancellations = actionLog.authors(ActionLog.TRIP_ROUTE,
+                routes.stream().map(r -> r.getLong("id")).toList(), LogChangeType.CANCELLED);
+        // маршруты рейса, отменённые раньше по одному, остаются отменёнными
+        ActionLog.Author last = cancellations.values().stream()
+                .max(Comparator.comparing(ActionLog.Author::dt).thenComparing(ActionLog.Author::action)).orElse(null);
+        if (last == null) {
+            throw ApiException.conflict(NO_CANCELLATION);
+        }
+        return restoreRoutes(id, routes.stream().map(r -> r.getLong("id"))
+                .filter(r -> cancellations.containsKey(r) && cancellations.get(r).action() == last.action())
+                .toList(), last.action(), body);
+    }
+
+    private TripRestorePreview restoreTripRoute(long tripRoute, RestoreBody body) throws Exception {
+        actionLog.start(LogActionType.TRIP_ROUTE_RESTORE);
+        DbRec route = requireRoute(tripRoute);
+        requireWagonPlanner("Маршрут рейса возвращает планировщик вагонов");
+        if (route.getLong("trip_status_type") != TripStatus.CANCELLED) {
+            throw ApiException.conflict("Возвращается только отменённый маршрут рейса");
+        }
+        ActionLog.Author cancelled = actionLog.tripRouteCancellation(tripRoute);
+        if (cancelled == null) {
+            throw ApiException.conflict(NO_CANCELLATION);
+        }
+        return restoreRoutes(route.getLong("trip"), List.of(tripRoute), cancelled.action(), body);
+    }
+
+    /**
+     * Вернуть маршруты рейса ids, отменённые действием action: статус - «план», планы состава и ответственных, отменённые
+     * тем же действием, снова ожидают, если проходят проверки нового плана; остальные остаются отменёнными. Вызывается
+     * внутри транзакции.
+     *
+     * @param body планы, которые пользователь видел возвращаемыми; null - расчёт для окна
+     */
+    private TripRestorePreview restoreRoutes(long trip, List<Long> ids, long action, RestoreBody body)
+            throws Exception {
+        Set<Long> requiredChanges = body == null || body.changes() == null ? Set.of() : Set.copyOf(body.changes());
+        Set<Long> requiredResponsibles = body == null || body.responsibles() == null ? Set.of()
+                : Set.copyOf(body.responsibles());
+        List<DbRec> routes = tripRoutes(trip);
+        int first = routes.stream().filter(r -> ids.contains(r.getLong("id"))).mapToInt(r -> r.getInt("seq")).min()
+                .orElseThrow();
+        for (DbRec r : routes) {
+            if (r.getInt("seq") > first && r.getDateTimeTZ("departed_dt") != null) {
+                throw ApiException.conflict("Следующий маршрут рейса {route} уже отправлен",
+                        "route", r.getString("route_number"));
+            }
+        }
+        TripRestorePreview res = new TripRestorePreview();
+        try {
+            reopenCrew(trip, routes);
+            for (Long id : ids) {
+                db.updateRec("trip_route", Map.of("id", id, "trip_status_type", TripStatus.PLANNED));
+                actionLog.add(ActionLog.TRIP_ROUTE, id, LogChangeType.RESTORED);
+            }
+            recalc(trip);
+            Set<Long> wagons = new HashSet<>();
+            List<TripRestorePreview.Route> rows = new ArrayList<>();
+            for (Long id : ids) {
+                TripRestorePreview.Route row = new TripRestorePreview.Route();
+                row.setTripRoute(new TripRouteRef(id));
+                row.setChanges(compositionService.restoreRoutePlans(id, action, requiredChanges));
+                row.setResponsibles(tripResponsibleService.restorePlans(loadRoute(id), action, row.getChanges(),
+                        requiredResponsibles));
+                row.getChanges().stream().filter(c -> c.getBlocker() == null && c.getChange().getWagon() != null)
+                        .forEach(c -> wagons.add(c.getChange().getWagon().getId()));
+                rows.add(row);
+            }
+            refResolver.resolve(rows.stream().map(TripRestorePreview.Route::getTripRoute).toList());
+            res.setTripRoutes(rows);
+            if (body == null) {
+                res.setProblems(compositionService.planConflicts(wagons, ids));
+            }
+        } catch (ApiException e) {
+            throw e;
+        } catch (Exception e) {
+            throw DbErrors.translate(e);
+        }
+        evictCrew(trip);
+        return res;
+    }
+
+    /**
+     * Рейс был выполнен - бригада снова в рейсе: последнее прибытие закрыло её строки своим временем, а после возврата
+     * маршрута рейса оно уже не последнее.
+     */
+    private void reopenCrew(long trip, List<DbRec> routes) throws Exception {
+        if (routes.stream().anyMatch(r -> r.getLong("trip_status_type") == TripStatus.PLANNED
+                || r.getLong("trip_status_type") == TripStatus.IN_PROGRESS)) {
+            return;
+        }
+        OffsetDateTime arrived = routes.stream().map(r -> r.getDateTimeTZ("arrived_dt")).filter(Objects::nonNull)
+                .max(Comparator.naturalOrder()).orElse(null);
+        if (arrived != null) {
+            Map<String, Object> values = new HashMap<>();
+            values.put("dend", null);
+            db.updateRec("trip_crew", values, Map.of("trip", trip, "dend", arrived));
+        }
+    }
+
+    /** Удалить маршрут рейса без данных. r - маршрут рейса ({@link #tripRoutes}). */
+    private void deleteRoute(DbRec r) throws Exception {
+        actionLog.deleted("Маршрут рейса " + r.getString("route_number") + ", плановое отправление "
+                + r.getDateTimeTZ("planned_dt"));
+        db.deleteRec("trip_route", r.getLong("id"));
+    }
+
     /** Отменить маршрут рейса: планы состава и ответственных - «отменён», маршрут рейса - «отменён». */
     private void cancelRouteData(long tripRoute) throws Exception {
         compositionService.cancelRoutePlans(tripRoute);
         tripResponsibleService.cancelPlans(tripRoute);
         db.updateRec("trip_route", Map.of("id", tripRoute, "trip_status_type", TripStatus.CANCELLED));
+        actionLog.add(ActionLog.TRIP_ROUTE, tripRoute, LogChangeType.CANCELLED);
     }
 
     /**
@@ -449,8 +661,10 @@ public class TripService {
     }
 
     private long insertRoute(long trip, int seq, RouteBody r) throws Exception {
-        return db.insertRec("trip_route", Map.of("trip", trip, "seq", seq, "route", r.route(),
+        long id = db.insertRec("trip_route", Map.of("trip", trip, "seq", seq, "route", r.route(),
                 "planned_dt", r.plannedDt(), "trip_status_type", TripStatus.PLANNED));
+        actionLog.add(ActionLog.TRIP_ROUTE, id, LogChangeType.CREATED);
+        return id;
     }
 
     private static List<RouteBody> routesOf(TripBody body) {
@@ -791,6 +1005,7 @@ public class TripService {
      */
     @Transactional
     public TripCard setCrew(long id, CrewBody body) throws Exception {
+        actionLog.start(LogActionType.CREW);
         CurrentUser me = currentUserService.get();
         DbRec trip = requirePlanEdit(id, isWagonPlanner(me) || isCrewPlanner(me),
                 "Бригаду рейса меняют планировщик вагонов и планировщик проводников");
@@ -1027,6 +1242,7 @@ public class TripService {
      */
     @Transactional
     public TripCrewDuties saveCrewDuties(long id, CrewDutiesBody body) throws Exception {
+        actionLog.start(LogActionType.CREW);
         CurrentUser me = currentUserService.get();
         requireTrip(id);
         DbRec trip = tripRec(id);
@@ -1123,6 +1339,7 @@ public class TripService {
      */
     @Transactional
     public TripCrewDuties cancelCrewDutiesChange(long id) throws Exception {
+        actionLog.start(LogActionType.CREW);
         CurrentUser me = currentUserService.get();
         requireTrip(id);
         DbRec trip = tripRec(id);
@@ -1255,6 +1472,7 @@ public class TripService {
      */
     @Transactional
     public TripCrew depart(long tripRoute, MarkBody body) throws Exception {
+        actionLog.start(LogActionType.DEPART);
         CurrentUser me = currentUserService.get();
         DbRec route = requireRoute(tripRoute);
         long trip = route.getLong("trip");
@@ -1281,7 +1499,8 @@ public class TripService {
         }
         boolean first = tripRoutes(trip).stream().noneMatch(r -> r.getDateTimeTZ("departed_dt") != null);
         db.updateRec("trip_route", Map.of("id", tripRoute, "trip_status_type", TripStatus.IN_PROGRESS,
-                "departed_dt", time, "departed_by_usr", me.id(), "departure_marked_dt", OffsetDateTime.now()));
+                "departed_dt", time, "departure_marked_dt", OffsetDateTime.now()));
+        actionLog.add(ActionLog.TRIP_ROUTE, tripRoute, LogChangeType.DEPARTED);
         for (TripCrew.Wagon w : crew.getWagons()) {
             if (w.isRiding()) {
                 wagonJournal.moveKeepResponsible(w.getWagon(), time, LocationType.TRIP, null, tripRoute,
@@ -1328,6 +1547,7 @@ public class TripService {
      */
     @Transactional
     public TripCrew arrive(long tripRoute, MarkBody body) throws Exception {
+        actionLog.start(LogActionType.ARRIVE);
         CurrentUser me = currentUserService.get();
         DbRec route = requireRoute(tripRoute);
         long trip = route.getLong("trip");
@@ -1353,7 +1573,8 @@ public class TripService {
         }
 
         db.updateRec("trip_route", Map.of("id", tripRoute, "trip_status_type", TripStatus.DONE, "arrived_dt", time,
-                "arrived_by_usr", me.id(), "arrival_marked_dt", OffsetDateTime.now()));
+                "arrival_marked_dt", OffsetDateTime.now()));
+        actionLog.add(ActionLog.TRIP_ROUTE, tripRoute, LogChangeType.ARRIVED);
         for (TripCrew.Wagon w : crew.getWagons()) {
             if (!w.isRiding()) {
                 continue;
@@ -1406,6 +1627,7 @@ public class TripService {
      */
     @Transactional
     public TripResponsibles saveResponsibles(long tripRoute, ResponsiblesBody body) throws Exception {
+        actionLog.start(LogActionType.RESPONSIBLES);
         CurrentUser me = currentUserService.get();
         DbRec route = requireRoute(tripRoute);
         String reason = responsiblesReadonly(route.getLong("trip"), me);
@@ -1447,13 +1669,12 @@ public class TripService {
 
     /** Отметка отправления или прибытия: колонки маршрута рейса, статус с отметкой и без неё. */
     private enum Mark {
-        DEPART("departed_dt", "departed_by_usr", "departure_marked_dt", "dbeg", TripStatus.IN_PROGRESS,
+        DEPART("departed_dt", "departure_marked_dt", "dbeg", TripStatus.IN_PROGRESS,
                 TripStatus.PLANNED, WagonResponsibleTripPoint.DEPARTURE, "отправления"),
-        ARRIVE("arrived_dt", "arrived_by_usr", "arrival_marked_dt", "dend", TripStatus.DONE,
+        ARRIVE("arrived_dt", "arrival_marked_dt", "dend", TripStatus.DONE,
                 TripStatus.IN_PROGRESS, WagonResponsibleTripPoint.ARRIVAL, "прибытия");
 
         final String time;
-        final String by;
         final String marked;
         /** колонка trip_crew, которую ставит отметка первого отправления или последнего прибытия рейса */
         final String crewColumn;
@@ -1463,10 +1684,9 @@ public class TripService {
         final int point;
         final String text;
 
-        Mark(String time, String by, String marked, String crewColumn, long status, long statusBefore, int point,
+        Mark(String time, String marked, String crewColumn, long status, long statusBefore, int point,
              String text) {
             this.time = time;
-            this.by = by;
             this.marked = marked;
             this.crewColumn = crewColumn;
             this.status = status;
@@ -1482,12 +1702,14 @@ public class TripService {
      */
     @Transactional
     public TripCrew retimeDeparture(long tripRoute, MarkBody body) throws Exception {
+        actionLog.start(LogActionType.MARK_EDIT);
         return retime(tripRoute, body, Mark.DEPART);
     }
 
     /** Исправить время прибытия маршрута рейса (Ф-РЕЙ-04): как {@link #retimeDeparture}; прибытие - позже отправления. */
     @Transactional
     public TripCrew retimeArrival(long tripRoute, MarkBody body) throws Exception {
+        actionLog.start(LogActionType.MARK_EDIT);
         return retime(tripRoute, body, Mark.ARRIVE);
     }
 
@@ -1499,6 +1721,7 @@ public class TripService {
      */
     @Transactional
     public TripCrew cancelDeparture(long tripRoute) throws Exception {
+        actionLog.start(LogActionType.MARK_CANCEL);
         return cancelMark(tripRoute, Mark.DEPART);
     }
 
@@ -1509,6 +1732,7 @@ public class TripService {
      */
     @Transactional
     public TripCrew cancelArrival(long tripRoute) throws Exception {
+        actionLog.start(LogActionType.MARK_CANCEL);
         return cancelMark(tripRoute, Mark.ARRIVE);
     }
 
@@ -1542,6 +1766,7 @@ public class TripService {
         db.updateRec("trip_crew", Map.of(mark.crewColumn, time), Map.of("trip", trip, mark.crewColumn, since));
         usrLocationJournal.retime(crewUsrs(trip), since, time);
         db.updateRec("trip_route", Map.of("id", tripRoute, mark.time, time));
+        actionLog.add(ActionLog.TRIP_ROUTE, tripRoute, LogChangeType.CHANGED);
         if (mark == Mark.ARRIVE) {
             journal.applyFact(tripRoute, time.isBefore(since) ? time : since);
             journal.rebuildPlan(tripRoute);
@@ -1587,9 +1812,9 @@ public class TripService {
         values.put("id", tripRoute);
         values.put("trip_status_type", mark.statusBefore);
         values.put(mark.time, null);
-        values.put(mark.by, null);
         values.put(mark.marked, null);
         db.updateRec("trip_route", values);
+        actionLog.add(ActionLog.TRIP_ROUTE, tripRoute, LogChangeType.CHANGED);
         if (mark == Mark.ARRIVE) {
             // участие вагонов, закрытое прибытием, снова открыто
             journal.applyFact(tripRoute, since);
@@ -1763,6 +1988,12 @@ public class TripService {
         res.setTripRoute(route);
         res.setWagons(wagons);
         long status = route.getTripStatusType();
+        ActionLog.Author cancelled = status != TripStatus.CANCELLED ? null : actionLog.tripRouteCancellation(id);
+        if (cancelled != null) {
+            route.setCancelledByUsr(new UserRef(cancelled.usr()));
+            route.setCancelledDt(cancelled.dt());
+            refResolver.resolve(List.of(route.getCancelledByUsr()));
+        }
         // проверки рейса целиком (у чек-листа нет сотрудника): пометка -> последний чек-лист
         Map<String, Long> tripCheckLists = new HashMap<>();
         res.setCrew(members(trip, crewWagons, tripCheckLists));

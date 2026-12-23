@@ -1,7 +1,7 @@
 <template>
   <div
     class="journal-item q-py-sm q-pl-md q-pr-xs"
-    :class="{ 'journal-item--selected': selected, 'journal-item--plan': plan }"
+    :class="{ 'journal-item--selected': selected, 'journal-item--plan': plan, 'journal-item--cancelled': cancelled }"
     role="button"
     tabindex="0"
     @click="emit('select')"
@@ -18,6 +18,7 @@
     <template v-else>
       <span class="journal-item__time">{{ hideTime ? '' : wrap(formatDateTime(change.dt)) }}</span>
       <span class="journal-item__main">
+        <span v-if="cancelled" class="journal-item__muted">{{ t('отменён вместе с маршрутом') }}</span>
         <span v-if="change.overdue" class="journal-item__overdue">{{ t('план просрочен') }}</span>
         <span class="journal-item__what">
           <ChangeTitle :change="change" />
@@ -83,6 +84,8 @@ const props = defineProps<{
   selected: boolean
   hasMenu?: boolean
   hideTime?: boolean
+  /** план отменён вместе с маршрутом рейса */
+  cancelled?: boolean
 }>()
 const emit = defineEmits<{ select: []; menu: [e: MouseEvent]; trip: [id: number] }>()
 
@@ -116,6 +119,10 @@ function wrap(text: string): string {
     border-left-color: $zs-row-selected-bar;
     background: $zs-row-selected-bg;
   }
+}
+
+.journal-item--cancelled .journal-item__what {
+  text-decoration: line-through;
 }
 
 .journal-item__time {

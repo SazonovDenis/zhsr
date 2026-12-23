@@ -83,8 +83,6 @@ public class TransferRow {
         private String receiveComment;
         private String rejectReason;
         private String cancelReason;
-        private UserRef cancelledByUsr;
-        private OffsetDateTime cancelledDt;
         /** плановое время плана, отработанного фактом; null - факт без плана или план (вычисляемое) */
         private OffsetDateTime planDt;
         /** по плану вагон уже сдан и ждёт приёма (вычисляемое) */

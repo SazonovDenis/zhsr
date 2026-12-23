@@ -49,8 +49,6 @@ export interface TransferRecord extends TransferPlace {
   /** примечания приёма этого вагона; null — нет */
   receiveComment: string | null
   cancelReason: string | null
-  cancelledByUsr: UserRef | null
-  cancelledDt: string | null
   /** плановое время плана, отработанного фактом; null — факт без плана или план */
   planDt: string | null
   /** по плану вагон уже сдан и ждёт приёма */

@@ -4,7 +4,9 @@
       <q-btn flat dense no-caps :icon="action.icon" :label="action.title && t(action.title)" @click="run(action)" />
     </template>
 
-    <div class="dialog-header__title q-pl-sm">{{ title }}</div>
+    <div class="dialog-header__title q-pl-sm">
+      <slot>{{ title }}</slot>
+    </div>
 
     <template v-for="(action, index) in rightActions" :key="index">
       <q-btn
@@ -29,7 +31,7 @@ import { t } from '@/boot/i18n'
 import type { DialogAction } from './types'
 import { isActionVisible } from './types'
 
-/** Заголовок диалога: текст, кнопки действий слева и справа от него и крестик закрытия. За него диалог перетаскивается (dialogDrag). */
+/** Заголовок диалога: текст (title или слот default), кнопки действий слева и справа от него и крестик закрытия. За него диалог перетаскивается (dialogDrag). */
 const props = withDefaults(defineProps<{ title?: string; actions?: DialogAction[] }>(), {
   title: '',
   actions: () => [],

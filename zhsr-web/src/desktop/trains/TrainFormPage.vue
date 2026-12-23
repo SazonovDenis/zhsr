@@ -72,6 +72,8 @@
             <CbSegment v-model="viewMode" single required :values="viewModes" />
           </span>
         </div>
+        <!-- отменённый маршрут рейса: кто и когда отменил; состав ниже — каким он был до отмены -->
+        <InfoPanel v-if="cancelledText" kind="warning" class="q-mt-sm">{{ cancelledText }}</InfoPanel>
         <!-- расписание: таймлайн всех вагонов рейса -->
         <WagonTimelinePanel
           v-if="viewMode === 'schedule'"
@@ -151,6 +153,7 @@ import CbList from '@/shared/components/choice/CbList.vue'
 import CbSegment from '@/shared/components/choice/CbSegment.vue'
 import ErrorBox from '@/shared/components/ErrorBox.vue'
 import LoadSpinner from '@/shared/components/LoadSpinner.vue'
+import InfoPanel from '@/shared/components/InfoPanel.vue'
 import FieldLabel from '@/shared/components/form/FieldLabel.vue'
 import GroupTitle from '@/shared/components/form/GroupTitle.vue'
 import { TripStatus } from '@/shared/constants/systemDicts'
@@ -238,13 +241,14 @@ const back = () => void router.push({ name: 'trips' })
 
 // --- маршрут рейса ---
 
-/** Маршрут рейса по умолчанию: в пути, иначе следующий в плане, иначе первый. */
+/** Маршрут рейса по умолчанию: в пути, иначе следующий в плане, иначе первый неотменённый, иначе первый. */
 const defaultRoute = computed(() => {
   const routes = [...(card.value?.tripRoutes ?? [])].sort((a, b) => a.tripRoute.seq - b.tripRoute.seq)
   return (
     (
       routes.find((r) => r.tripStatusType === TripStatus.IN_PROGRESS) ??
       routes.find((r) => r.tripStatusType === TripStatus.PLANNED) ??
+      routes.find((r) => r.tripStatusType !== TripStatus.CANCELLED) ??
       routes[0]
     )?.tripRoute.id ?? null
   )
@@ -349,7 +353,8 @@ async function loadNorm() {
 const normLines = computed<WagonNormLine[]>(() => {
   const norms = routeCard.value?.wagonNorms ?? []
   const c = routeCrew.value
-  if (!norms.length || !c) return []
+  // у отменённого маршрута рейса вагоны свободны: норму сравнивать не с чем
+  if (!norms.length || !c || c.tripRoute.tripStatusType === TripStatus.CANCELLED) return []
   const wagons = c.wagons.filter((w) => w.riding)
   return norms.map((n) => ({
     wagonType: n.wagonType,
@@ -381,6 +386,17 @@ const mapView = computed<TrainMapView>(() => {
 
 /** Выбранный маршрут рейса в составе рейса. */
 const routeMark = computed(() => card.value?.tripRoutes.find((r) => r.tripRoute.id === tripRouteId.value) ?? null)
+
+/** Кто и когда отменил выбранный маршрут рейса; не отменён — пусто. */
+const cancelledText = computed(() => {
+  const r = routeMark.value
+  if (r?.tripStatusType !== TripStatus.CANCELLED) return ''
+  if (!r.cancelledByUsr || !r.cancelledDt) return t('Маршрут рейса отменён')
+  return t('Маршрут рейса отменён: {name}, {time}. Показан состав, который был запланирован до отмены.', {
+    name: r.cancelledByUsr.name,
+    time: formatDateTime(r.cancelledDt),
+  })
+})
 
 /** Почему не прицепить к выбранному маршруту рейса: нет прав, маршрут выполнен или отменён; пусто — можно. */
 const attachReason = computed(() => {

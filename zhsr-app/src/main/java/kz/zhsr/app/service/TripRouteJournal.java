@@ -4,6 +4,7 @@ import kz.kis.kiscore.model.DbRec;
 import kz.kis.kisdbtools.repository.Db;
 import kz.zhsr.app.constants.TripRouteWagonChangeType;
 import kz.zhsr.app.constants.TripRouteWagonPlanStatus;
+import kz.zhsr.app.dto.composition.CompositionState;
 import kz.zhsr.core.constants.TripRouteWagonKind;
 import org.springframework.stereotype.Service;
 
@@ -145,6 +146,29 @@ public class TripRouteJournal {
      * закрываются прибытием - фактическим, а до прибытия плановым.
      */
     public void rebuildPlan(long tripRoute) throws Exception {
+        List<State> rows = planned(tripRoute, store.list(Map.of("trip_route", tripRoute,
+                "kind", TripRouteWagonKind.PLAN, "plan_status", TripRouteWagonPlanStatus.WAITING)));
+        write(tripRoute, TripRouteWagonKind.PLAN, states(tripRoute, TripRouteWagonKind.PLAN), rows);
+    }
+
+    /** Ожидаемый состав маршрута рейса, если бы ожидающими были планы plans: слой План без записи в БД. */
+    List<CompositionState> expected(long tripRoute, List<DbRec> plans) throws Exception {
+        List<CompositionState> res = new ArrayList<>();
+        for (State s : planned(tripRoute, plans)) {
+            CompositionState state = new CompositionState();
+            state.setTripRoute(tripRoute);
+            state.setWagon(s.wagon());
+            state.setKind(TripRouteWagonKind.PLAN);
+            state.setSeq(s.seq());
+            state.setNum(s.num());
+            state.setDbeg(s.dbeg());
+            state.setDend(s.dend());
+            res.add(state);
+        }
+        return res;
+    }
+
+    private List<State> planned(long tripRoute, List<DbRec> waiting) throws Exception {
         OffsetDateTime arrived = arrival(tripRoute, true);
         List<Slot> order = new ArrayList<>();
         for (DbRec r : states(tripRoute, TripRouteWagonKind.FACT)) {
@@ -154,18 +178,14 @@ public class TripRouteJournal {
             }
         }
         order.sort(Comparator.comparingInt(s -> s.seq));
-        List<State> rows;
         if (arrived != null) {
-            rows = play(order, List.of(), null, arrived);
-        } else {
-            OffsetDateTime last = lastFact(tripRoute);
-            List<DbRec> plans = new ArrayList<>(store.list(Map.of("trip_route", tripRoute,
-                    "kind", TripRouteWagonKind.PLAN, "plan_status", TripRouteWagonPlanStatus.WAITING)));
-            plans.sort(Comparator.<DbRec, OffsetDateTime>comparing(e -> timeOf(e, last))
-                    .thenComparing(TripRouteJournalStore.JOURNAL_ORDER));
-            rows = play(order, plans, last, arrival(tripRoute, false));
+            return play(order, List.of(), null, arrived);
         }
-        write(tripRoute, TripRouteWagonKind.PLAN, states(tripRoute, TripRouteWagonKind.PLAN), rows);
+        OffsetDateTime last = lastFact(tripRoute);
+        List<DbRec> plans = new ArrayList<>(waiting);
+        plans.sort(Comparator.<DbRec, OffsetDateTime>comparing(e -> timeOf(e, last))
+                .thenComparing(TripRouteJournalStore.JOURNAL_ORDER));
+        return play(order, plans, last, arrival(tripRoute, false));
     }
 
     private List<DbRec> states(long tripRoute, int kind) throws Exception {

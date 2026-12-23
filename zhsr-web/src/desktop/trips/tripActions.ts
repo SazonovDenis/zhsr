@@ -2,7 +2,7 @@ import { Dialog, Notify } from 'quasar'
 import { useRouter } from 'vue-router'
 
 import type { TripCard, TripCrew, TripRouteItem, TripRow } from '@/api/trips'
-import { cancelArrival, cancelDeparture, cancelTripRoute, fetchTripCard } from '@/api/trips'
+import { cancelArrival, cancelDeparture, fetchTripCard } from '@/api/trips'
 import { t } from '@/boot/i18n'
 import { openDialog } from '@/shared/components/dialog/openDialog'
 import type { RowAction } from '@/shared/components/table/rowMenu'
@@ -19,6 +19,7 @@ import TripCancelDialog from './TripCancelDialog.vue'
 import TripMarkDialog from './TripMarkDialog.vue'
 import TripNewDialog from './TripNewDialog.vue'
 import TripReadyDialog from './TripReadyDialog.vue'
+import TripRestoreDialog from './TripRestoreDialog.vue'
 import TripResponsiblesDialog from './TripResponsiblesDialog.vue'
 import { openTripComposition } from './openTripComposition'
 
@@ -39,6 +40,7 @@ export const TRIP_ACTION_LABELS = [
   'Отменить отправление',
   'Отменить прибытие',
   'Отменить рейс',
+  'Вернуть рейс',
 ]
 
 const FIX_REASON = 'Исправить можно в течение 10 минут после отметки'
@@ -88,7 +90,7 @@ export function createTripReason(): string {
 
 /**
  * Действия с рейсом — общие для панели рейса и меню строки списка рейсов: состав рейса, бригада, правка, готовность,
- * отметки отправления и прибытия и их исправление, отмена. Отметки относятся к текущему маршруту рейса: отправление — к
+ * отметки отправления и прибытия и их исправление, отмена и возврат. Отметки относятся к текущему маршруту рейса: отправление — к
  * следующему неотправленному, прибытие — к маршруту рейса в пути (в пути несколько — выбор), исправление и отмена — к
  * последней отметке. Видны все; недоступное — с причиной. Вызывается в setup.
  *
@@ -153,6 +155,11 @@ export function useTripActions(changed: () => void) {
         label: 'Отменить маршрут',
         reason: why(isPlanner, PLANNER_REASON, status(TripStatus.PLANNED)),
         run: () => void cancelRoute(tr),
+      },
+      {
+        label: 'Вернуть маршрут',
+        reason: why(isPlanner, PLANNER_REASON, status(TripStatus.CANCELLED)),
+        run: () => void restoreRoute(tr),
       },
     ]
   }
@@ -280,6 +287,11 @@ export function useTripActions(changed: () => void) {
         reason: why(isPlanner, PLANNER_REASON, status(TripStatus.PLANNED)),
         run: () => void cancel(trip),
       },
+      {
+        label: 'Вернуть рейс',
+        reason: why(isPlanner, PLANNER_REASON, status(TripStatus.CANCELLED)),
+        run: () => void restore(trip),
+      },
     ]
   }
 
@@ -349,24 +361,38 @@ export function useTripActions(changed: () => void) {
     changed()
   }
 
-  // отмена маршрута рейса: его планы состава отменяются; после подтверждения
-  function cancelRoute(tr: TripRouteItem) {
-    Dialog.create({
-      title: t('Отмена маршрута рейса'),
-      message: t('Отменить маршрут {trip}? Ожидающие планы состава этого маршрута рейса будут отменены.', {
-        trip: tripRouteRefText(tr),
-      }),
-      cancel: { label: t('Не отменять'), flat: true, noCaps: true },
-      ok: { label: t('Отменить маршрут'), unelevated: true, noCaps: true },
-      persistent: true,
-    }).onOk(() => {
-      cancelTripRoute(tr.id)
-        .then(() => {
-          Notify.create({ message: t('Маршрут рейса отменён'), type: 'positive', position: 'bottom' })
-          changed()
-        })
-        .catch(notifyError)
+  // отмена маршрута рейса: окно перечисляет планы, которые отменятся
+  async function cancelRoute(tr: TripRouteItem) {
+    const done = await openDialog<boolean>(TripCancelDialog, {
+      tripId: tr.trip,
+      tripRoute: tr.id,
+      tripName: tripRouteRefText(tr),
     })
+    if (!done) return
+    Notify.create({ message: t('Маршрут рейса отменён'), type: 'positive', position: 'bottom' })
+    changed()
+  }
+
+  // возврат отменённого: окно показывает, какие планы вернутся, а какие нет
+  async function restore(trip: TripRow) {
+    const done = await openDialog<boolean>(TripRestoreDialog, {
+      tripId: trip.id,
+      tripName: tripRefDatedText(trip),
+    })
+    if (!done) return
+    Notify.create({ message: t('Рейс возвращён'), type: 'positive', position: 'bottom' })
+    changed()
+  }
+
+  async function restoreRoute(tr: TripRouteItem) {
+    const done = await openDialog<boolean>(TripRestoreDialog, {
+      tripId: tr.trip,
+      tripRoute: tr.id,
+      tripName: tripRouteRefText(tr),
+    })
+    if (!done) return
+    Notify.create({ message: t('Маршрут рейса возвращён'), type: 'positive', position: 'bottom' })
+    changed()
   }
 
   // прибытие: маршрут рейса в пути; в пути несколько — выбор

@@ -212,6 +212,39 @@ tables:
       text: {type: varchar(255), required: true}
       code: {type: varchar(20), required: true}
 
+  log_action:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      usr: {type: bigint, required: true, references: usr}
+      dt: {type: timestamptz, required: true}
+      action_type: {type: integer, required: true}
+      comment: {type: text}
+
+  log_trip_route:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      log_action: {type: bigint, required: true, references: log_action}
+      trip_route: {type: bigint, required: true, references: trip_route}
+      change_type: {type: integer, required: true}
+
+  log_trip_route_wagon_change:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      log_action: {type: bigint, required: true, references: log_action}
+      trip_route_wagon_change: {type: bigint, required: true, references: trip_route_wagon_change}
+      change_type: {type: integer, required: true}
+
+  log_wagon_responsible:
+    primary_key: [id]
+    columns:
+      id: {type: bigint, required: true}
+      log_action: {type: bigint, required: true, references: log_action}
+      wagon_responsible: {type: bigint, required: true, references: wagon_responsible}
+      change_type: {type: integer, required: true}
+
   model_type:
     primary_key: [id]
     columns:
@@ -539,13 +572,10 @@ tables:
       to_depot: {type: bigint, references: depot}
       to_yard: {type: bigint, references: yard}
       transfer_status_type: {type: bigint, references: transfer_status_type}
-      created_by_usr: {type: bigint, required: true, references: usr}
       transferred_by_usr: {type: bigint, references: usr}
       received_by_usr: {type: bigint, references: usr}
       received_dt: {type: timestamptz}
       transfer_receive_act: {type: bigint, references: transfer_receive_act}
-      cancelled_by_usr: {type: bigint, references: usr}
-      cancelled_dt: {type: timestamptz}
       transfer_cancel_act: {type: bigint, references: transfer_cancel_act}
 
   transfer_wagon_usr:
@@ -589,10 +619,8 @@ tables:
       planned_dt: {type: timestamptz, required: true}
       trip_status_type: {type: bigint, required: true, references: trip_status_type}
       departed_dt: {type: timestamptz}
-      departed_by_usr: {type: bigint, references: usr}
       departure_marked_dt: {type: timestamptz}
       arrived_dt: {type: timestamptz}
-      arrived_by_usr: {type: bigint, references: usr}
       arrival_marked_dt: {type: timestamptz}
 
   trip_route_geo_location:
@@ -638,7 +666,6 @@ tables:
       plan_status: {type: integer}
       dt: {type: timestamptz, required: true}
       trip_route_wagon_change_plan: {type: bigint, references: trip_route_wagon_change}
-      usr: {type: bigint, required: true, references: usr}
       comment: {type: text}
 
   trip_route_wagon_change_effect:
@@ -822,8 +849,6 @@ tables:
       trip_point: {type: integer}
       dbeg: {type: timestamptz, required: true}
       dend: {type: timestamptz}
-      created_by_usr: {type: bigint, references: usr}
-      created_dt: {type: timestamptz}
       comment: {type: text}
 
   wagon_responsible_usr:

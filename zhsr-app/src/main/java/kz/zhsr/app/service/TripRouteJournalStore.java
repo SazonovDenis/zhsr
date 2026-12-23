@@ -3,7 +3,9 @@ package kz.zhsr.app.service;
 import kz.kis.kiscore.model.DbRec;
 import kz.kis.kiscore.utils.UtDb;
 import kz.kis.kisdbtools.repository.Db;
+import kz.zhsr.app.constants.LogChangeType;
 import kz.zhsr.app.constants.TripRouteWagonChangeType;
+import kz.zhsr.app.constants.TripRouteWagonPlanStatus;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
@@ -50,9 +52,11 @@ public class TripRouteJournalStore {
             .thenComparing(r -> r.getLong("id"));
 
     private final Db db;
+    private final ActionLog actionLog;
 
-    public TripRouteJournalStore(Db db) {
+    public TripRouteJournalStore(Db db, ActionLog actionLog) {
         this.db = db;
+        this.actionLog = actionLog;
     }
 
     /** Это операция порядка и нумерации вагонов. */
@@ -127,9 +131,16 @@ public class TripRouteJournalStore {
         return recs.isEmpty() ? null : recs.get(0);
     }
 
-    /** Изменить поля операции; values - с id. */
+    /** Изменить поля операции; values - с id. Смена статуса плана - в историю действий своим видом. */
     void update(Map<String, Object> values) throws Exception {
         db.updateRec(TABLE, values);
+        Object status = values.get("plan_status");
+        int changeType = status == null ? LogChangeType.CHANGED : switch ((Integer) status) {
+            case TripRouteWagonPlanStatus.CANCELLED -> LogChangeType.CANCELLED;
+            case TripRouteWagonPlanStatus.DONE -> LogChangeType.DONE;
+            default -> LogChangeType.RESTORED;
+        };
+        actionLog.add(ActionLog.WAGON_CHANGE, ((Number) values.get("id")).longValue(), changeType);
     }
 
     /** Изменить позицию и номер вагона прицепки id. */
@@ -159,6 +170,7 @@ public class TripRouteJournalStore {
     long insert(Map<String, Object> values, long wagon, int changeType, Integer seq, Integer num, long train,
                 Map<String, Object> effect) throws Exception {
         long id = db.insertRec(TABLE, new HashMap<>(values));
+        actionLog.add(ActionLog.WAGON_CHANGE, id, LogChangeType.CREATED);
         Map<String, Object> item = new HashMap<>();
         item.put("trip_route_wagon_change", id);
         item.put("wagon", wagon);
@@ -182,7 +194,9 @@ public class TripRouteJournalStore {
      * @param items  все вагоны состава
      */
     void insertSeq(Map<String, Object> values, List<Item> items) throws Exception {
-        insertItems(db.insertRec(TABLE, new HashMap<>(values)), items);
+        long id = db.insertRec(TABLE, new HashMap<>(values));
+        actionLog.add(ActionLog.WAGON_CHANGE, id, LogChangeType.CREATED);
+        insertItems(id, items);
     }
 
     /** Заменить вагоны операции порядка и нумерации id. */

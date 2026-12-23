@@ -8,3 +8,14 @@ export const WagonResponsibleKind = {
   /** Факт */
   FACT: 2,
 } as const
+
+/**
+ * Стадия маршрута рейса, которой ждёт план ответственных: значения wagon_responsible.trip_point. Константы — как
+ * WagonResponsibleTripPoint.java на сервере.
+ */
+export const WagonResponsibleTripPoint = {
+  /** Отправление: план на маршрут рейса */
+  DEPARTURE: 1,
+  /** Прибытие: план после маршрута рейса */
+  ARRIVAL: 2,
+} as const

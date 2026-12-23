@@ -284,6 +284,16 @@ public class WagonPlans {
                 plan == null ? null : WagonModelLoader.changeEvent(plan)));
     }
 
+    /** Конфликты планов вагонов по данным на сейчас: операции уже записаны. Ссылки заполнены. */
+    List<PlanProblem> conflicts(Set<Long> wagons, List<Long> tripRoutes) throws Exception {
+        Map<Long, Change> changes = new HashMap<>();
+        for (Long wagon : wagons) {
+            changes.put(wagon, (m, w) -> {
+            });
+        }
+        return after(changes, tripRoutes, null, false);
+    }
+
     private List<PlanProblem> after(DbRec change, Change action) throws Exception {
         if (change.get("trip_route") == null) {
             return new ArrayList<>();

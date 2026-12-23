@@ -123,8 +123,7 @@ final class WagonSql {
     /** Записи факта журнала ответственных за вагон по времени. Параметры wagon, fact - слой «факт». */
     static String responsibles() {
         return """
-                select wagon_responsible.id, wagon_responsible.dbeg, wagon_responsible.dend,
-                       wagon_responsible.created_by_usr
+                select wagon_responsible.id, wagon_responsible.dbeg, wagon_responsible.dend
                 from wagon_responsible
                 where wagon_responsible.wagon = :wagon and wagon_responsible.kind = :fact
                 order by wagon_responsible.dbeg
@@ -182,7 +181,7 @@ final class WagonSql {
     static String changes() {
         return """
                 select trip_route_wagon_change.id, trip_route_wagon_change_item.change_type,
-                       trip_route_wagon_change.trip_route, trip_route_wagon_change.usr, trip_route_wagon_change.comment,
+                       trip_route_wagon_change.trip_route, trip_route_wagon_change.comment,
                        trip_route_wagon_change_effect.wagon_location, trip_route_wagon_change_effect.wagon_status,
                        trip_route_wagon_change_effect.wagon_responsible,
                        trip_route_wagon_change_effect.closed_wagon_responsible

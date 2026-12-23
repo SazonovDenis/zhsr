@@ -19,6 +19,8 @@ public class TripComposition {
     private List<CompositionMark> tripRoutes = List.of();
     /** журнал всех маршрутов рейса: записи Факта и ожидающие записи Плана, по времени */
     private List<CompositionChange> changes = List.of();
+    /** планы, отменённые вместе с отменёнными маршрутами рейса, по времени: только для показа */
+    private List<CompositionChange> cancelled = List.of();
     /** участие вагонов в маршрутах рейса: оба слоя, вся история */
     private List<CompositionState> states = List.of();
     /** вагоны из журнала и участия с текущими расположением и состоянием */

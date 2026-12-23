@@ -159,18 +159,6 @@
                                  referencedColumnNames="id"/>
     </changeSet>
 
-    <changeSet id="05-trip-indexes-fk_trip_route_departed_by_usr" author="zhsr">
-        <addForeignKeyConstraint baseTableName="trip_route" baseColumnNames="departed_by_usr"
-                                 constraintName="fk_trip_route_departed_by_usr" referencedTableName="usr"
-                                 referencedColumnNames="id"/>
-    </changeSet>
-
-    <changeSet id="05-trip-indexes-fk_trip_route_arrived_by_usr" author="zhsr">
-        <addForeignKeyConstraint baseTableName="trip_route" baseColumnNames="arrived_by_usr"
-                                 constraintName="fk_trip_route_arrived_by_usr" referencedTableName="usr"
-                                 referencedColumnNames="id"/>
-    </changeSet>
-
     <changeSet id="05-trip-indexes-ck_trip_route_seq" author="zhsr">
         <sql>alter table trip_route add constraint ck_trip_route_seq check (seq &gt; 0)</sql>
     </changeSet>
@@ -197,12 +185,6 @@
         <addForeignKeyConstraint baseTableName="trip_route_wagon_change" baseColumnNames="route_station"
                                  constraintName="fk_trip_route_wagon_change_route_station"
                                  referencedTableName="route_station" referencedColumnNames="id"/>
-    </changeSet>
-
-    <changeSet id="05-trip-indexes-fk_trip_route_wagon_change_usr" author="zhsr">
-        <addForeignKeyConstraint baseTableName="trip_route_wagon_change" baseColumnNames="usr"
-                                 constraintName="fk_trip_route_wagon_change_usr" referencedTableName="usr"
-                                 referencedColumnNames="id"/>
     </changeSet>
 
     <!-- отработанный план: запись плана не удаляется, удаление факта возвращает её в «ожидает» -->
