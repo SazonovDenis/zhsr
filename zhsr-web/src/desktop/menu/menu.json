@@ -31,12 +31,6 @@
       "route": "wagons"
     },
     {
-      "id": "trains",
-      "label": "Поезда",
-      "sub": true,
-      "route": "trains"
-    },
-    {
       "id": "acts",
       "label": "Передача вагонов",
       "route": "acts",
